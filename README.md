@@ -1,7 +1,8 @@
 # opencad
 
-<img width="1153" height="550" alt="image" src="https://github.com/user-attachments/assets/fd9a67d6-287a-4395-9d39-f37878d37c13" />    
+<img width="1153" height="550" alt="image" src="https://github.com/user-attachments/assets/fd9a67d6-287a-4395-9d39-f37878d37c13" />
 
+New to the team? Start with the [onboarding guide](docs/onboarding.md). It follows one mounting plate from its requirements to its measured export.
 
 Agentic CAD on a pluggable modelling backend ([Zoo](https://zoo.dev)/KCL, [CadQuery](https://cadquery.readthedocs.io),
 [build123d](https://build123d.readthedocs.io), [FreeCAD](https://www.freecad.org) PartDesign, or
@@ -14,7 +15,9 @@ gates, and writes a report and a handoff package. A sequestered truth corpus sco
 result against external references. Pass `--backend cadquery|build123d|freecad|prism|zoo` (or `OPENCAD_BACKEND`;
 default build123d).
 
-New to the team? Follow a mounting plate from its requirements to its measured export in the [onboarding guide](docs/onboarding.md). For the CAD and simulation stack, follow a gear set and a turbine through the [technology topology and build flow](docs/technology-map.md).
+A gear set and a turbine share that build. The contract decides which evidence the run has to produce. For the tools behind each step, see the [technology topology and build flow](docs/technology-map.md).
+
+![Building an OpenCAD assembly: the gear set and the turbine share the part pipeline, then follow motion or flow](docs/diagrams/build-activity.svg)
 
 For a slow or failing turbomachinery simulation, start with the [short failure reproductions](opengrid/docs/failure-reproductions.md). They use saved solver measurements to show which failure to reproduce, which comparison already passes, and when a full validation run is justified.
 
