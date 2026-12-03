@@ -1,6 +1,6 @@
 ---
 name: cad-worker
-description: Executes one opencad work order (draft, blockout, plan, model, correction, ECR, assembly, partition/module/integrate). The parent passes the order's brief.md and launches the Task on the order's model (NEXT.model: drafts on Claude Opus 5.5, every other role on Grok 4.7 Fast). Does the CAD or spatial work itself, verifies with the selected backend through the ledger wrapper, and finishes the order's protocol files. Use whenever `python -m opencad drive|run|blockout|draft|ecr` or `python -m opencad.truth run|ecr|assemble` printed a `NEXT {...}` line.
+description: Executes one opencad work order (draft, blockout, plan, model, correction, ECR, assembly, partition/module/integrate). The parent passes the order's brief.md. New Tasks inherit the coordinator's model and effort unless the order explicitly selects a model. Resumed Tasks keep their original identity. Does the CAD or spatial work itself, verifies with the selected backend through the ledger wrapper, and finishes the order's protocol files. Use whenever `python -m opencad drive|run|blockout|draft|ecr` or `python -m opencad.truth run|ecr|assemble` printed a `NEXT {...}` line.
 model: inherit
 ---
 

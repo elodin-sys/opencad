@@ -3,7 +3,9 @@ turn writes parts/<backend>/<asm>/main.py placing every body on its joints (crit
 
 from __future__ import annotations
 
+import re
 import shutil
+import tempfile
 from pathlib import Path
 from typing import Any
 
@@ -12,16 +14,54 @@ from opencad.assembly import AsmCtx, AssemblyError
 from opencad.io import sha256_file
 from opencad.paths import REPO_ROOT, design_dir
 
+# STEPControl_Writer numbers its own anonymous product once per export in a process.
+# Compare only those two generated counters; the input and both STEP files remain byte-exact.
+_GENERATED_PRODUCT = re.compile(
+    rb"(?m)^(#\d+ = PRODUCT\('Open CASCADE STEP translator ([0-9.]+) )(\d+)"
+    rb"(',\s*'Open CASCADE STEP translator \2 )\3(','',\(#\d+\)\);)$"
+)
 
-def stage_inputs(actx: AsmCtx) -> dict[str, Any]:
+
+def _anonymous_root(head: bytes) -> re.Match[bytes] | None:
+    first = re.search(rb"(?m)^#\d+ = PRODUCT\(", head)
+    return _GENERATED_PRODUCT.match(head, first.start()) if first is not None else None
+
+
+def _same_generated_step(existing: Path, fresh: Path) -> bool:
+    with existing.open("rb") as old, fresh.open("rb") as new:
+        old_head, new_head = old.read(8192), new.read(8192)
+        a, b = _anonymous_root(old_head), _anonymous_root(new_head)
+        if a is not None and b is not None:
+            if old_head[:a.start(3)] != new_head[:b.start(3)] or a[4] != b[4] or a[5] != b[5]:
+                return False
+            old.seek(a.end())
+            new.seek(b.end())
+        elif old_head != new_head:
+            return False
+        while True:
+            chunk = old.read(65536)
+            if chunk != new.read(65536):
+                return False
+            if not chunk:
+                return True
+
+
+def stage_inputs(actx: AsmCtx, *, retained: dict | None = None) -> dict[str, Any]:
     from opencad.backends.local import write_step
     from opencad.geomcheck.multibody import build_hardware
     from opencad.geomcheck.qualify import qualify
 
     actx.inputs_dir.mkdir(parents=True, exist_ok=True)
     staged, missing, qualified = {}, [], {}
+    if retained is not None and set(retained) != {p.name for p in actx.contract.parts if p.kind != "derived"}:
+        raise AssemblyError("correction input roster changed; rerun the assemble stage")
     for p in actx.contract.parts:
         dest = actx.input_step(p.name)
+        if p.kind == "derived":
+            continue
+        if retained is not None and (not dest.is_file() or retained[p.name].get("sha256") != sha256_file(dest)):
+            raise AssemblyError(f"{p.name}: recorded staged input missing or changed; rerun the assemble stage")
+        shape = None
         if p.kind == "modelled":
             src = actx.handoff_step(p.design)
             if not src.exists():
@@ -30,8 +70,10 @@ def stage_inputs(actx: AsmCtx) -> dict[str, Any]:
             if actx.kcl:  # the zoo importer rejects zoo's own STEP export ("engine: import failed"); an OpenCascade rewrite imports
                 from opencad.geomcheck import brep
 
-                write_step(brep.read_step(src), dest, p.design)
+                shape = brep.read_step(src)
             elif not dest.exists() or sha256_file(dest) != sha256_file(src):
+                if retained is not None:
+                    raise AssemblyError(f"{p.name}: handoff changed; rerun the assemble stage")
                 shutil.copy2(src, dest)
         elif p.kind == "purchased":
             hw = build_hardware([p.catalog], base_dir=actx.design_dir)
@@ -41,9 +83,14 @@ def stage_inputs(actx: AsmCtx) -> dict[str, Any]:
                 if not q["ok"]:
                     missing.append(f"{p.name}: input CAD invalid ({p.catalog.path}): {'; '.join(q['problems'])}")
                     continue
-            write_step(hw[p.catalog.name], dest, p.name)
-        else:
-            continue
+            shape = hw[p.catalog.name]
+        if shape is not None:
+            with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+                fresh = write_step(shape, Path(tmp) / dest.name, p.design if p.kind == "modelled" else p.name)
+                if not dest.is_file() or not _same_generated_step(dest, fresh):
+                    if retained is not None:
+                        raise AssemblyError(f"{p.name}: source changed; rerun the assemble stage")
+                    fresh.replace(dest)
         staged[p.name] = {"path": str(dest), "sha256": sha256_file(dest)}
     return {"ok": not missing, "inputs": staged, "missing": missing, "qualified": qualified}
 
@@ -137,7 +184,8 @@ def images(actx: AsmCtx) -> list[Path]:
 
 def run(turn: Any, actx: AsmCtx, *, key: str = "assemble", message: str | None = None, resume: str | None = None, role: str = "assemble",
         timeout: float | None = None) -> dict[str, Any]:
-    staged = stage_inputs(actx)
+    previous = actx.load_stage("assemble") if role == "correction" else None
+    staged = stage_inputs(actx, retained=previous["inputs"] if previous and "inputs" in previous else None)
     if not staged["ok"]:
         raise AssemblyError("cannot assemble: " + "; ".join(staged["missing"]))
     n = len(actx.contract.parts)

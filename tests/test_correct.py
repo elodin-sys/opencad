@@ -61,6 +61,15 @@ def test_correct_issues_improve_order_then_verifies(tmp_path: Path, monkeypatch)
     assert (ctx.load_stage("model") or {}).get("corrections")[-1]["key"] == "improve-1"
 
 
+def test_a_second_correction_after_a_codex_turn_gets_a_new_key(tmp_path: Path, monkeypatch):
+    """A Codex correction records improve-1 in model.json without an order; the next note must not reuse that key (and skip its turn)."""
+    ctx = _ctx(tmp_path, monkeypatch)
+    ctx.write_stage("model", {**(ctx.load_stage("model") or {}), "corrections": [{"key": "improve-1"}]})
+    with pytest.raises(worker.WorkerPending) as ei:
+        correct.run(ctx, note="move the seams")
+    assert ei.value.order.key == "improve-2"
+
+
 def test_delta_vs_previous_reports_changed_side(tmp_path: Path):
     import trimesh
 

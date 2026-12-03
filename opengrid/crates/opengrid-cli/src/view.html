@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>OpenGrid view: __OPENGRID_TITLE__</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; font: 13px system-ui, sans-serif; background: #f4f4f2; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #panel { position: absolute; top: 8px; left: 8px; max-height: calc(100% - 16px); overflow: auto; background: rgba(255,255,255,0.92);
+           border: 1px solid #ccc; border-radius: 6px; padding: 8px 10px; min-width: 260px; }
+  #panel h1 { font-size: 14px; margin: 0 0 4px; }
+  #panel h2 { font-size: 12px; margin: 10px 0 4px; text-transform: uppercase; color: #555; }
+  .row { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .swatch { width: 12px; height: 12px; border: 1px solid #888; display: inline-block; }
+  .member { cursor: pointer; color: #036; padding-left: 18px; }
+  .member:hover { text-decoration: underline; }
+  .note { color: #666; font-size: 11px; }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="panel">
+  <h1>__OPENGRID_TITLE__</h1>
+  <div class="note">Review aid, not acceptance evidence. Drag: rotate; shift-drag or right-drag: pan; wheel: zoom; F: fit.</div>
+  <div id="summary" class="note"></div>
+  <h2>Patches</h2><div id="patches"></div>
+  <div id="overlay"></div>
+</div>
+<script>
+"use strict";
+const GLB = "__OPENGRID_GLB_BASE64__";
+
+function decode(text) {
+  const raw = atob(text);
+  const bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  return bytes;
+}
+
+function parse(bytes) {
+  const dv = new DataView(bytes.buffer);
+  if (dv.getUint32(0, true) !== 0x46546c67) throw new Error("not a GLB");
+  const jsonLength = dv.getUint32(12, true);
+  const doc = JSON.parse(new TextDecoder().decode(bytes.subarray(20, 20 + jsonLength)));
+  const bin = 20 + jsonLength + 8;
+  const nodes = doc.nodes.map((node) => {
+    const prim = doc.meshes[node.mesh].primitives[0];
+    const view = (accessor) => doc.bufferViews[doc.accessors[accessor].bufferView];
+    const pa = doc.accessors[prim.attributes.POSITION];
+    const ia = doc.accessors[prim.indices];
+    return {
+      name: node.name, extras: node.extras || {},
+      colour: doc.materials[prim.material].pbrMetallicRoughness.baseColorFactor,
+      positions: new Float32Array(bytes.buffer, bin + view(prim.attributes.POSITION).byteOffset, pa.count * 3),
+      indices: new Uint32Array(bytes.buffer, bin + view(prim.indices).byteOffset, ia.count),
+      min: pa.min, max: pa.max, visible: true,
+    };
+  });
+  return { doc, nodes };
+}
+
+const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+const unit = (a) => { const n = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / n, a[1] / n, a[2] / n]; };
+function multiply(a, b) {
+  const out = new Float32Array(16);
+  for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) {
+    let s = 0; for (let k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k]; out[c * 4 + r] = s;
+  }
+  return out;
+}
+function perspective(fovy, aspect, near, far) {
+  const f = 1 / Math.tan(fovy / 2), nf = 1 / (near - far);
+  return new Float32Array([f / aspect, 0, 0, 0, 0, f, 0, 0, 0, 0, (far + near) * nf, -1, 0, 0, 2 * far * near * nf, 0]);
+}
+function lookAt(eye, target, up) {
+  const z = unit(sub(eye, target)), x = unit(cross(up, z)), y = cross(z, x);
+  return new Float32Array([x[0], y[0], z[0], 0, x[1], y[1], z[1], 0, x[2], y[2], z[2], 0, -dot(x, eye), -dot(y, eye), -dot(z, eye), 1]);
+}
+
+const { doc, nodes } = parse(decode(GLB));
+const canvas = document.getElementById("view");
+const gl = canvas.getContext("webgl2", { antialias: true });
+if (!gl) document.getElementById("summary").textContent = "WebGL2 is not available in this browser.";
+
+const program = (() => {
+  const vs = `#version 300 es
+  in vec3 p; uniform mat4 mvp; uniform mat4 mv; uniform vec3 origin; out vec3 vpos;
+  void main() { vec4 q = vec4(p - origin, 1.0); vpos = (mv * q).xyz; gl_Position = mvp * q; }`;
+  const fs = `#version 300 es
+  precision highp float; in vec3 vpos; uniform vec4 colour; out vec4 o;
+  void main() { vec3 n = normalize(cross(dFdx(vpos), dFdy(vpos))); float l = 0.35 + 0.65 * abs(n.z); o = vec4(colour.rgb * l, colour.a); }`;
+  const shader = (type, source) => { const s = gl.createShader(type); gl.shaderSource(s, source); gl.compileShader(s); return s; };
+  const p = gl.createProgram();
+  gl.attachShader(p, shader(gl.VERTEX_SHADER, vs)); gl.attachShader(p, shader(gl.FRAGMENT_SHADER, fs)); gl.linkProgram(p);
+  return p;
+})();
+
+let lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+for (const node of nodes) {
+  if (node.extras.overlay) continue;
+  for (let a = 0; a < 3; a++) { lo[a] = Math.min(lo[a], node.min[a]); hi[a] = Math.max(hi[a], node.max[a]); }
+}
+if (!isFinite(lo[0])) { lo = [0, 0, 0]; hi = [1, 1, 1]; }
+const origin = [(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2];
+const size = Math.hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) || 1;
+
+for (const node of nodes) {
+  // Positions shift to the model's centre in double precision before upload, so a micrometre
+  // cell in a metre-sized machine keeps its shape in the float32 vertex stage.
+  const local = new Float32Array(node.positions.length);
+  for (let i = 0; i < local.length; i++) local[i] = node.positions[i] - origin[i % 3];
+  node.vao = gl.createVertexArray(); gl.bindVertexArray(node.vao);
+  const vb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vb); gl.bufferData(gl.ARRAY_BUFFER, local, gl.STATIC_DRAW);
+  const loc = gl.getAttribLocation(program, "p"); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 3, gl.FLOAT, false, 0, 0);
+  const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, node.indices, gl.STATIC_DRAW);
+  gl.bindVertexArray(null);
+}
+
+const camera = { target: [0, 0, 0], distance: 1.6 * size, yaw: -0.7, pitch: 0.5 };
+function fit() { camera.target = [0, 0, 0]; camera.distance = 1.6 * size; draw(); }
+
+function draw() {
+  const w = canvas.clientWidth * devicePixelRatio, h = canvas.clientHeight * devicePixelRatio;
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  gl.viewport(0, 0, w, h); gl.clearColor(0.957, 0.957, 0.949, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+  const c = Math.cos(camera.pitch);
+  const eye = [camera.target[0] + camera.distance * c * Math.cos(camera.yaw), camera.target[1] + camera.distance * c * Math.sin(camera.yaw),
+               camera.target[2] + camera.distance * Math.sin(camera.pitch)];
+  const mv = lookAt(eye, camera.target, [0, 0, 1]);
+  const mvp = multiply(perspective(0.8, w / Math.max(h, 1), camera.distance * 1e-3, camera.distance * 1e2 + size * 4), mv);
+  gl.useProgram(program);
+  gl.uniformMatrix4fv(gl.getUniformLocation(program, "mvp"), false, mvp);
+  gl.uniformMatrix4fv(gl.getUniformLocation(program, "mv"), false, mv);
+  gl.uniform3f(gl.getUniformLocation(program, "origin"), 0, 0, 0);
+  gl.enable(gl.DEPTH_TEST);
+  const colour = gl.getUniformLocation(program, "colour");
+  for (const pass of [false, true]) {
+    if (pass) { gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false); }
+    else { gl.disable(gl.BLEND); gl.depthMask(true); }
+    for (const node of nodes) {
+      if (!node.visible || (node.colour[3] < 1) !== pass) continue;
+      gl.uniform4fv(colour, node.colour); gl.bindVertexArray(node.vao);
+      gl.drawElements(gl.TRIANGLES, node.indices.length, gl.UNSIGNED_INT, 0);
+    }
+  }
+  gl.depthMask(true); gl.bindVertexArray(null);
+}
+
+let drag = null;
+canvas.addEventListener("contextmenu", (e) => e.preventDefault());
+canvas.addEventListener("mousedown", (e) => { drag = { x: e.clientX, y: e.clientY, pan: e.shiftKey || e.button === 2 }; });
+window.addEventListener("mouseup", () => { drag = null; });
+window.addEventListener("mousemove", (e) => {
+  if (!drag) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y; drag.x = e.clientX; drag.y = e.clientY;
+  if (drag.pan) {
+    const s = camera.distance / canvas.clientHeight;
+    const right = [-Math.sin(camera.yaw), Math.cos(camera.yaw), 0];
+    const up = [-Math.sin(camera.pitch) * Math.cos(camera.yaw), -Math.sin(camera.pitch) * Math.sin(camera.yaw), Math.cos(camera.pitch)];
+    for (let a = 0; a < 3; a++) camera.target[a] += s * (-dx * right[a] + dy * up[a]);
+  } else {
+    camera.yaw -= dx * 0.01; camera.pitch = Math.max(-1.55, Math.min(1.55, camera.pitch + dy * 0.01));
+  }
+  draw();
+});
+canvas.addEventListener("wheel", (e) => { e.preventDefault(); camera.distance *= Math.exp(e.deltaY * 0.001); draw(); }, { passive: false });
+window.addEventListener("keydown", (e) => { if (e.key === "f" || e.key === "F") fit(); });
+window.addEventListener("resize", draw);
+
+const hex = (c) => "#" + c.slice(0, 3).map((v) => Math.round(v * 255).toString(16).padStart(2, "0")).join("");
+const scene = doc.scenes[0].extras || {};
+const decimation = scene.decimation || {};
+document.getElementById("summary").textContent = `${scene.format || ""}: ${decimation.triangles_out} of ${decimation.triangles_in} boundary triangles` +
+  (decimation.cluster_spacing_m ? `, decimated on a ${decimation.cluster_spacing_m.toExponential(3)} m grid` : "");
+const patches = document.getElementById("patches");
+const overlay = document.getElementById("overlay");
+for (const node of nodes) {
+  const row = document.createElement("label"); row.className = "row";
+  const box = document.createElement("input"); box.type = "checkbox"; box.checked = true;
+  box.addEventListener("change", () => { node.visible = box.checked; draw(); });
+  const swatch = document.createElement("span"); swatch.className = "swatch"; swatch.style.background = hex(node.colour);
+  const text = document.createElement("span");
+  if (node.extras.overlay) {
+    if (!overlay.firstChild) { const h = document.createElement("h2"); h.textContent = "Quality overlay (worst members)"; overlay.appendChild(h); }
+    text.textContent = node.extras.overlay;
+    row.append(box, swatch, text); overlay.appendChild(row);
+    for (const member of node.extras.members) {
+      const m = document.createElement("div"); m.className = "member";
+      m.textContent = `${node.extras.labels.slice(0, -1)} ${member.label}: ${member.value === null ? "" : member.value.toPrecision(6)}`;
+      m.addEventListener("click", () => {
+        camera.target = member.centroid_m.map((v, a) => v - origin[a]);
+        camera.distance = Math.max(size * 1e-4, 1e-6) * 20; draw();
+      });
+      overlay.appendChild(m);
+    }
+  } else {
+    text.textContent = `${node.extras.patch} (${node.extras.kind}, ${node.extras.faces} faces)`;
+    row.append(box, swatch, text); patches.appendChild(row);
+  }
+}
+draw();
+</script>
+</body>
+</html>

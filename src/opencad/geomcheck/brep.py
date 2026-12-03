@@ -56,7 +56,7 @@ def solids(shape: TopoDS_Shape) -> list:
 def match_solids(shape: TopoDS_Shape, targets: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
     """Greedy assignment of solids to named targets by centre-of-mass, preferring volume within 5 %."""
     sols = solids(shape)
-    props = [volume_props(s) for s in sols]
+    props = [mass_props(s) for s in sols]
     used: set[int] = set()
     out: dict[str, dict[str, Any]] = {}
     for name, target in targets.items():
@@ -82,13 +82,48 @@ def match_solids(shape: TopoDS_Shape, targets: dict[str, dict[str, Any]]) -> dic
     return out
 
 
+MOMENTS_CHECK_REL = 1e-5  # the adaptive rule's volume against Gauss-Kronrod's before its moments are trusted
+
+
+def volume(shape: TopoDS_Shape, eps: float = 1e-7) -> float:
+    """Gauss-Kronrod volume over the B-spline knot spans, without moments: bounded and as fast as the adaptive rule, which can
+    report a 1e-16 error while reading a prism over one periodic B-spline outline 19 % low. Fixed-order Gauss has no error bound
+    at all: it read the LS89 vane, a B-spline prism, 27 % low."""
+    return precise_volume(shape, eps)[0]
+
+
+def mass_props(shape: TopoDS_Shape, eps: float = 1e-7) -> dict[str, Any]:
+    """Volume, centroid and inertia without the much costlier surface-area integration. The volume is `volume`; the moments come
+    from the adaptive rule when its volume agrees, otherwise from Gauss-Kronrod with moments (twenty times slower on a bladed row)."""
+    v = volume(shape, eps)
+    props = GProp_GProps()
+    BRepGProp.VolumeProperties_s(shape, props, eps)
+    if abs(props.Mass() - v) > MOMENTS_CHECK_REL * max(abs(v), 1.0):
+        props = GProp_GProps()
+        BRepGProp.VolumePropertiesGK_s(shape, props, eps, True, True, True, True, False)
+    com = props.CentreOfMass()
+    inertia = props.MatrixOfInertia()
+    return {
+        "volume": v,
+        "center_of_mass": [com.X(), com.Y(), com.Z()],
+        "inertia_about_com": [[inertia.Value(i, j) for j in (1, 2, 3)] for i in (1, 2, 3)],
+    }
+
+
+def precise_volume(shape: TopoDS_Shape, tolerance: float = 1e-7) -> tuple[float, float]:
+    """Gauss-Kronrod volume and its estimated relative error for a near-limit comparison."""
+    props = GProp_GProps()
+    error = BRepGProp.VolumePropertiesGK_s(shape, props, tolerance, True, True, False, False, False)
+    return float(props.Mass()), float(error)
+
+
 def volume_props(shape: TopoDS_Shape) -> dict[str, Any]:
     props = GProp_GProps()
     BRepGProp.VolumeProperties_s(shape, props, 1e-7)
     com = props.CentreOfMass()
+    inertia = props.MatrixOfInertia()
     sprops = GProp_GProps()
     BRepGProp.SurfaceProperties_s(shape, sprops, 1e-7)
-    inertia = props.MatrixOfInertia()
     return {
         "volume": float(props.Mass()),
         "surface_area": float(sprops.Mass()),
@@ -119,7 +154,7 @@ def planar_faces(shape: TopoDS_Shape) -> list[dict[str, Any]]:
             nx, ny, nz = -nx, -ny, -nz
         p = pln.Location()
         props = GProp_GProps()
-        BRepGProp.SurfaceProperties_s(face, props)
+        BRepGProp.SurfaceProperties_s(face, props, 1e-7)
         lo, hi = bbox(face)
         c = props.CentreOfMass()
         out.append({
@@ -311,13 +346,15 @@ def match_cylinder(cyls: list[dict[str, Any]], point: list[float], direction: li
                 candidates.append((_union_segments(run), grp[i][1], grp[i][2]))
     best: dict[str, Any] | None = None
     best_key: tuple | None = None
+    # a spec with a t_range is located by that range's middle, not its anchor point (both bores of a ring anchored on one face)
+    anchor = point if t_range is None else [a + 0.5 * (t_range[0] + t_range[1]) * b for a, b in zip(point, d0)]
     for c, off, ang in candidates:
         if t_range is not None:
             t_spec = [sum((a + t * b - q) * e for a, b, q, e in zip(point, d0, c["point"], c["direction"])) for t in t_range]
             lo, hi = min(t_spec), max(t_spec)
             if hi < c["t_min"] - axis_tol or lo > c["t_max"] + axis_tol:
                 continue
-        t_point = sum((a - q) * e for a, q, e in zip(point, c["point"], c["direction"]))
+        t_point = sum((a - q) * e for a, q, e in zip(anchor, c["point"], c["direction"]))
         contains = c["t_min"] - axis_tol <= t_point <= c["t_max"] + axis_tol
         length_err = abs(c["length"] - length) if length is not None else 0.0
         cand = {"measured": c, "axis_offset": off, "angle_deg": ang, "radius_error": c["radius"] - radius}
@@ -356,7 +393,7 @@ def _regions_from_faces(faces: list) -> tuple[list[dict[str, Any]], float, int]:
     for f in faces:
         face = TopoDS.Face(f)
         props = GProp_GProps()
-        BRepGProp.SurfaceProperties_s(face, props)
+        BRepGProp.SurfaceProperties_s(face, props, 1e-7)  # fixed-order Gauss is 2.4 % low on a one-edge periodic B-spline outline
         area = float(props.Mass())
         wires = _explore(face, TopAbs_WIRE)
         nh = max(0, len(wires) - 1)

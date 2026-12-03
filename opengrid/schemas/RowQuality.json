@@ -1,0 +1,1499 @@
+{
+  "$defs": {
+    "AdjacentSite": {
+      "description": "The worst bulk face of the per-span adjacent-cell ratio.",
+      "properties": {
+        "cells": {
+          "items": {
+            "$ref": "#/$defs/CellSite"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "eta": {
+          "format": "double",
+          "type": "number"
+        },
+        "location_m": {
+          "$ref": "#/$defs/Point3",
+          "description": "Midpoint of the shared edge at that span."
+        },
+        "ratio": {
+          "format": "double",
+          "type": "number"
+        },
+        "span": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "ratio",
+        "span",
+        "eta",
+        "cells",
+        "location_m"
+      ],
+      "type": "object"
+    },
+    "BladeFidelity": {
+      "description": "QT-6 on the blade patch.",
+      "properties": {
+        "chordal_max_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "chordal_p50_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "chordal_p95_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "chordal_threshold_m": {
+          "description": "max(0.1 % chord, 0.1 × the blade first layer).",
+          "format": "double",
+          "type": "number"
+        },
+        "closure_nodes": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "faces": {
+          "description": "Blade face centres projected (faces spanning the closure excluded).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "legacy_screen_m": {
+          "description": "The legacy 0.1 mm screen value: the larger of the node and chordal maxima.",
+          "format": "double",
+          "type": "number"
+        },
+        "node_max_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "node_p50_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "node_p95_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "nodes": {
+          "description": "Wall nodes projected (the open-TE closure nodes are not on the blade surface).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "span_offset_max": {
+          "description": "Largest |v − η| of the projected feet (the span parameter's offset from the surface).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "nodes",
+        "closure_nodes",
+        "node_max_m",
+        "node_p50_m",
+        "node_p95_m",
+        "faces",
+        "chordal_max_m",
+        "chordal_p50_m",
+        "chordal_p95_m",
+        "chordal_threshold_m",
+        "legacy_screen_m",
+        "span_offset_max"
+      ],
+      "type": "object"
+    },
+    "CellSite": {
+      "description": "Where a cell of the stack is: `(i, j)` of a passage cell or `(k, l)` of a ring cell; over a\nclearance gap, `(k, l)` of the butterfly's inner ring (`k` along the wall loop, `l` inward) or\ncell `(a, b)` of core block `block` (`a` along its bottom side, `b` across), or the apex cell\nof the nose block at wall node `k`.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "passage": {
+              "properties": {
+                "i": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "j": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "i",
+                "j"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "passage"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "ring": {
+              "properties": {
+                "k": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "l": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "k",
+                "l"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "ring"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "inner": {
+              "properties": {
+                "k": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "l": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "k",
+                "l"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "inner"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "core": {
+              "properties": {
+                "a": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "b": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "block": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "block",
+                "a",
+                "b"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "core"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "nose": {
+              "properties": {
+                "k": {
+                  "format": "uint",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "k"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "nose"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "DeterminantAspect": {
+      "description": "Each cell's determinant beside the determinant of an orthogonal cell of\nthe same face sizes, so aspect ratio can be told from shear (D31).",
+      "properties": {
+        "below_threshold_as_orthogonal_box_sha256": {
+          "type": "string"
+        },
+        "cells_below_threshold": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "cells_below_threshold_as_orthogonal_box": {
+          "description": "Cells below the threshold that stay below it as orthogonal boxes:\ntheir aspect ratio alone fails them.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "minimum": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "minimum_cell": {
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "minimum_orthogonal_box": {
+          "description": "Orthogonal-box determinant of the minimum cell; `None` when it is not\na hexahedron.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "cells_below_threshold",
+        "cells_below_threshold_as_orthogonal_box",
+        "below_threshold_as_orthogonal_box_sha256"
+      ],
+      "type": "object"
+    },
+    "FaceGroup": {
+      "description": "Faces of a failed set grouped by the template site of their owner cell and the span range.",
+      "properties": {
+        "eta_max": {
+          "format": "double",
+          "type": "number"
+        },
+        "eta_min": {
+          "format": "double",
+          "type": "number"
+        },
+        "faces": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "site": {
+          "$ref": "#/$defs/CellSite"
+        }
+      },
+      "required": [
+        "site",
+        "faces",
+        "eta_min",
+        "eta_max"
+      ],
+      "type": "object"
+    },
+    "FaceGroups": {
+      "description": "A set's faces grouped by owner site: how many groups, and the [`WORST_MEMBERS`] largest,\nlargest first.",
+      "properties": {
+        "count": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "largest": {
+          "items": {
+            "$ref": "#/$defs/FaceGroup"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "count",
+        "largest"
+      ],
+      "type": "object"
+    },
+    "FacetSagittaBasis": {
+      "description": "Authority behind a reported facet sagitta/source deviation.",
+      "oneOf": [
+        {
+          "const": "sealed_blade_surface_projection",
+          "description": "A blade face centre projected onto the sealed blade surface.",
+          "type": "string"
+        },
+        {
+          "const": "sealed_surface_of_revolution",
+          "description": "Radial face-centre deviation from the sealed endwall or blade-end stream surface.",
+          "type": "string"
+        },
+        {
+          "const": "canonical_planar_polyline_at_equal_arclength",
+          "description": "Straight-face displacement from the canonical planar source at equal arclength.",
+          "type": "string"
+        }
+      ]
+    },
+    "FacetSagittaRatio": {
+      "description": "Authoritative maximum facet sagitta divided by an actual, as-built first-cell height.",
+      "properties": {
+        "actual_first_cell_height_m": {
+          "description": "Denominator: the smallest actual wall-normal height among the patch's first cells.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "first_cell_height_face": {
+          "description": "Global face and centre carrying the denominator, where the 3-D cell geometry is available.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "first_cell_height_location_m": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Point3"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "patch": {
+          "type": "string"
+        },
+        "ratio": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "sagitta_basis": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FacetSagittaBasis"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sagitta_m": {
+          "description": "Numerator: authoritative maximum chordal/source deviation on the patch.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "unavailable_reason": {
+          "description": "Explicit whenever numerator, denominator or ratio is unavailable.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "patch"
+      ],
+      "type": "object"
+    },
+    "FacetSagittaReport": {
+      "description": "Per-patch facet-sagitta ratios and the largest available ratio.",
+      "properties": {
+        "patches": {
+          "items": {
+            "$ref": "#/$defs/FacetSagittaRatio"
+          },
+          "type": "array"
+        },
+        "unavailable_reason": {
+          "description": "Explicit when no patch has an available ratio.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "worst_overall": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FacetSagittaRatio"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "patches"
+      ],
+      "type": "object"
+    },
+    "FootprintAdjacency": {
+      "description": "The worst footprint edge of D42 at the blade end.",
+      "properties": {
+        "cells": {
+          "items": {
+            "$ref": "#/$defs/CellSite"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "edges": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "edges_above_target": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "location_m": {
+          "$ref": "#/$defs/Point3",
+          "description": "Midpoint of the shared edge."
+        },
+        "ratio": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "ratio",
+        "cells",
+        "location_m",
+        "edges",
+        "edges_above_target"
+      ],
+      "type": "object"
+    },
+    "Gate": {
+      "oneOf": [
+        {
+          "enum": [
+            "cell_determinant",
+            "interpolation_weight",
+            "skewness",
+            "non_orthogonality",
+            "closed_cells",
+            "patch_ownership"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "nonpositive_geometry",
+          "description": "Signed-corner audit of every 2-D quad (section audit).",
+          "type": "string"
+        },
+        {
+          "const": "su2_quad_convexity",
+          "description": "SU2 2-D quad convexity, `su2_quad_convexity` (section audit).",
+          "type": "string"
+        },
+        {
+          "const": "su2_hexahedron_positive",
+          "description": "SU2 3-D hexahedron volume, `hex_volumes`, positive (polyMesh audit).",
+          "type": "string"
+        },
+        {
+          "const": "su2_hexahedron_undistorted",
+          "description": "SU2 3-D test-tetrahedra distortion check (polyMesh audit).",
+          "type": "string"
+        },
+        {
+          "const": "non_orthogonality_errors",
+          "description": "OpenFOAM `checkFaceOrthogonality` errors (90° and past), set `nonOrthoErrorFaces`.",
+          "type": "string"
+        },
+        {
+          "const": "face_pyramids",
+          "description": "OpenFOAM `checkFacePyramids`, set `wrongOrientedFaces`.",
+          "type": "string"
+        },
+        {
+          "const": "face_tets",
+          "description": "OpenFOAM `checkFaceTets`, set `lowQualityTetFaces`.",
+          "type": "string"
+        },
+        {
+          "const": "concave_cells",
+          "description": "OpenFOAM `checkConcaveCells`, set `concaveCells`.",
+          "type": "string"
+        },
+        {
+          "const": "volume_ratio",
+          "description": "OpenFOAM `checkVolRatio`, set `lowVolRatioFaces`.",
+          "type": "string"
+        },
+        {
+          "const": "face_concavity",
+          "description": "OpenFOAM `checkFaceAngles`, set `concaveFaces` (checkMesh reports it only).",
+          "type": "string"
+        },
+        {
+          "const": "face_flatness",
+          "description": "OpenFOAM `checkFaceFlatness`, set `warpedFaces` (checkMesh reports it only).",
+          "type": "string"
+        },
+        {
+          "const": "periodic_mismatch",
+          "description": "Periodic node mismatch (section and row audits).",
+          "type": "string"
+        },
+        {
+          "const": "connected_regions",
+          "description": "One region per row: the cells joined through internal faces and ordered cyclic pairs form\nregions, and the `cyclicAMI` interface pairs join them all into one (a single region\nwithout interface pairs).",
+          "type": "string"
+        },
+        {
+          "const": "ami_coverage",
+          "description": "Every face of every `cyclicAMI` pair covered: its AMI weight sum (overlap with the other\nside over its own area) inside [0.945, 1.05] (polyMesh audit). checkMesh prints `Mesh OK`\nwith weight sums down to 0, so OpenGrid gates coverage itself.",
+          "type": "string"
+        },
+        {
+          "const": "wall_fidelity_node",
+          "description": "QT-6 node-to-surface distance on every wall patch: the blade, `blade_tip` / `blade_root`\nand every `hub*` and `shroud*` patch (row audit).",
+          "type": "string"
+        },
+        {
+          "const": "wall_fidelity_chordal",
+          "description": "QT-6 face chordal deviation on every wall patch against its own threshold (row audit).",
+          "type": "string"
+        },
+        {
+          "const": "moving_wall_corner_angle",
+          "description": "Largest geometric interior corner angle on each moving physical-wall patch, at most 150°\ninclusive. Motion comes from sealed row/spec ownership; stationary walls remain reported.",
+          "type": "string"
+        }
+      ]
+    },
+    "GateResult": {
+      "description": "One evaluated gate of a profile.",
+      "properties": {
+        "failed": {
+          "description": "Failing cells, faces, regions beyond one, or 1 for a failed scalar.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "failed_sha256": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "gate": {
+          "$ref": "#/$defs/Gate"
+        },
+        "passed": {
+          "type": "boolean"
+        },
+        "threshold": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "worst": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "gate",
+        "passed",
+        "failed"
+      ],
+      "type": "object"
+    },
+    "HexahedronAudit": {
+      "description": "The independent hexahedron audit of the VTK cells; each set by its count and canonical hash.",
+      "properties": {
+        "cells": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "minimum_jacobian": {
+          "description": "Trilinear Jacobian at the eight corners and the centre: the smallest and the cells with a\nnonpositive one.",
+          "format": "double",
+          "type": "number"
+        },
+        "minimum_volume_m3": {
+          "format": "double",
+          "type": "number"
+        },
+        "nonpositive_jacobian": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "nonpositive_jacobian_sha256": {
+          "type": "string"
+        },
+        "nonpositive_volume": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "nonpositive_volume_sha256": {
+          "type": "string"
+        },
+        "su2_distorted": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "su2_distorted_sha256": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "cells",
+        "minimum_volume_m3",
+        "nonpositive_volume",
+        "nonpositive_volume_sha256",
+        "minimum_jacobian",
+        "nonpositive_jacobian",
+        "nonpositive_jacobian_sha256",
+        "su2_distorted",
+        "su2_distorted_sha256"
+      ],
+      "type": "object"
+    },
+    "MemberCell": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RowCell",
+          "description": "A row cell: its layer, span (and gap) fraction and site."
+        },
+        {
+          "description": "A section cell: its block.",
+          "properties": {
+            "block": {
+              "type": "string"
+            },
+            "cell": {
+              "format": "uint",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "cell",
+            "block"
+          ],
+          "type": "object"
+        }
+      ],
+      "description": "A member's cell located in the mesh's template."
+    },
+    "MetricSummary": {
+      "properties": {
+        "count_failed": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "count_notes": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "failed_set_sha256": {
+          "type": "string"
+        },
+        "maximum": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "minimum": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "target": {
+          "format": "double",
+          "type": "number"
+        },
+        "threshold": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "threshold",
+        "target",
+        "count_failed",
+        "count_notes",
+        "failed_set_sha256"
+      ],
+      "type": "object"
+    },
+    "PatchFidelity": {
+      "description": "QT-6 on a wall patch beside the blade (the blade-end face `blade_tip` / `blade_root` and every\n`hub*` and `shroud*` patch) against its surface of revolution `r = r_s(z)`: the blade-end\nstream surface (the specification has no tip face), or the hub or casing. Nodes and face\ncentres (the chordal deviation) by `|r − r_s(z)|`. The threshold is max(0.1 % local chord, 0.1\n× the first layer off the patch), the local chord the nearest blade section's: the tip section\non the casing side, the root section on the hub side.",
+      "properties": {
+        "chordal_max_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "chordal_p50_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "chordal_p95_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "chordal_threshold_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "faces": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "first_layer_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "local_chord_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "node_max_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "node_p50_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "node_p95_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "patch": {
+          "type": "string"
+        },
+        "worst_face_centre_m": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Point3"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The face centre of the largest chordal deviation."
+        }
+      },
+      "required": [
+        "patch",
+        "faces",
+        "node_max_m",
+        "node_p50_m",
+        "node_p95_m",
+        "chordal_max_m",
+        "chordal_p50_m",
+        "chordal_p95_m",
+        "local_chord_m",
+        "first_layer_m",
+        "chordal_threshold_m"
+      ],
+      "type": "object"
+    },
+    "Point3": {
+      "properties": {
+        "x": {
+          "format": "double",
+          "type": "number"
+        },
+        "y": {
+          "format": "double",
+          "type": "number"
+        },
+        "z": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "z"
+      ],
+      "type": "object"
+    },
+    "QualityProfile": {
+      "description": "Consuming solver whose hard gates judge a mesh (GUIDE §5.3, D31). The\ngate and threshold constant sets live in `opengrid-quality`.",
+      "oneOf": [
+        {
+          "const": "openfoam",
+          "description": "OpenFOAM v2412: every solver threshold and literal `Mesh OK`.",
+          "type": "string"
+        },
+        {
+          "const": "su2",
+          "description": "SU2 8.5: positive, convex (2-D) or undistorted (3-D) elements; the\nOpenFOAM metrics are reported, not gated.",
+          "type": "string"
+        }
+      ]
+    },
+    "QualityReport": {
+      "properties": {
+        "cell_determinant": {
+          "$ref": "#/$defs/MetricSummary"
+        },
+        "concave_cells": {
+          "$ref": "#/$defs/MetricSummary",
+          "description": "Largest face-plane cosine; set `concaveCells`."
+        },
+        "determinant_aspect": {
+          "$ref": "#/$defs/DeterminantAspect"
+        },
+        "face_concavity": {
+          "$ref": "#/$defs/MetricSummary",
+          "description": "Largest concave corner angle (degrees, as checkMesh prints it); set\n`concaveFaces`. checkMesh reports these faces and never fails them."
+        },
+        "face_flatness": {
+          "$ref": "#/$defs/MetricSummary",
+          "description": "Smallest face flatness; set `warpedFaces`. checkMesh reports these\nfaces and never fails them."
+        },
+        "face_pyramids": {
+          "$ref": "#/$defs/MetricSummary",
+          "description": "Smallest face-pyramid volume (m³); set `wrongOrientedFaces`."
+        },
+        "face_tets": {
+          "$ref": "#/$defs/MetricSummary",
+          "description": "Smallest decomposition-tet quality; set `lowQualityTetFaces`."
+        },
+        "failed_sets": {
+          "additionalProperties": {
+            "$ref": "#/$defs/SetRecord"
+          },
+          "description": "The sets `checkMesh -writeSets` writes, under its names (`nonOrthoErrorFaces`: the\nerrors within `nonOrthoFaces`): each set's count, canonical hash and worst members.",
+          "type": "object"
+        },
+        "interpolation_weight": {
+          "$ref": "#/$defs/MetricSummary"
+        },
+        "non_orthogonality": {
+          "$ref": "#/$defs/MetricSummary",
+          "description": "Faces past 70°, reported; set `nonOrthoFaces` (with the errors, as\ncheckMesh writes it)."
+        },
+        "non_orthogonality_errors": {
+          "$ref": "#/$defs/MetricSummary",
+          "description": "Non-orthogonality errors, which checkMesh counts: faces whose cosine is\nnot above `SMALL` (90° and past); set `nonOrthoErrorFaces`."
+        },
+        "skewness": {
+          "$ref": "#/$defs/MetricSummary"
+        },
+        "verdict": {
+          "$ref": "#/$defs/QualityVerdict"
+        },
+        "volume_ratio": {
+          "$ref": "#/$defs/MetricSummary",
+          "description": "Smallest owner/neighbour volume ratio; set `lowVolRatioFaces`."
+        }
+      },
+      "required": [
+        "verdict",
+        "cell_determinant",
+        "interpolation_weight",
+        "skewness",
+        "non_orthogonality",
+        "non_orthogonality_errors",
+        "face_pyramids",
+        "face_tets",
+        "concave_cells",
+        "volume_ratio",
+        "face_concavity",
+        "face_flatness",
+        "determinant_aspect",
+        "failed_sets"
+      ],
+      "type": "object"
+    },
+    "QualityVerdict": {
+      "enum": [
+        "PASS",
+        "PASS_WITH_NOTES",
+        "FAIL"
+      ],
+      "type": "string"
+    },
+    "RowCell": {
+      "description": "A cell of the stack: its spanwise layer (between levels `layer` and `layer + 1`), the span\nfraction at its base (the blade end's in a gap layer, with the gap fraction `xi` of its base)\nand its site in the layout's 2-D numbering or the footprint.",
+      "properties": {
+        "cell": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "eta": {
+          "format": "double",
+          "type": "number"
+        },
+        "layer": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "site": {
+          "$ref": "#/$defs/CellSite"
+        },
+        "xi": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "cell",
+        "layer",
+        "eta",
+        "site"
+      ],
+      "type": "object"
+    },
+    "RowFace": {
+      "description": "A face of the poly view located in the stack: its two cells and whether it lies on a stream\nsurface (between two spanwise layers) or across one (a lateral face of one layer).",
+      "properties": {
+        "cells": {
+          "items": {
+            "$ref": "#/$defs/RowCell"
+          },
+          "type": "array"
+        },
+        "centre_m": {
+          "$ref": "#/$defs/Point3"
+        },
+        "face": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "stream_surface_face": {
+          "type": "boolean"
+        },
+        "value": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "face",
+        "value",
+        "cells",
+        "stream_surface_face",
+        "centre_m"
+      ],
+      "type": "object"
+    },
+    "SetMember": {
+      "description": "One of a set's worst members.",
+      "properties": {
+        "cells": {
+          "description": "Its cells in the mesh's template (a face: its owner, then its neighbour); empty for a bare\npolyMesh.",
+          "items": {
+            "$ref": "#/$defs/MemberCell"
+          },
+          "type": "array"
+        },
+        "label": {
+          "description": "Its cell or face label in the poly view (the written polyMesh's numbering).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "value": {
+          "description": "Its value in the units of the set's metric summary.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "label"
+      ],
+      "type": "object"
+    },
+    "SetRecord": {
+      "description": "One failed or noted set.",
+      "properties": {
+        "count": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sha256": {
+          "description": "SHA-256 of the labels in ascending order, each a little-endian u64: the data bytes of the\nset's bulk-evidence array (the empty set hashes no bytes, `e3b0c442…b855`).",
+          "type": "string"
+        },
+        "worst": {
+          "description": "At most [`WORST_MEMBERS`] members, the worst first (equal values by label); none for a set\nwithout one metric.",
+          "items": {
+            "$ref": "#/$defs/SetMember"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "count",
+        "sha256",
+        "worst"
+      ],
+      "type": "object"
+    },
+    "SpanAdjacency": {
+      "description": "D42 over every span: the larger over the smaller planar cell area across each internal and\nperiodic edge, the ring's layer edges apart (wall-normal family, set by the growth law).",
+      "properties": {
+        "bulk": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AdjacentSite"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "bulk_faces_above_target": {
+          "description": "Bulk faces above the target, summed over the spans.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "bulk_target": {
+          "format": "double",
+          "type": "number"
+        },
+        "faces": {
+          "description": "Faces per span.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "per_span": {
+          "description": "Worst bulk ratio of each span.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "wall_normal_max": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "bulk_target",
+        "bulk_faces_above_target",
+        "wall_normal_max",
+        "faces",
+        "per_span"
+      ],
+      "type": "object"
+    },
+    "TopologyAudit": {
+      "description": "Closure, single-region and patch-ownership rows (GUIDE §5.3).",
+      "properties": {
+        "interface_components": {
+          "description": "Groups left once the `cyclicAMI` interface pairs join the regions (one for a connected\nmachine; `regions` without interface pairs).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maximum_openness": {
+          "format": "double",
+          "type": "number"
+        },
+        "open_cells": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "open_cells_sha256": {
+          "type": "string"
+        },
+        "regions": {
+          "description": "Cell groups joined through internal faces and ordered cyclic pairs.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "unowned_boundary_faces": {
+          "description": "Boundary faces that are not on exactly one patch.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "open_cells",
+        "maximum_openness",
+        "open_cells_sha256",
+        "regions",
+        "interface_components",
+        "unowned_boundary_faces"
+      ],
+      "type": "object"
+    },
+    "WallCornerAngleReport": {
+      "description": "Geometric interior corner angles of every `wall` patch.",
+      "properties": {
+        "moving_limit_deg": {
+          "format": "double",
+          "type": "number"
+        },
+        "patches": {
+          "items": {
+            "$ref": "#/$defs/WallPatchCornerAngle"
+          },
+          "type": "array"
+        },
+        "worst_moving": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorstWallCorner"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "worst_overall": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorstWallCorner"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "moving_limit_deg",
+        "patches"
+      ],
+      "type": "object"
+    },
+    "WallCornerLocation": {
+      "description": "The corner at which a physical-wall patch reaches its largest interior face angle.",
+      "properties": {
+        "corner": {
+          "description": "Corner offset within the ordered polygon.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "face": {
+          "description": "Global polyMesh face label.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "face_centre_m": {
+          "$ref": "#/$defs/Point3"
+        },
+        "location_m": {
+          "$ref": "#/$defs/Point3"
+        },
+        "patch_face": {
+          "description": "Face offset within the named patch.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "point": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "face",
+        "patch_face",
+        "corner",
+        "point",
+        "location_m",
+        "face_centre_m"
+      ],
+      "type": "object"
+    },
+    "WallPatchCornerAngle": {
+      "description": "Largest geometric interior corner angle on one physical wall patch.",
+      "properties": {
+        "faces": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maximum_deg": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "moving": {
+          "description": "`Some(true)` / `Some(false)` only when sealed row/spec ownership (or the section's\nstationary ownership) is available. Generic imported meshes leave this `None`.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "patch": {
+          "type": "string"
+        },
+        "unavailable_reason": {
+          "description": "Explicit when a complete maximum cannot be evaluated.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "worst": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WallCornerLocation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "patch",
+        "faces"
+      ],
+      "type": "object"
+    },
+    "WorstWallCorner": {
+      "description": "One patch/site selected from the per-patch corner-angle inventory.",
+      "properties": {
+        "angle_deg": {
+          "format": "double",
+          "type": "number"
+        },
+        "moving": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "patch": {
+          "type": "string"
+        },
+        "site": {
+          "$ref": "#/$defs/WallCornerLocation"
+        }
+      },
+      "required": [
+        "patch",
+        "angle_deg",
+        "site"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "adjacency": {
+      "$ref": "#/$defs/SpanAdjacency"
+    },
+    "exact_openfoam": {
+      "$ref": "#/$defs/QualityReport"
+    },
+    "facet_sagitta_over_first_cell": {
+      "$ref": "#/$defs/FacetSagittaReport",
+      "description": "Authoritative QT-6 chordal deviation divided by the smallest actual, as-built first-cell\nheight on each physical wall patch."
+    },
+    "fidelity": {
+      "$ref": "#/$defs/BladeFidelity"
+    },
+    "fidelity_node_threshold_m": {
+      "format": "double",
+      "type": "number"
+    },
+    "footprint_adjacency": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/FootprintAdjacency"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "D42 at a clearance gap's blade end over the footprint, reported."
+    },
+    "hard_gates": {
+      "items": {
+        "$ref": "#/$defs/GateResult"
+      },
+      "type": "array"
+    },
+    "hexahedra": {
+      "$ref": "#/$defs/HexahedronAudit"
+    },
+    "maximum_non_orthogonality": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RowFace"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "minimum_determinant": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RowCell"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "non_orthogonality_groups": {
+      "$ref": "#/$defs/FaceGroups",
+      "description": "The faces above 70° (`nonOrthoFaces`) by owner site."
+    },
+    "notes": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "periodic_mismatch_m": {
+      "format": "double",
+      "type": "number"
+    },
+    "periodic_target_m": {
+      "format": "double",
+      "type": "number"
+    },
+    "periodic_threshold_m": {
+      "format": "double",
+      "type": "number"
+    },
+    "profile": {
+      "$ref": "#/$defs/QualityProfile"
+    },
+    "reported_gates": {
+      "items": {
+        "$ref": "#/$defs/GateResult"
+      },
+      "type": "array"
+    },
+    "topology": {
+      "$ref": "#/$defs/TopologyAudit"
+    },
+    "verdict": {
+      "$ref": "#/$defs/QualityVerdict"
+    },
+    "wall_corner_angles": {
+      "$ref": "#/$defs/WallCornerAngleReport",
+      "description": "Largest geometric interior corner on every physical wall patch, with moving ownership\ntaken only from the sealed row and its endwall split."
+    },
+    "walls": {
+      "description": "QT-6 of the wall patches beside the blade (the blade-end face and every endwall patch).",
+      "items": {
+        "$ref": "#/$defs/PatchFidelity"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "profile",
+    "verdict",
+    "hard_gates",
+    "reported_gates",
+    "exact_openfoam",
+    "topology",
+    "hexahedra",
+    "periodic_mismatch_m",
+    "periodic_threshold_m",
+    "periodic_target_m",
+    "fidelity",
+    "fidelity_node_threshold_m",
+    "walls",
+    "wall_corner_angles",
+    "facet_sagitta_over_first_cell",
+    "adjacency",
+    "non_orthogonality_groups",
+    "notes"
+  ],
+  "title": "RowQualityReport",
+  "type": "object"
+}

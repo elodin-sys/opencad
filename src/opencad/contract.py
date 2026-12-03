@@ -24,6 +24,7 @@ from opencad.paths import (
     design_name,
 )
 from opencad.schemas import AssemblyContract, PartContract, SymmetrySpec, Vec3
+from opencad.sim import MESHED
 
 PLACEHOLDERS = ("new-part", "<intent>", "<part>", "REPLACE ME", "TODO:")
 ALLOWED_TOP = {CONTRACT_FILE, BRIEF_FILE, "sources", "reference", "ecr"}  # ecr/<label>/ holds revised contracts written by `opencad ecr`
@@ -336,7 +337,8 @@ def template_contract() -> PartContract:
 ASSEMBLY_TEMPLATE_BRIEF = "assembly-brief.md"
 ASSEMBLY_ALLOWED_TOP = {ASSEMBLY_FILE, BRIEF_FILE, "sources", "reference", *NESTED}
 CALCULIX_PHYSICS = ("thermal_transient", "thermal_steady", "structural_static", "modal", "thermoelastic")
-OPENFOAM_PHYSICS = ("cfd_steady", "cfd_transient")
+OPENFOAM_PHYSICS = ("cfd_steady",)
+SU2_PHYSICS = ("cfd_compressible",)
 FRAME_SLACK_MM = 1.0
 CLOSURE_EQUATIONS = {"revolute": 5, "cylindrical": 4, "slider": 5, "ball": 3, "planar": 3}  # constraints a closure imposes in space
 MEASURED_KINEMATIC = ("transmission_ratio", "joint_value", "joint_range", "point_x", "point_y", "point_z")
@@ -474,10 +476,14 @@ def lint_assembly(a: AssemblyContract, designs_root: Path | None = None) -> tupl
             problems.append(f"simulation {s.id}: calculix runs {CALCULIX_PHYSICS}, not {s.physics}")
         if s.solver == "openfoam" and s.physics not in OPENFOAM_PHYSICS:
             problems.append(f"simulation {s.id}: openfoam runs {OPENFOAM_PHYSICS}, not {s.physics}")
+        if s.solver == "openfoam_sliding" and s.physics != "cfd_transient":
+            problems.append(f"simulation {s.id}: openfoam_sliding only implements cfd_transient, not {s.physics}")
+        if s.solver == "su2" and s.physics not in SU2_PHYSICS:
+            problems.append(f"simulation {s.id}: su2 runs {SU2_PHYSICS}, not {s.physics}")
         if not s.outputs:
             warnings.append(f"simulation {s.id}: no outputs; nothing it computes is reported")
         problems += _lint_ladder(s, parts, joints)
-        if s.solver in ("calculix", "openfoam"):
+        if s.solver in MESHED:
             if len(s.refinement) < 2:
                 warnings.append(f"simulation {s.id}: one refinement level gives no numerical-uncertainty estimate")
             elif len(s.refinement) == 2:

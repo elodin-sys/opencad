@@ -128,7 +128,29 @@ def save(order: WorkOrder) -> None:
 
 
 def load(order_dir: Path) -> WorkOrder:
-    return WorkOrder.from_json(load_json(Path(order_dir) / ORDER_FILE))
+    return _rebase(WorkOrder.from_json(load_json(Path(order_dir) / ORDER_FILE)), Path(order_dir).absolute())
+
+
+def _rebase(order: WorkOrder, here: Path) -> WorkOrder:
+    """An order written in another checkout (results copied from another machine) names that checkout's paths: map every path under
+    its root onto this one, the roots being what precedes the order directory's shared tail."""
+    old = Path(order.dir)
+    if old == here:
+        return order
+    k = 0
+    while k < min(len(old.parts), len(here.parts)) and old.parts[-1 - k] == here.parts[-1 - k]:
+        k += 1
+    if k == 0:
+        return order
+    old_root, new_root = Path(*old.parts[: len(old.parts) - k]), Path(*here.parts[: len(here.parts) - k])
+
+    def move(p: Path) -> Path:
+        return new_root / p.relative_to(old_root) if p.is_relative_to(old_root) else p
+
+    order.dir, order.cwd = here, move(Path(order.cwd))
+    for f in ("writable_dirs", "images", "deliverables"):
+        setattr(order, f, [move(Path(p)) for p in getattr(order, f)])
+    return order
 
 
 def list_orders(results_dir: Path) -> list[WorkOrder]:
@@ -204,7 +226,7 @@ def idle_seconds(order: WorkOrder, now: float | None = None) -> float:
 
 
 def record_dispatch(
-    order: WorkOrder, agent_id: str, model: str = "inherit", finished: bool = False, usage: dict[str, Any] | None = None
+    order: WorkOrder, agent_id: str, model: str | None = None, finished: bool = False, usage: dict[str, Any] | None = None
 ) -> Path:
     """The orchestrator's record of which agent ran the turn (resume identity and the model on the telemetry row). Every call
     without `finished` is a dispatch; a second one is a re-dispatch after an interrupted worker. `usage` (input, cached, output,
@@ -214,7 +236,7 @@ def record_dispatch(
     data = {
         **prev,
         "agent_id": agent_id,
-        "model": model or prev.get("model") or "inherit",
+        "model": model or (prev.get("model") if prev.get("agent_id") == agent_id else None) or order.model,
         "finished": now if finished else prev.get("finished"),
     }
     if not finished:

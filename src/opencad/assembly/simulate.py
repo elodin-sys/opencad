@@ -162,6 +162,14 @@ def adapter(solver: str) -> Any:
         from opencad.sim import openfoam
 
         return openfoam
+    if solver == "openfoam_sliding":
+        from opencad.sim import openfoam_sliding
+
+        return openfoam_sliding
+    if solver == "su2":
+        from opencad.sim import su2
+
+        return su2
     raise KeyError(solver)
 
 
@@ -311,6 +319,8 @@ def geometric(actx: AsmCtx, o: Any) -> dict[str, Any]:
 
 
 def run(actx: AsmCtx) -> dict[str, Any]:
+    from opencad.sim import azure_cfd
+
     geom = Geometry(actx)
     cases = {c.id: c for c in actx.contract.operating_cases}
     sims: dict[str, Any] = {}
@@ -319,7 +329,10 @@ def run(actx: AsmCtx) -> dict[str, Any]:
         t0 = time.time()
         print(f"== simulate {s.id} ({s.solver}, {s.physics}) ==", flush=True)
         try:
-            r = adapter(s.solver).run(s, obs, geom, cases)
+            if s.solver in azure_cfd.SOLVERS:
+                r = azure_cfd.dispatch(s, obs, geom, cases)
+            else:
+                r = adapter(s.solver).run(s, obs, geom, cases)
         except Exception as e:  # a crashed adapter is a failed analysis, recorded; never a prediction
             r = {"status": "failed", "error": f"{type(e).__name__}: {e}"[:3000], "traceback": traceback.format_exc()[-3000:]}
         r["wall_s"] = round(time.time() - t0, 2)
@@ -339,8 +352,33 @@ def run(actx: AsmCtx) -> dict[str, Any]:
         observables[o.id] = row
     failed = [k for k, v in sims.items() if v["status"] == "failed"]
     unmet = [k for k, v in observables.items() if (v.get("requirement") or {}).get("ok") is False]
+    map_result = None
+    map_definitions = [
+        {
+            "id": simulation.id,
+            "solver": simulation.solver,
+            "settings": dict(simulation.settings),
+            "cases": list(simulation.cases),
+            "level_count": len(simulation.levels()),
+            **({"level_labels": [level.label for level in simulation.levels()]} if simulation.settings.get("adaptive_terminal_case") else {}),
+        }
+        for simulation in actx.contract.simulations
+        if simulation.solver == "su2" and simulation.settings.get("compressor_map")
+    ]
+    if map_definitions:
+        configs = [definition["settings"]["compressor_map"] for definition in map_definitions]
+        configs = [dict(config) if isinstance(config, dict) else {} for config in configs]
+        if any(config != configs[0] for config in configs[1:]):
+            map_result = {"status": "failed", "decision": "FAIL", "error": "participating simulations have different compressor_map settings"}
+        else:
+            try:
+                from opencad.sim import compressor_map
+
+                map_result = compressor_map.build(actx.results_dir, sims, map_definitions, configs[0])
+            except Exception as exc:  # noqa: BLE001 -- a failed reduction is evidence, never a fabricated map
+                map_result = {"status": "failed", "decision": "FAIL", "error": f"{type(exc).__name__}: {exc}"}
     return {"ok": not failed and not unmet, "applicable": bool(actx.contract.simulations or actx.contract.observables), "simulations": sims,
-            "observables": observables, "failed": failed, "unmet": unmet}
+            "observables": observables, "failed": failed, "unmet": unmet, "compressor_map": map_result}
 
 
 def previous(actx: AsmCtx) -> dict[str, Any]:

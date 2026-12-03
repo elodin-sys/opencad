@@ -1,0 +1,1350 @@
+{
+  "ok": true,
+  "summary": {
+    "pass": 11,
+    "fail": 0,
+    "not_applicable": 1
+  },
+  "passed": [
+    "contract_provenance",
+    "envelope",
+    "mass_properties",
+    "features",
+    "export_agreement",
+    "edit_robustness",
+    "source_hygiene",
+    "export_integrity",
+    "traceability",
+    "evidence_separation",
+    "independence"
+  ],
+  "failed": [],
+  "not_applicable": [
+    "reference_fidelity"
+  ],
+  "tier_a_failed": [],
+  "retryable_failed": [],
+  "tiers": {
+    "A": "design feasibility / interpretation: fix the contract or the model",
+    "B": "model consistency: reconcile before trusting the part",
+    "C": "artifact truth: fix inputs or generation; never auto-fixed"
+  },
+  "gates": [
+    {
+      "id": "contract_provenance",
+      "tier": "A",
+      "title": "Contract validates; stated/measured sources resolve to bundle files; no blocking open questions; interfaces pinned by checks",
+      "ok": true,
+      "evidence": [
+        "designs/babyjet-t1/parts/turbine-rotor/contract.yaml: 47 parameters {'stated': 20, 'defaulted': 6, 'derived': 21}; sources unresolved {}; unanchored 2",
+        "open questions: 7 (blocking []); interfaces 5, unenforced [] (fails only for release_status prototype)"
+      ],
+      "failure_means": "the contract is not a usable specification",
+      "knob": "re-run /initialize-cad with better sources, or resolve the blocking question",
+      "details": {
+        "provenance": {
+          "stated": 20,
+          "defaulted": 6,
+          "derived": 21
+        },
+        "soft_values": 6,
+        "open_questions": [
+          "What material, density, manufacturing process, surface finish and dimensional fit are approved? The diameter 40 hub and nominal diameter 6 bore are blockout defaults; mass, balance, strength and complete-train inertia remain unverified.",
+          "What engagement lengths, recesses, retention method and load path are approved for the reserved coaxial diameter 20 adapter sleeve and diameter 34 flange? No adapter geometry, bore steps or fastener pattern is released; geometry outside the reviewed interfaces requires an assembly amendment.",
+          "Does the purchased shaft and load-machine selection confirm z=14..54, the rotorOnShaft datum [0,0,14], and the provisional 18 mm hub engagement? Actual fits, runout, axial restraint and bearing loads remain unresolved.",
+          "Will the frozen nose-to-taper slope break be retained after section qualification, or replaced by a reviewed blend? No automatic smoothing, root fillet, independent stagger rotation or freeform optimization is authorized.",
+          "Can the CAD backend reproduce the normal-offset family, linear parameter interpolation, positive root overlap and cylindrical tip trim within the declared digital tolerances? Cylindrical unwrapping, developed metal angles, true chords, local leading/trailing-edge thickness and tenfold cyclic correspondence require a separate geometric audit; the planar schema cannot fully score them.",
+          "Will reviewed assembly geometry and a full rotation clearance check confirm the nominal 3 mm radial gap and adjacent-row/hub clearances? The evaluator casing and shaft are nominal envelopes, not selected or measured hardware.",
+          "What reviewed steady low-Mach section screen and bounded transient pilot replace the infeasible Phase 3N screen before detailed CAD acceptance? Aerodynamic qualification remains HOLD; the assembly retains simulations: [] and no performance, fabrication or spin approval is implied."
+        ],
+        "unresolved_sources": {},
+        "unanchored_sources": [
+          "shaftStartZ",
+          "shaftEndZ"
+        ],
+        "blocking_questions": [],
+        "unenforced_interfaces": [],
+        "interface_checks": [
+          "shaftBore",
+          "hubFront",
+          "hubRear",
+          "axialEnvelope",
+          "jointDatumSection",
+          "tipEnvelope",
+          "diameterAlongX",
+          "hubEnvelope",
+          "hubFrontSection",
+          "hubRearSection"
+        ]
+      }
+    },
+    {
+      "id": "envelope",
+      "tier": "A",
+      "title": "Bounding box of the exported STEP equals the contract envelope",
+      "ok": true,
+      "evidence": [
+        "results/build123d/babyjet-t1/parts/turbine-rotor/inspect.json bbox.max_error = 0.0 (tol 0.1)",
+        "results/build123d/babyjet-t1/parts/turbine-rotor/verify.json engine bbox.max_error = 0.0"
+      ],
+      "failure_means": "the part is the wrong size, position, or orientation",
+      "knob": "fix the frame/parameters in the model (worker correction) or a mis-read dimension in the contract",
+      "details": {
+        "inspect": {
+          "expected_min": [
+            -50.0,
+            -48.770305473528495,
+            0.0
+          ],
+          "expected_max": [
+            50.0,
+            48.770305473528495,
+            32.0
+          ],
+          "measured_min": [
+            -50.0,
+            -48.7703,
+            -0.0
+          ],
+          "measured_max": [
+            50.0,
+            48.7703,
+            32.0
+          ],
+          "max_error": 0.0,
+          "tolerance": 0.1,
+          "ok": true
+        },
+        "engine": {
+          "expected_min": [
+            -50.0,
+            -48.770305473528495,
+            0.0
+          ],
+          "expected_max": [
+            50.0,
+            48.770305473528495,
+            32.0
+          ],
+          "measured_min": [
+            -50.0,
+            -48.7703,
+            -0.0
+          ],
+          "measured_max": [
+            50.0,
+            48.7703,
+            32.0
+          ],
+          "max_error": 0.0,
+          "tolerance": 0.1,
+          "ok": true
+        }
+      }
+    },
+    {
+      "id": "mass_properties",
+      "tier": "A",
+      "title": "Volume, surface area and centre of mass within contract tolerance (independent STEP measurement)",
+      "ok": true,
+      "evidence": [
+        "results/build123d/babyjet-t1/parts/turbine-rotor/inspect.json volume = 53293.268 vs 53293.268106572",
+        "results/build123d/babyjet-t1/parts/turbine-rotor/inspect.json surface_area = 26298.1527 vs 26298.152691013",
+        "results/build123d/babyjet-t1/parts/turbine-rotor/inspect.json center_of_mass = [-0.0, 0.0, 15.4457] vs [0.0, 0.0, 15.445720800668]"
+      ],
+      "failure_means": "material is missing or extra somewhere, or a feature is mis-placed",
+      "knob": "worker correction with the measured deltas; or a wrong analytic expectation in the contract",
+      "details": {
+        "volume": {
+          "declared": true,
+          "expected": 53293.268106572,
+          "measured": 53293.268,
+          "error": 0.0001,
+          "band": 532.9327,
+          "ok": true
+        },
+        "surface_area": {
+          "declared": true,
+          "expected": 26298.152691013,
+          "measured": 26298.1527,
+          "error": 0.0,
+          "band": 262.9815,
+          "ok": true
+        },
+        "center_of_mass": {
+          "declared": true,
+          "expected": [
+            0.0,
+            0.0,
+            15.445720800668
+          ],
+          "measured": [
+            -0.0,
+            0.0,
+            15.4457
+          ],
+          "errors": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "tolerance": 0.1,
+          "ok": true
+        }
+      }
+    },
+    {
+      "id": "features",
+      "tier": "A",
+      "title": "Every required feature, section, named face, cylinder axis, plane, dimension, body, clearance, passage, wall, gear and symmetry check verified on the STEP",
+      "ok": true,
+      "evidence": [
+        "results/build123d/babyjet-t1/parts/turbine-rotor/inspect.json features: 8/8 ok; failed required []; failed optional []; unverified []",
+        "sections failed []; faces failed []; cylinders failed []; planes failed []; dimensions failed []",
+        "multi-body/interior checks: all ok or none declared"
+      ],
+      "failure_means": "a hole, wall, cavity, channel, face or declared mirror is missing or in the wrong place",
+      "knob": "worker correction naming the failed feature and its probe evidence",
+      "details": {
+        "failed_required": [],
+        "failed_optional": [],
+        "unverified": [],
+        "sections_failed": [],
+        "faces_failed": [],
+        "cylinders_failed": [],
+        "planes_failed": [],
+        "dimensions_failed": [],
+        "multibody_failed": {
+          "solids": [],
+          "clearances": [],
+          "passages": [],
+          "thickness": [],
+          "probes": [],
+          "cylinder_counts": [],
+          "gears": [],
+          "meshes": []
+        },
+        "symmetry_failed": [],
+        "worker_incomplete": false,
+        "cylinders": {
+          "shaftBore": {
+            "found": true,
+            "axis_offset": 0.0,
+            "axis_tolerance": 0.02,
+            "radius_error": 0.0,
+            "ok": true
+          },
+          "hubEnvelope": {
+            "found": true,
+            "axis_offset": 0.0,
+            "axis_tolerance": 0.02,
+            "radius_error": 0.0,
+            "ok": true
+          },
+          "tipEnvelope": {
+            "found": true,
+            "axis_offset": 0.0,
+            "axis_tolerance": 0.02,
+            "radius_error": 0.0,
+            "ok": true
+          }
+        },
+        "interfaces": {
+          "shaftBore": {
+            "ok": true,
+            "kind": "cylinder"
+          },
+          "hubFront": {
+            "ok": true,
+            "kind": "face"
+          },
+          "hubRear": {
+            "ok": true,
+            "kind": "face"
+          },
+          "axialEnvelope": {
+            "ok": true,
+            "kind": "dimension"
+          },
+          "jointDatumSection": {
+            "ok": true,
+            "kind": "section"
+          },
+          "tipEnvelope": {
+            "ok": true,
+            "kind": "cylinder"
+          },
+          "diameterAlongX": {
+            "ok": true,
+            "kind": "dimension"
+          },
+          "hubEnvelope": {
+            "ok": true,
+            "kind": "cylinder"
+          },
+          "hubFrontSection": {
+            "ok": true,
+            "kind": "section"
+          },
+          "hubRearSection": {
+            "ok": true,
+            "kind": "section"
+          }
+        }
+      }
+    },
+    {
+      "id": "reference_fidelity",
+      "tier": "A",
+      "title": "Deviation from the reference model within the contract band (when a reference exists)",
+      "ok": null,
+      "evidence": [
+        "results/build123d/babyjet-t1/parts/turbine-rotor/inspect.json deviation.p95 = None hausdorff = None silhouette_iou_min = None",
+        "declared band: none"
+      ],
+      "failure_means": "the reconstruction departs from the measured reference beyond the declared band",
+      "knob": "compare silhouettes; fix the contract measurement or the model",
+      "details": {
+        "deviation": {
+          "declared": false,
+          "ok": null
+        },
+        "not_applicable": true
+      }
+    },
+    {
+      "id": "export_agreement",
+      "tier": "B",
+      "title": "Engine, STEP (OpenCascade) and STL (trimesh) volumes agree",
+      "ok": true,
+      "evidence": [
+        "results/build123d/babyjet-t1/parts/turbine-rotor/inspect.json agreement engine=53293.26801724811 step=53293.26801773619 stl=53271.38463499744 (rel tol 0.01; independent=False)",
+        "results/build123d/babyjet-t1/parts/turbine-rotor/inspect.json agreement.manifold = 53271.38463499744 (Manifold kernel witness, rel vs STEP 0.00041062189564856336; disclosed, not gated)"
+      ],
+      "failure_means": "the exported files do not represent the modelled solid",
+      "knob": "re-export; report an exchange failure if persistent",
+      "details": {
+        "engine": 53293.26801724811,
+        "kcl": 53293.26801724811,
+        "step": 53293.26801773619,
+        "stl": 53271.38463499744,
+        "tolerance_rel": 0.01,
+        "engine_missing": false,
+        "engine_class": "ok",
+        "engine_independent": false,
+        "manifold": 53271.38463499744,
+        "manifold_vs_step_rel": 0.00041062189564856336,
+        "engine_vs_step_rel": 9.15835209345023e-12,
+        "kcl_vs_step_rel": 9.15835209345023e-12,
+        "stl_vs_step_rel": 0.00041062189564856336,
+        "ok": true
+      }
+    },
+    {
+      "id": "edit_robustness",
+      "tier": "B",
+      "title": "Declared parameter edits rebuild with the expected effect, undriven interfaces stay put, sweeps regenerate, infeasible values are refused; baseline re-export hash unchanged",
+      "ok": true,
+      "evidence": [
+        "results/build123d/babyjet-t1/parts/turbine-rotor/edit.json 3/3 edit tests ok; restore.ok = True",
+        "sweep 6/6 values; infeasible refused 3/3; interfaces pinned 10"
+      ],
+      "failure_means": "the model is not parametric in the contract's terms, an edit moved an interface it does not own, an impossible value built silently, or the deliverable changed",
+      "knob": "make features derive from the named constants; guard impossible values with asserts",
+      "details": {
+        "tests": [
+          {
+            "parameter": "leadingEdgeRadius",
+            "delta": 0.05,
+            "ok": true,
+            "checks": {
+              "direction": {
+                "expected": "increase",
+                "measured": "increase",
+                "ok": true
+              },
+              "bbox_delta": {
+                "expected": [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "measured": [
+                  9.610801043891115e-11,
+                  0.0,
+                  0.0
+                ],
+                "ok": true
+              },
+              "solid_count": {
+                "expected": 1,
+                "measured": 1,
+                "ok": true
+              },
+              "valid": {
+                "ok": true
+              },
+              "interfaces_preserved": {
+                "preserved": 9,
+                "driven": [
+                  "hubRearSection",
+                  "midChordSection",
+                  "noseCountSection"
+                ],
+                "ok": true,
+                "moved": []
+              }
+            },
+            "error": null,
+            "sweep": {
+              "values": [
+                {
+                  "value": 1.05,
+                  "volume": 52817.17778431632,
+                  "bbox_size": [
+                    100.00000020100686,
+                    97.540611147049,
+                    32.0000002
+                  ],
+                  "checks": {
+                    "valid": {
+                      "ok": true
+                    },
+                    "solid_count": {
+                      "expected": 1,
+                      "measured": 1,
+                      "ok": true
+                    },
+                    "bbox_linear": {
+                      "expected": [
+                        -0.0,
+                        -0.0,
+                        -0.0
+                      ],
+                      "measured": [
+                        -9.261214017897146e-11,
+                        -1.4210854715202004e-14,
+                        0.0
+                      ],
+                      "ok": true
+                    },
+                    "volume_monotonic": {
+                      "volume_delta": -476.09023341986904,
+                      "ok": true
+                    },
+                    "interfaces_preserved": {
+                      "ok": true,
+                      "moved": []
+                    }
+                  },
+                  "ok": true
+                },
+                {
+                  "value": 1.1,
+                  "ok": true,
+                  "note": "baseline value"
+                },
+                {
+                  "value": 1.15,
+                  "volume": 53770.21444647101,
+                  "bbox_size": [
+                    100.00000020119558,
+                    97.54061114704902,
+                    32.0000002
+                  ],
+                  "checks": {
+                    "valid": {
+                      "ok": true
+                    },
+                    "solid_count": {
+                      "expected": 1,
+                      "measured": 1,
+                      "ok": true
+                    },
+                    "bbox_linear": {
+                      "expected": [
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "measured": [
+                        9.610801043891115e-11,
+                        0.0,
+                        0.0
+                      ],
+                      "ok": true
+                    },
+                    "volume_monotonic": {
+                      "volume_delta": 476.94642873481644,
+                      "ok": true
+                    },
+                    "interfaces_preserved": {
+                      "ok": true,
+                      "moved": []
+                    }
+                  },
+                  "ok": true
+                }
+              ],
+              "declared": 3,
+              "passed": 3,
+              "ok": true
+            },
+            "infeasible": {
+              "deltas": [
+                {
+                  "delta": -1.1,
+                  "value": 0.0,
+                  "outcome": "refused",
+                  "ok": true,
+                  "error": "rebuild failed: build123d runner failed (1): | {\"ok\": false, \"error\": \"AssertionError: infeasible thickness taper\", \"class\": \"program\", \"timings\": {\"failed_s\": 2.872, \"main_s\": 2.872}}"
+                }
+              ],
+              "declared": 1,
+              "refused": 1,
+              "ok": true
+            }
+          },
+          {
+            "parameter": "trailingEdgeThickness",
+            "delta": 0.1,
+            "ok": true,
+            "checks": {
+              "direction": {
+                "expected": "increase",
+                "measured": "increase",
+                "ok": true
+              },
+              "bbox_delta": {
+                "expected": [
+                  0.0,
+                  0.016874448028,
+                  0.0
+                ],
+                "measured": [
+                  0.0,
+                  0.016874448032979217,
+                  0.0
+                ],
+                "ok": true
+              },
+              "solid_count": {
+                "expected": 1,
+                "measured": 1,
+                "ok": true
+              },
+              "valid": {
+                "ok": true
+              },
+              "interfaces_preserved": {
+                "preserved": 9,
+                "driven": [
+                  "hubRearSection",
+                  "midChordSection",
+                  "noseCountSection"
+                ],
+                "ok": true,
+                "moved": []
+              }
+            },
+            "error": null,
+            "sweep": null,
+            "infeasible": {
+              "deltas": [
+                {
+                  "delta": -0.8,
+                  "value": 0.0,
+                  "outcome": "refused",
+                  "ok": true,
+                  "error": "rebuild failed: build123d runner failed (1): | {\"ok\": false, \"error\": \"AssertionError: infeasible thickness taper\", \"class\": \"program\", \"timings\": {\"failed_s\": 2.66, \"main_s\": 2.66}}"
+                }
+              ],
+              "declared": 1,
+              "refused": 1,
+              "ok": true
+            }
+          },
+          {
+            "parameter": "rootOverlap",
+            "delta": 0.1,
+            "ok": true,
+            "checks": {
+              "volume_delta": {
+                "expected": 0.0,
+                "measured": 0.0,
+                "ok": true
+              },
+              "direction": {
+                "expected": "none",
+                "measured": "none",
+                "ok": true
+              },
+              "bbox_delta": {
+                "expected": [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "measured": [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "ok": true
+              },
+              "solid_count": {
+                "expected": 1,
+                "measured": 1,
+                "ok": true
+              },
+              "valid": {
+                "ok": true
+              },
+              "interfaces_preserved": {
+                "preserved": 10,
+                "driven": [
+                  "midChordSection"
+                ],
+                "ok": true,
+                "moved": []
+              }
+            },
+            "error": null,
+            "sweep": {
+              "values": [
+                {
+                  "value": 0.25,
+                  "volume": 53293.26801773619,
+                  "bbox_size": [
+                    100.00000020109947,
+                    97.54061114704902,
+                    32.0000002
+                  ],
+                  "checks": {
+                    "valid": {
+                      "ok": true
+                    },
+                    "solid_count": {
+                      "expected": 1,
+                      "measured": 1,
+                      "ok": true
+                    },
+                    "bbox_linear": {
+                      "expected": [
+                        -0.0,
+                        -0.0,
+                        -0.0
+                      ],
+                      "measured": [
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "ok": true
+                    },
+                    "interfaces_preserved": {
+                      "ok": true,
+                      "moved": []
+                    }
+                  },
+                  "ok": true
+                },
+                {
+                  "value": 0.5,
+                  "ok": true,
+                  "note": "baseline value"
+                },
+                {
+                  "value": 0.75,
+                  "volume": 53293.26801773619,
+                  "bbox_size": [
+                    100.00000020109947,
+                    97.54061114704902,
+                    32.0000002
+                  ],
+                  "checks": {
+                    "valid": {
+                      "ok": true
+                    },
+                    "solid_count": {
+                      "expected": 1,
+                      "measured": 1,
+                      "ok": true
+                    },
+                    "bbox_linear": {
+                      "expected": [
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "measured": [
+                        0.0,
+                        0.0,
+                        0.0
+                      ],
+                      "ok": true
+                    },
+                    "interfaces_preserved": {
+                      "ok": true,
+                      "moved": []
+                    }
+                  },
+                  "ok": true
+                }
+              ],
+              "declared": 3,
+              "passed": 3,
+              "ok": true
+            },
+            "infeasible": {
+              "deltas": [
+                {
+                  "delta": -0.5,
+                  "value": 0.0,
+                  "outcome": "refused",
+                  "ok": true,
+                  "error": "rebuild failed: build123d runner failed (1): | {\"ok\": false, \"error\": \"AssertionError: positive internal overlap required\", \"class\": \"program\", \"timings\": {\"failed_s\": 2.758, \"main_s\": 2.758}}"
+                }
+              ],
+              "declared": 1,
+              "refused": 1,
+              "ok": true
+            }
+          }
+        ],
+        "restore": {
+          "baseline_sha256": "7972ef501090a135a586f83d44852f0e04b8eb96f434123968b319fa1544b564",
+          "re_export_sha256": "7972ef501090a135a586f83d44852f0e04b8eb96f434123968b319fa1544b564",
+          "ok": true
+        },
+        "sweep": {
+          "values": 6,
+          "passed": 6
+        },
+        "infeasible": {
+          "declared": 3,
+          "refused": 3
+        }
+      }
+    },
+    {
+      "id": "source_hygiene",
+      "tier": "B",
+      "title": "Dialect, units, formatted, lint-clean, named parameters match the contract, asserts present",
+      "ok": true,
+      "evidence": [
+        "results/build123d/babyjet-t1/parts/turbine-rotor/verify.json hygiene: dialect=True unit=True legacy=[] params_ok=True asserts=24",
+        "format ok=True lint ok=True"
+      ],
+      "failure_means": "the source is not maintainable as the contract's parametric program",
+      "knob": "worker correction: rename constants, add asserts, format",
+      "details": {
+        "hygiene": {
+          "settings": "build123d",
+          "kcl_version_2": true,
+          "dialect_ok": true,
+          "default_unit_mm": true,
+          "unit_ok": true,
+          "legacy_v1": [],
+          "legacy": [],
+          "imports": [
+            "math",
+            "math",
+            "build123d"
+          ],
+          "forbidden_imports": [],
+          "asserts": 24,
+          "sketch_blocks": 7,
+          "feature_ops": 7,
+          "construction_ops": {
+            "calls": 7,
+            "has_result": true
+          },
+          "parameters": {
+            "rotorDiameter": {
+              "found": true,
+              "value": 100.0,
+              "expected": 100.0,
+              "file": "main.py",
+              "ok": true
+            },
+            "hubDiameter": {
+              "found": true,
+              "value": 40.0,
+              "expected": 40.0,
+              "file": "main.py",
+              "ok": true
+            },
+            "hubLength": {
+              "found": true,
+              "value": 32.0,
+              "expected": 32.0,
+              "file": "main.py",
+              "ok": true
+            },
+            "shaftBoreDiameter": {
+              "found": true,
+              "value": 6.0,
+              "expected": 6.0,
+              "file": "main.py",
+              "ok": true
+            },
+            "bladeCount": {
+              "found": true,
+              "value": 10.0,
+              "expected": 10.0,
+              "file": "main.py",
+              "ok": true
+            },
+            "bladePitch": {
+              "found": true,
+              "value": 36.0,
+              "expected": 36.0,
+              "file": "main.py",
+              "ok": true,
+              "formula": true
+            },
+            "sectionHubRadius": {
+              "found": true,
+              "value": 20.0,
+              "expected": 20.0,
+              "file": "main.py",
+              "ok": true
+            },
+            "sectionMidRadius": {
+              "found": true,
+              "value": 35.0,
+              "expected": 35.0,
+              "file": "main.py",
+              "ok": true
+            },
+            "sectionTipRadius": {
+              "found": true,
+              "value": 50.0,
+              "expected": 50.0,
+              "file": "main.py",
+              "ok": true,
+              "formula": true
+            },
+            "coreSpan": {
+              "found": true,
+              "value": 30.0,
+              "expected": 30.0,
+              "file": "main.py",
+              "ok": true,
+              "formula": true
+            },
+            "axialChord": {
+              "found": true,
+              "value": 30.0,
+              "expected": 30.0,
+              "file": "main.py",
+              "ok": true
+            },
+            "leadingEdgeZ": {
+              "found": true,
+              "value": 1.0,
+              "expected": 1.0,
+              "file": "main.py",
+              "ok": true
+            },
+            "trailingEdgeZ": {
+              "found": true,
+              "value": 31.0,
+              "expected": 31.0,
+              "file": "main.py",
+              "ok": true,
+              "formula": true
+            },
+            "leadingEdgeRadius": {
+              "found": true,
+              "value": 1.1,
+              "expected": 1.1,
+              "file": "main.py",
+              "ok": true
+            },
+            "maxThickness": {
+              "found": true,
+              "value": 2.2,
+              "expected": 2.2,
+              "file": "main.py",
+              "ok": true,
+              "formula": true
+            },
+            "trailingEdgeThickness": {
+              "found": true,
+              "value": 0.8,
+              "expected": 0.8,
+              "file": "main.py",
+              "ok": true
+            },
+            "rootOverlap": {
+              "found": true,
+              "value": 0.5,
+              "expected": 0.5,
+              "file": "main.py",
+              "ok": true
+            },
+            "rootInnerRadius": {
+              "found": true,
+              "value": 19.5,
+              "expected": 19.5,
+              "file": "main.py",
+              "ok": true,
+              "formula": true
+            },
+            "leadingEdgeClock": {
+              "found": true,
+              "value": 0.0,
+              "expected": 0.0,
+              "file": "main.py",
+              "ok": true
+            },
+            "leanAngle": {
+              "found": true,
+              "value": 0.0,
+              "expected": 0.0,
+              "file": "main.py",
+              "ok": true
+            },
+            "hubM0": {
+              "found": true,
+              "value": 0.145292477100192,
+              "expected": 0.145292477100192,
+              "file": "main.py",
+              "ok": true
+            },
+            "hubM1": {
+              "found": true,
+              "value": -0.2065581591880823,
+              "expected": -0.2065581591880823,
+              "file": "main.py",
+              "ok": true
+            },
+            "midM0": {
+              "found": true,
+              "value": 0.286314572745407,
+              "expected": 0.286314572745407,
+              "file": "main.py",
+              "ok": true
+            },
+            "midM1": {
+              "found": true,
+              "value": -0.39148941149286026,
+              "expected": -0.39148941149286026,
+              "file": "main.py",
+              "ok": true
+            },
+            "tipM0": {
+              "found": true,
+              "value": 0.5509481679389799,
+              "expected": 0.5509481679389799,
+              "file": "main.py",
+              "ok": true
+            },
+            "tipM1": {
+              "found": true,
+              "value": -0.8368948118146152,
+              "expected": -0.8368948118146152,
+              "file": "main.py",
+              "ok": true
+            },
+            "casingBoreDiameter": {
+              "found": true,
+              "value": 106.0,
+              "expected": 106.0,
+              "file": "main.py",
+              "ok": true
+            },
+            "casingOuterDiameter": {
+              "found": true,
+              "value": 114.0,
+              "expected": 114.0,
+              "file": "main.py",
+              "ok": true
+            },
+            "nominalTipGap": {
+              "found": true,
+              "value": 3.0,
+              "expected": 3.0,
+              "file": "main.py",
+              "ok": true,
+              "formula": true
+            },
+            "shaftStartZ": {
+              "found": true,
+              "value": 14.0,
+              "expected": 14.0,
+              "file": "main.py",
+              "ok": true
+            },
+            "shaftEndZ": {
+              "found": true,
+              "value": 54.0,
+              "expected": 54.0,
+              "file": "main.py",
+              "ok": true
+            },
+            "shaftLength": {
+              "found": true,
+              "value": 40.0,
+              "expected": 40.0,
+              "file": "main.py",
+              "ok": true,
+              "formula": true
+            },
+            "shaftEngagement": {
+              "found": true,
+              "value": 18.0,
+              "expected": 18.0,
+              "file": "main.py",
+              "ok": true,
+              "formula": true
+            },
+            "adapterSleeveDiameter": {
+              "found": true,
+              "value": 20.0,
+              "expected": 20.0,
+              "file": "main.py",
+              "ok": true
+            },
+            "adapterFlangeDiameter": {
+              "found": true,
+              "value": 34.0,
+              "expected": 34.0,
+              "file": "main.py",
+              "ok": true
+            },
+            "hubMetalInlet": {
+              "found": true,
+              "value": 8.266799174714613,
+              "expected": 8.266799174714613,
+              "file": "main.py",
+              "ok": true,
+              "formula": true
+            },
+            "hubMetalExit": {
+              "found": true,
+              "value": -11.670775341259672,
+              "expected": -11.670775341259672,
+              "file": "main.py",
+              "ok": true,
+              "formula": true
+            },
+            "hubStagger": {
+              "found": true,
+              "value": -1.7545838267463567,
+              "expected": -1.7545838267463567,
+              "file": "main.py",
+              "ok": true,
+              "formula": true
+            },
+            "hubTrueChord": {
+              "found": true,
+              "value": 30.01407226377956,
+              "expected": 30.01407226377956,
+              "file": "main.py",
+              "ok": true,
+              "formula": true
+            },
+            "midMetalInlet": {
+              "found": true,
+              "value": 15.977189002674159,
+              "expected": 15.977189002674159,
+              "file": "main.py",
+              "ok": true,
+              "formula": true
+            },
+            "midMetalExit": {
+              "found": true,
+              "value": -21.379817070792008,
+              "expected": -21.379817070792008,
+              "file": "main.py",
+              "ok": true,
+              "formula": true
+            },
+            "midStagger": {
+              "found": true,
+              "value": -3.0102643305265846,
+              "expected": -3.0102643305265846,
+              "file": "main.py",
+              "ok": true,
+              "formula": true
+            },
+            "midTrueChord": {
+              "found": true,
+              "value": 30.041452911081873,
+              "expected": 30.04145291108187,
+              "file": "main.py",
+              "ok": true,
+              "formula": true
+            },
+            "tipMetalInlet": {
+              "found": true,
+              "value": 28.852486080285114,
+              "expected": 28.852486080285114,
+              "file": "main.py",
+              "ok": true,
+              "formula": true
+            },
+            "tipMetalExit": {
+              "found": true,
+              "value": -39.92578783699403,
+              "expected": -39.92578783699403,
+              "file": "main.py",
+              "ok": true,
+              "formula": true
+            },
+            "tipStagger": {
+              "found": true,
+              "value": -8.136625687595876,
+              "expected": -8.136625687595876,
+              "file": "main.py",
+              "ok": true,
+              "formula": true
+            },
+            "tipTrueChord": {
+              "found": true,
+              "value": 30.305069439078032,
+              "expected": 30.305069439078032,
+              "file": "main.py",
+              "ok": true,
+              "formula": true
+            }
+          },
+          "parameters_ok": true,
+          "unused_parameters": {},
+          "lines": 213,
+          "numeric_literals": 134,
+          "source_size": {
+            "lines": 213,
+            "numeric_literals": 134,
+            "max_lines": 4000,
+            "max_literals": 6000,
+            "ok": true
+          },
+          "ok": true
+        },
+        "format": {
+          "ok": true,
+          "findings": []
+        },
+        "lint": {
+          "ok": true,
+          "code": 0,
+          "output": "\u001b[1;32mAll checks passed!\u001b[0m\n"
+        }
+      }
+    },
+    {
+      "id": "export_integrity",
+      "tier": "C",
+      "title": "Deterministic STEP (two exports identical), valid B-rep, expected solid count, watertight STL (solid shells == solids)",
+      "ok": true,
+      "evidence": [
+        "results/build123d/babyjet-t1/parts/turbine-rotor/export.json step.deterministic = True sha256 7972ef501090; stl=present; glb=present",
+        "results/build123d/babyjet-t1/parts/turbine-rotor/inspect.json valid = True solids = 1 (expected 1)",
+        "results/build123d/babyjet-t1/parts/turbine-rotor/inspect.json mesh watertight = True components = 1 void_shells = 0",
+        "kernel: evaluator OpenCascade, engine_independent = False; manifold witness = 53271.38463499744"
+      ],
+      "failure_means": "the exchange files are not trustworthy deliverables",
+      "knob": "fix the model topology; never ship a non-deterministic or invalid export",
+      "details": {
+        "export": {
+          "step": {
+            "path": "/Users/stdio/dev/opencad/results/build123d/babyjet-t1/parts/turbine-rotor/export/babyjet-t1-turbine-rotor.step",
+            "sha256": "7972ef501090a135a586f83d44852f0e04b8eb96f434123968b319fa1544b564",
+            "bytes": 3025452,
+            "deterministic": true,
+            "second_sha256": "7972ef501090a135a586f83d44852f0e04b8eb96f434123968b319fa1544b564",
+            "determinism_source": "edit restore re-export"
+          },
+          "stl": {
+            "path": "/Users/stdio/dev/opencad/results/build123d/babyjet-t1/parts/turbine-rotor/export/babyjet-t1-turbine-rotor.stl",
+            "sha256": "4c78a788a68f966655d1c3952044350138cfdb3d46285c9ff6488c3c0c52e62e",
+            "bytes": 1040284
+          },
+          "glb": {
+            "path": "/Users/stdio/dev/opencad/results/build123d/babyjet-t1/parts/turbine-rotor/export/babyjet-t1-turbine-rotor.glb",
+            "sha256": "79cd8bf2983f9feea84febce874ac0f365bf46060681bd4e4341c842d60cdb0c",
+            "bytes": 375268
+          }
+        },
+        "valid": true,
+        "solid_count": {
+          "expected": 1,
+          "measured": 1,
+          "ok": true
+        },
+        "mesh": {
+          "manifold_volume": 53271.38463499744,
+          "faces": 20804,
+          "vertices": 10402,
+          "watertight": true,
+          "components_watertight": [
+            true
+          ],
+          "solids_watertight": true,
+          "winding_consistent": true,
+          "components": 1,
+          "void_shells": 0,
+          "solid_shells": 1,
+          "degenerate_faces": 0,
+          "volume": 53271.38463499744,
+          "surface_area": 26293.773141986076,
+          "bbox_min": [
+            -50.0,
+            -48.77030563354492,
+            0.0
+          ],
+          "bbox_max": [
+            50.0,
+            48.77030563354492,
+            32.0
+          ],
+          "center_of_mass": [
+            -0.0001793626840085254,
+            -5.018408814113427e-07,
+            15.445509087998076
+          ],
+          "open_edges": {
+            "count": 0,
+            "bbox_min": null,
+            "bbox_max": null,
+            "centroid": null
+          }
+        }
+      }
+    },
+    {
+      "id": "traceability",
+      "tier": "C",
+      "title": "Every stage JSON present with tool versions, git head, worker thread ids, engine-call ledger; no --allow-errors",
+      "ok": true,
+      "evidence": [
+        "stages present: {'plan': True, 'model': True, 'verify': True, 'export': True, 'inspect': True, 'edit': True}",
+        "model thread 01a1afe2-5b7b-7d30-ac40-a6c04aa45a4f; engine versions ['0.12.0']; engine calls 12; allow-errors used: False"
+      ],
+      "failure_means": "a headline number cannot be traced to evidence",
+      "knob": "re-run the missing stage; never hand-edit stage JSONs",
+      "details": {
+        "stages_present": {
+          "plan": true,
+          "model": true,
+          "verify": true,
+          "export": true,
+          "inspect": true,
+          "edit": true
+        },
+        "engine_calls_total": 12,
+        "allow_errors": false,
+        "engine_versions": [
+          "0.12.0"
+        ],
+        "zoo_versions": [
+          "0.12.0"
+        ]
+      }
+    },
+    {
+      "id": "evidence_separation",
+      "tier": "C",
+      "title": "Contract agreement, reference agreement and physical validation are reported as separate verdicts",
+      "ok": true,
+      "evidence": [
+        "results/build123d/babyjet-t1/parts/turbine-rotor/inspect.json carries contract checks (volume/bbox/features) and a separate deviation block (reference = None)",
+        "release_status = prototype; physical validation: not performed"
+      ],
+      "failure_means": "a CAD match is being presented as engineering or experimental validation",
+      "knob": "keep verdict categories separate in the report",
+      "details": {
+        "release_status": "prototype",
+        "physical_validation": "not performed"
+      }
+    },
+    {
+      "id": "independence",
+      "tier": "C",
+      "title": "The source is editable construction: no import of reference geometry, construction ops present, no traced geometry",
+      "ok": true,
+      "evidence": [
+        "results/build123d/babyjet-t1/parts/turbine-rotor/verify.json hygiene.forbidden_imports = [] construction_ops = {'calls': 7, 'has_result': True} lines = 213"
+      ],
+      "failure_means": "the deliverable is a re-export or a trace of the reference, not a design",
+      "knob": "rebuild from construction with dimensions as parameters; the reference is for scoring only",
+      "details": {
+        "imports": [
+          "math",
+          "math",
+          "build123d"
+        ],
+        "construction_ops": {
+          "calls": 7,
+          "has_result": true
+        },
+        "sketch_blocks": 7,
+        "feature_ops": 7,
+        "source_size": {
+          "lines": 213,
+          "numeric_literals": 134,
+          "max_lines": 4000,
+          "max_literals": 6000,
+          "ok": true
+        }
+      }
+    }
+  ],
+  "retry": {
+    "attempted": true,
+    "corrections": 1,
+    "reason": [
+      "source_hygiene"
+    ],
+    "gates_before": {
+      "contract_provenance": true,
+      "envelope": true,
+      "mass_properties": true,
+      "features": true,
+      "reference_fidelity": null,
+      "export_agreement": true,
+      "edit_robustness": true,
+      "source_hygiene": false,
+      "export_integrity": true,
+      "traceability": true,
+      "evidence_separation": true,
+      "independence": true
+    },
+    "gates_after": {
+      "contract_provenance": true,
+      "envelope": true,
+      "mass_properties": true,
+      "features": true,
+      "reference_fidelity": null,
+      "export_agreement": true,
+      "edit_robustness": true,
+      "source_hygiene": true,
+      "export_integrity": true,
+      "traceability": true,
+      "evidence_separation": true,
+      "independence": true
+    },
+    "history": [
+      {
+        "key": "correction-1",
+        "role": "correction",
+        "failed_after": [],
+        "retryable_after": [],
+        "signature": "|ok|-",
+        "kcl_changed": true,
+        "incomplete": false,
+        "failing_count": 0,
+        "failing_items": [],
+        "reverted_to_checkpoint": false,
+        "budget_s": 900.0,
+        "contract_changed": false
+      }
+    ],
+    "stopped": "gates pass",
+    "stuck_class": null
+  }
+}

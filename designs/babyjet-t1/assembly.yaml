@@ -1,0 +1,1404 @@
+# Candidate A / T1-PRE-1. Revision 1 diagnostic turbine CFD smoke only; aerodynamic qualification HOLD.
+# Exploratory nominal smoke only: require_mesh_ok: false is a localized exception, NOT accepted for the final
+# three-level ladder or release. Production must restore true and eliminate or demonstrate insignificance of five skew faces.
+# Parameter tolerances are numerical transcription checks, not physical uncertainties or manufacturing tolerances.
+schema_version: 1
+kind: assembly
+name: babyjet-t1
+intent: |-
+  Design a simple cold-air low-reaction axial impulse turbine assembly that demonstrates pressure-driven positive shaft-work extraction: guarded external plenum/inlet, upstream 9-vane cambered nozzle row, downstream 10-blade cambered and spanwise-twisted rotor, structural exit supports, shaft, and a generator/dynamometer load. Use Candidate A and the exact T1-PRE-1 dimensions, frames, section family, interfaces, and sign conventions in the supplied sources. Preserve simplicity and inspectability; this contract retains the reviewed CAD definition and adds only a diagnostic, single-level turbine CFD smoke study, not aerodynamic performance claims or hardware authorization.
+units:
+  length: mm
+  angle: deg
+frame:
+  origin: On axis at the front of the rotor envelope, z=0; also the virtual origin of datum_part inlet_nozzle_duct.
+  axes:
+    x: Zero-clock radial datum; first nozzle/rotor meanline LE at rest.
+    y: Completes a right-handed Cartesian frame; +theta is +x toward +y.
+    z: Common shaft axis, positive downstream from external plenum through nozzle, rotor, support and outlet.
+  datums:
+  - name: rotorFront
+    description: z=0; rotor row envelope is 0..32 mm.
+  - name: shaftAxis
+    description: >-
+      x=y=0; torque origin is assembly (0,0,0). Positive omega_z and raw fluid-on-rotor
+      moment Mz give positive extracted power Mz*omega_z. Use absolute inertial velocity C;
+      W=C-omega cross r only for relative blade quantities. In consistent SI velocity units,
+      alphaDeg=(180/pi)*atan2(Ctheta,Cz) and betaDeg=(180/pi)*atan2(Ctheta-omega_z*r,Cz),
+      measured from +z toward +theta on the branch [-180,180] deg.
+  - name: split
+    description: Paired-flange mating plane z=46 mm.
+  - name: IN
+    description: Exact measurement plane z=-64 mm, reporting normal +z; supply boundary downstream of external guarded plenum.
+  - name: S1
+    description: Exact measurement plane z=-54 mm, reporting normal +z; upstream of nozzle.
+  - name: S2
+    description: Exact measurement plane z=-8 mm, reporting normal +z; nozzle exit / rotor inlet measurement plane.
+  - name: S3
+    description: Exact measurement plane z=40 mm, reporting normal +z; rotor exit measurement plane.
+  - name: S9
+    description: Exact measurement plane z=116 mm, reporting normal +z; final outlet measurement plane.
+  - name: OUT
+    description: Exact measurement plane z=126 mm, reporting normal +z; ambient static-pressure boundary.
+envelope:
+  min: [-65.0, -65.0, -64.0]
+  max: [65.0, 65.0, 126.0]
+  tolerance: 0.1
+datum_part: inlet_nozzle_duct
+parts:
+- name: inlet_nozzle_duct
+  kind: modelled
+  design: babyjet-t1-inlet-nozzle-duct
+  intent: |-
+    Own frame equals assembly frame: origin on axis at rotor-envelope front z=0; +z downstream, +x the zero-clock radial datum, +y completes the right-handed frame. One connected stationary custom solid. Duct bore diameter 106, OD 114 (4 radial wall), z=-64..46; open IN rim at z=-64 provides the diameter-106 bore/diameter-114 outside interface to a separately guarded external plenum. No physical inlet cap. Upstream half of paired flange: OD 130, bore 106, z=42..46 (4 thick), mating plane z=46. Downstream flange half belongs to exit_support_duct; no overlap across the split. Flange fastener pattern/retention remains unresolved.
+    Nine cambered nozzle vanes at 40 deg pitch, first meanline LE on +x at rest. Row axial envelope z=-48..-16; meanline LE=-47, TE=-17; axial chord 30. Core span r=20..50; extend the r=50 section parameters unchanged to the bore r=53, as allowed by the source. No nozzle tip clearance is substituted for the rotor gap. tmax 1.8, rLE 0.9, finite tTE 0.7. Do not replace these with straight plates. For connected blockouts only, use a local stationary diameter-40 hub z=-48..-16 and extend vane roots to r=19.5 and outer attachments to r=53.5 for 0.5 positive radial overlaps, preserving sections in r=20..53. The local hub and overlaps are provisional structural choices, not the source's full-length analytical centerbody or a qualified seal. Leave the upstream and inter-row central cavities real and open wherever no solid is specified. Maintain at least the frozen 16 mm row-envelope gap to the rotor at z=0. No generator or rotor is fused to this solid.
+    Candidate A section family, never the velocity-triangle flow angles: at each radius let xi=(z-zLE)/30, 0<=xi<=1, and s_theta/30=m0*xi+0.5*(m1-m0)*xi^2. In the local unwrapped (z,s_theta) plane, offset both sides normally to this camber. Let s be camber arclength and L its full length. Full thickness is 2*sqrt(rLE^2-(s-rLE)^2) for 0<=s<=rLE, then tmax+(tTE-tmax)*(s-rLE)/(L-rLE); tmax=2*rLE. Close the finite trailing edge flat. Preserve the provisional nose/taper slope break; blending needs review. Between r=20,35,50 interpolate m0,m1,chord,tmax,rLE,tTE linearly in radius and regenerate this family, without freeform optimization or independent stagger rotation. For the blockout use a common radial LE at theta=0 and wrap the unwrapped section at its radius, thetaDeg=(180/pi)*s_theta/r (convert the arc-length/radius ratio from radians to degrees), then repeat about +z. This zero-lean/zero-clock placement is a declared provisional choice. Exact coefficients and sample coordinates are in sources/trade-calculations.json provisional_sections; formula governs between samples. All lengths here are mm; angles are deg.
+    r=20: (m0,m1)=(0,0.42887292035353897); metal inlet/exit/stagger=(0.000000000000,23.213182646771,12.103014735355); true chord=30.681993023724.
+    r=35: (m0,m1)=(0,0.82173959203874347); metal inlet/exit/stagger=(0.000000000000,39.411299567399,22.336279978769); true chord=32.433510299579.
+    r=50: (m0,m1)=(0,1.5883802197614756); metal inlet/exit/stagger=(0.000000000000,57.806623227972,38.456255279020); true chord=38.310104901568.
+    Quoted metal angles and true chords are developed-section metrics. Verify them on the unwrapped cylindrical sections; a Cartesian chord across the wrapped curve is a different distance.
+  role: solid
+  description: Datum solid; frozen T1-PRE-1 nozzle/casing interfaces with explicitly provisional local hub. Material/density
+    unselected.
+- name: turbine_rotor
+  kind: modelled
+  design: babyjet-t1-turbine-rotor
+  intent: |-
+    Own frame: origin on axis at front of rotor envelope z=0; +z downstream and shaft axis, +x zero-clock radial LE datum, +y completes right hand. One connected rotating solid within diameter 100 and z=0..32, with a diameter 40 hub envelope. Ten cambered, spanwise-twisted blades at 36 deg pitch; no flat-plate substitute. Blade core span r=20..50 (30 radial), meanline LE z=1, TE z=31, axial chord 30; all thickness projections stay inside z=0..32. tmax 2.2, rLE 1.1, finite flat tTE 0.8. Trim the finished outer radial envelope at r=50, giving nominal 3 mm radial gap to bore 106. Use the three frozen Candidate A sections, not nominal flow exit angles; linear slope/parameter interpolation supplies twist.
+    For the dimensional blockout use a local diameter 40 hub z=0..32, a coaxial nominal diameter 6 through-bore, and blade root extensions to r=19.5 for 0.5 positive radial overlap without moving the authoritative r=20 section. The purchased shaft occupies assembly z=14..54, engaging the hub from z=14..32 (18 mm) in this provisional arrangement. The retained coaxial diameter 20 adapter-sleeve and diameter 34 flange interface envelopes belong to this rotating hub/shaft connection; their engagement lengths, recesses and retention are unresolved. Preserve these interface diameters as reserved constraints; do not invent a load-rated adapter, bore steps or fastener pattern from diameter values alone. No separate adapter geometry is released by this draft. The hub/bore/overlap choices are blockout defaults, not measured fits or material approval. All later adapter geometry must stay within the reviewed interfaces or return for an assembly amendment.
+    Candidate A section family, never the velocity-triangle flow angles: at each radius let xi=(z-zLE)/30, 0<=xi<=1, and s_theta/30=m0*xi+0.5*(m1-m0)*xi^2. In the local unwrapped (z,s_theta) plane, offset both sides normally to this camber. Let s be camber arclength and L its full length. Full thickness is 2*sqrt(rLE^2-(s-rLE)^2) for 0<=s<=rLE, then tmax+(tTE-tmax)*(s-rLE)/(L-rLE); tmax=2*rLE. Close the finite trailing edge flat. Preserve the provisional nose/taper slope break; blending needs review. Between r=20,35,50 interpolate m0,m1,chord,tmax,rLE,tTE linearly in radius and regenerate this family, without freeform optimization or independent stagger rotation. For the blockout use a common radial LE at theta=0 and wrap the unwrapped section at its radius, thetaDeg=(180/pi)*s_theta/r (convert the arc-length/radius ratio from radians to degrees), then repeat about +z. This zero-lean/zero-clock placement is a declared provisional choice. Exact coefficients and sample coordinates are in sources/trade-calculations.json provisional_sections; formula governs between samples. All lengths here are mm; angles are deg.
+    r=20: (m0,m1)=(0.145292477100192,-0.20655815918808229); metal inlet/exit/stagger=(8.266799174715,-11.670775341260,-1.754583826746); true chord=30.014072263780.
+    r=35: (m0,m1)=(0.286314572745407,-0.39148941149286026); metal inlet/exit/stagger=(15.977189002674,-21.379817070792,-3.010264330527); true chord=30.041452911082.
+    r=50: (m0,m1)=(0.55094816793897994,-0.83689481181461522); metal inlet/exit/stagger=(28.852486080285,-39.925787836994,-8.136625687596); true chord=30.305069439078.
+    Quoted metal angles and true chords are developed-section metrics. Verify them on the unwrapped cylindrical sections; a Cartesian chord across the wrapped curve is a different distance.
+  role: solid
+  description: Candidate A rotating row and hub; adapter interface reservation owned here. Material, density and hardware
+    strength unqualified.
+- name: exit_support_duct
+  kind: modelled
+  design: babyjet-t1-exit-support-duct
+  intent: |-
+    Own frame equals the assembly frame (origin on axis at rotor-front z=0, +z downstream, +x zero-clock radial datum, +y right hand). One connected fixed custom solid. Bore 106, OD 114, duct z=46..126; downstream half of paired OD 130/bore 106 flange z=46..50, mating upstream face z=46. Together the two parts give duct z=-64..126 (190 long), paired flange z=42..50 (8 total) split 46. OUT at z=126 is an open ambient interface, never a physical end plate.
+    Exactly four structural radial supports at 0,90,180,270 deg, z=50..70 (20 axial chord), 2 mm tangential thickness, nominal radial span r=20..53. They are structural only, with no credited aerodynamic work or swirl recovery. Use provisional 0.5 mm overlaps into the outer wall and central carrier (r=53.5 and 19.5) for one valid solid. Integrate a simple open carrier ring OD 40/ID 36, z=50..70, as a declared provisional choice to connect the support roots and locate the purchased load_machine envelope, OD 36 x50, front z=54 and rear 104. The nominal cylindrical seat contacts the load_machine from z=54..70; its fit, axial retention and fastener pattern are unqualified. Keep the bore open around the diameter 6 shaft, with no invented center plug, generator housing fusion, bearing internals or flow seal. The source's diameter 20 sleeve and diameter 34 rotating adapter flange remain separate rotating-interface reservations, not part of this fixed carrier. No separate custom generator-carrier is needed for the current simple envelope. Preserve inspection access to support roots, row gap, shaft and load_machine interface; guard/vent/cable details require later review. Plane S3 at 40 is upstream of this part and S9 at 116 downstream of the generator envelope.
+  role: solid
+  description: Fixed outlet, four structural supports and integrated provisional carrier; no separate carrier part. Material/density
+    unselected.
+- name: shaft
+  kind: purchased
+  role: solid
+  catalog:
+    name: provisional-d6-shaft
+    kind: cylinder
+    point:
+    - 0.0
+    - 0.0
+    - -40.0
+    direction:
+    - 0.0
+    - 0.0
+    - 1.0
+    radius: 3.0
+    length: 40.0
+    description: Own origin at load_machine front face; +z downstream. Diameter 6 stated B1; 40 mm upstream projection inferred
+      from meridional shaft line and explicitly provisional. Placed z=14..54. No selected catalog, bearing or retention detail.
+  description: Rotating purchased shaft envelope and kinematic proxy for the unmodelled purchased machine rotor. Its inertia
+    is not the complete rotating-train inertia; adapter/fastener details remain open.
+- name: load_machine
+  kind: purchased
+  role: solid
+  catalog:
+    name: provisional-generator-dynamometer
+    kind: cylinder
+    point:
+    - 0.0
+    - 0.0
+    - 0.0
+    direction:
+    - 0.0
+    - 0.0
+    - 1.0
+    radius: 18.0
+    length: 50.0
+    description: Own origin at upstream housing/front interface, +z downstream; placed z=54..104. B1 retained envelope, D1
+      relocation, U1 supplier/fit. Stationary housing only, not a selected machine.
+  description: Distinct purchased generator/dynamometer housing, fixed to the integrated exit carrier. Absorbs shaft work;
+    it is not the external blower or aerodynamic energy source. Internals are omitted.
+- name: air
+  kind: derived
+  role: fluid
+  material: dry ambient air (A1 provisional)
+  density_kg_m3: 1.204
+  description: One connected fluid region in the physical duct between IN and OUT, subtracting actual solids. Build from the
+    blockout geometry; do not impose the analytical continuous radius-20 exclusion or a physical inlet/outlet cap. External
+    plenum/guards lie upstream/outside this provisional CAD envelope.
+parameters:
+- {name: boreDiameter, value: 106.0, unit: mm, provenance: stated, source: 'sources/system-definition.md: Frame, interfaces
+    and dimensions; sources/trade-calculations.json geometry.A', description: 'Frozen T1-PRE-1 nominal interface; retained
+    B1 dimensions are unselected/inferred baseline envelopes, not measurements.', tolerance: 1.0e-09}
+- {name: ductOuterDiameter, value: 114.0, unit: mm, provenance: stated, source: 'sources/system-definition.md: Frame, interfaces
+    and dimensions; sources/trade-calculations.json geometry.A', tolerance: 1.0e-09}
+- {name: rotorTipDiameter, value: 100.0, unit: mm, provenance: stated, source: 'sources/system-definition.md: Frame, interfaces
+    and dimensions; sources/trade-calculations.json geometry.A', tolerance: 1.0e-09}
+- {name: hubEnvelopeDiameter, value: 40.0, unit: mm, provenance: stated, source: 'sources/system-definition.md: Frame, interfaces
+    and dimensions; sources/trade-calculations.json geometry.A', description: 'Frozen T1-PRE-1 nominal interface; retained
+    B1 dimensions are unselected/inferred baseline envelopes, not measurements.', tolerance: 1.0e-09}
+- {name: tipGap, value: 3.0, unit: mm, provenance: stated, source: 'sources/system-definition.md: Frame, interfaces and dimensions;
+    sources/trade-calculations.json geometry.A', tolerance: 1.0e-09}
+- {name: nozzleFrontZ, value: -48.0, unit: mm, provenance: stated, source: 'sources/system-definition.md: Frame, interfaces
+    and dimensions; sources/trade-calculations.json geometry.A', tolerance: 1.0e-09}
+- {name: nozzleRearZ, value: -16.0, unit: mm, provenance: stated, source: 'sources/system-definition.md: Frame, interfaces
+    and dimensions; sources/trade-calculations.json geometry.A', tolerance: 1.0e-09}
+- {name: nozzleMeanlineLeZ, value: -47.0, unit: mm, provenance: stated, source: 'sources/system-definition.md: Frame, interfaces
+    and dimensions; sources/trade-calculations.json geometry.A', tolerance: 1.0e-09}
+- {name: nozzleMeanlineTeZ, value: -17.0, unit: mm, provenance: stated, source: 'sources/system-definition.md: Frame, interfaces
+    and dimensions; sources/trade-calculations.json geometry.A', tolerance: 1.0e-09}
+- {name: rotorFrontZ, value: 0.0, unit: mm, provenance: stated, source: 'sources/system-definition.md: Frame, interfaces and
+    dimensions; sources/trade-calculations.json geometry.A', tolerance: 1.0e-09}
+- {name: rotorRearZ, value: 32.0, unit: mm, provenance: stated, source: 'sources/system-definition.md: Frame, interfaces and
+    dimensions; sources/trade-calculations.json geometry.A', tolerance: 1.0e-09}
+- {name: rotorMeanlineLeZ, value: 1.0, unit: mm, provenance: stated, source: 'sources/system-definition.md: Frame, interfaces
+    and dimensions; sources/trade-calculations.json geometry.A', tolerance: 1.0e-09}
+- {name: rotorMeanlineTeZ, value: 31.0, unit: mm, provenance: stated, source: 'sources/system-definition.md: Frame, interfaces
+    and dimensions; sources/trade-calculations.json geometry.A', tolerance: 1.0e-09}
+- {name: axialChord, value: 30.0, unit: mm, provenance: stated, source: 'sources/system-definition.md: Frame, interfaces and
+    dimensions; sources/trade-calculations.json geometry.A', tolerance: 1.0e-09}
+- {name: rowEnvelopeLength, value: 32.0, unit: mm, provenance: stated, source: 'sources/system-definition.md: Frame, interfaces
+    and dimensions; sources/trade-calculations.json geometry.A', tolerance: 1.0e-09}
+- {name: rowGap, value: 16.0, unit: mm, provenance: stated, source: 'sources/system-definition.md: Frame, interfaces and dimensions;
+    sources/trade-calculations.json geometry.A', tolerance: 1.0e-09}
+- {name: supportFrontZ, value: 50.0, unit: mm, provenance: stated, source: 'sources/system-definition.md: Frame, interfaces
+    and dimensions; sources/trade-calculations.json geometry.A', tolerance: 1.0e-09}
+- {name: supportRearZ, value: 70.0, unit: mm, provenance: stated, source: 'sources/system-definition.md: Frame, interfaces
+    and dimensions; sources/trade-calculations.json geometry.A', tolerance: 1.0e-09}
+- {name: supportChord, value: 20.0, unit: mm, provenance: stated, source: 'sources/system-definition.md: Frame, interfaces
+    and dimensions; sources/trade-calculations.json geometry.A', tolerance: 1.0e-09}
+- {name: supportThickness, value: 2.0, unit: mm, provenance: stated, source: 'sources/system-definition.md: Frame, interfaces
+    and dimensions; sources/trade-calculations.json geometry.A', tolerance: 1.0e-09}
+- {name: ductFrontZ, value: -64.0, unit: mm, provenance: stated, source: 'sources/system-definition.md: Frame, interfaces
+    and dimensions; sources/trade-calculations.json geometry.A', tolerance: 1.0e-09}
+- {name: ductRearZ, value: 126.0, unit: mm, provenance: stated, source: 'sources/system-definition.md: Frame, interfaces and
+    dimensions; sources/trade-calculations.json geometry.A', tolerance: 1.0e-09}
+- {name: flangeDiameter, value: 130.0, unit: mm, provenance: stated, source: 'sources/system-definition.md: Frame, interfaces
+    and dimensions; sources/trade-calculations.json geometry.A', tolerance: 1.0e-09}
+- {name: flangeFrontZ, value: 42.0, unit: mm, provenance: stated, source: 'sources/system-definition.md: Frame, interfaces
+    and dimensions; sources/trade-calculations.json geometry.A', tolerance: 1.0e-09}
+- {name: flangeSplitZ, value: 46.0, unit: mm, provenance: stated, source: 'sources/system-definition.md: Frame, interfaces
+    and dimensions; sources/trade-calculations.json geometry.A', tolerance: 1.0e-09}
+- {name: flangeRearZ, value: 50.0, unit: mm, provenance: stated, source: 'sources/system-definition.md: Frame, interfaces
+    and dimensions; sources/trade-calculations.json geometry.A', tolerance: 1.0e-09}
+- {name: generatorDiameter, value: 36.0, unit: mm, provenance: stated, source: 'sources/system-definition.md: Frame, interfaces
+    and dimensions; sources/trade-calculations.json geometry.A', description: 'Frozen T1-PRE-1 nominal interface; retained
+    B1 dimensions are unselected/inferred baseline envelopes, not measurements.', tolerance: 1.0e-09}
+- {name: generatorLength, value: 50.0, unit: mm, provenance: stated, source: 'sources/system-definition.md: Frame, interfaces
+    and dimensions; sources/trade-calculations.json geometry.A', tolerance: 1.0e-09}
+- {name: generatorFrontZ, value: 54.0, unit: mm, provenance: stated, source: 'sources/system-definition.md: Frame, interfaces
+    and dimensions; sources/trade-calculations.json geometry.A', tolerance: 1.0e-09}
+- {name: generatorRearZ, value: 104.0, unit: mm, provenance: stated, source: 'sources/system-definition.md: Frame, interfaces
+    and dimensions; sources/trade-calculations.json geometry.A', tolerance: 1.0e-09}
+- {name: shaftDiameter, value: 6.0, unit: mm, provenance: stated, source: 'sources/system-definition.md: Frame, interfaces
+    and dimensions; sources/trade-calculations.json geometry.A', description: 'Frozen T1-PRE-1 nominal interface; retained
+    B1 dimensions are unselected/inferred baseline envelopes, not measurements.', tolerance: 1.0e-09}
+- {name: adapterSleeveDiameter, value: 20.0, unit: mm, provenance: stated, source: 'sources/system-definition.md: Frame, interfaces
+    and dimensions; sources/trade-calculations.json geometry.A', description: 'Frozen T1-PRE-1 nominal interface; retained
+    B1 dimensions are unselected/inferred baseline envelopes, not measurements.', tolerance: 1.0e-09}
+- {name: adapterFlangeDiameter, value: 34.0, unit: mm, provenance: stated, source: 'sources/system-definition.md: Frame, interfaces
+    and dimensions; sources/trade-calculations.json geometry.A', description: 'Frozen T1-PRE-1 nominal interface; retained
+    B1 dimensions are unselected/inferred baseline envelopes, not measurements.', tolerance: 1.0e-09}
+- {name: nozzleCount, value: 9.0, unit: '1', provenance: stated, source: 'sources/system-definition.md: Frame, interfaces
+    and dimensions; sources/trade-calculations.json geometry.A', tolerance: 1.0e-09}
+- {name: rotorCount, value: 10.0, unit: '1', provenance: stated, source: 'sources/system-definition.md: Frame, interfaces
+    and dimensions; sources/trade-calculations.json geometry.A', tolerance: 1.0e-09}
+- {name: supportCount, value: 4.0, unit: '1', provenance: stated, source: 'sources/system-definition.md: Frame, interfaces
+    and dimensions; sources/trade-calculations.json geometry.A', tolerance: 1.0e-09}
+- {name: hubTipRatio, value: 0.4, unit: '1', provenance: stated, source: 'sources/system-definition.md: Frame, interfaces
+    and dimensions; sources/trade-calculations.json geometry.A', tolerance: 1.0e-09}
+- {name: stationInZ, value: -64.0, unit: mm, provenance: stated, source: 'sources/operators-v1.json: stations', description: 'supply
+    boundary downstream of external guarded plenum; report normal +z. This is a sampling plane, not an internal wall/cap.',
+  tolerance: 1.0e-09}
+- {name: stationS1Z, value: -54.0, unit: mm, provenance: stated, source: 'sources/operators-v1.json: stations', description: 'upstream
+    of nozzle; report normal +z. This is a sampling plane, not an internal wall/cap.', tolerance: 1.0e-09}
+- {name: stationS2Z, value: -8.0, unit: mm, provenance: stated, source: 'sources/operators-v1.json: stations', description: 'nozzle
+    exit / rotor inlet measurement plane; report normal +z. This is a sampling plane, not an internal wall/cap.', tolerance: 1.0e-09}
+- {name: stationS3Z, value: 40.0, unit: mm, provenance: stated, source: 'sources/operators-v1.json: stations', description: 'rotor
+    exit measurement plane; report normal +z. This is a sampling plane, not an internal wall/cap.', tolerance: 1.0e-09}
+- {name: stationS9Z, value: 116.0, unit: mm, provenance: stated, source: 'sources/operators-v1.json: stations', description: 'final
+    outlet measurement plane; report normal +z. This is a sampling plane, not an internal wall/cap.', tolerance: 1.0e-09}
+- {name: stationOutZ, value: 126.0, unit: mm, provenance: stated, source: 'sources/operators-v1.json: stations', description: 'ambient
+    static-pressure boundary; report normal +z. This is a sampling plane, not an internal wall/cap.', tolerance: 1.0e-09}
+- {name: nozzleHubM0, value: 0.0, unit: '1', provenance: stated, source: 'sources/trade-calculations.json: provisional_sections.nozzle',
+  description: Exact dimensionless camber inlet slope at r=20 mm; angleDeg=(180/pi)*atan(m0)., tolerance: 1.0e-09}
+- {name: nozzleHubM1, value: 0.42887292035353897, unit: '1', provenance: derived, source: 'sources/trade-calculations.json:
+    provisional_sections.nozzle', formula: m0 + 2 * quadratic_coefficient, description: 'Camber exit slope at r=20 mm; angleDeg=(180/pi)*atan(m1),
+    not the flow exit angle.', tolerance: 1.0e-09}
+- {name: nozzleMidspanM0, value: 0.0, unit: '1', provenance: stated, source: 'sources/trade-calculations.json: provisional_sections.nozzle',
+  description: Exact dimensionless camber inlet slope at r=35 mm; angleDeg=(180/pi)*atan(m0)., tolerance: 1.0e-09}
+- {name: nozzleMidspanM1, value: 0.8217395920387435, unit: '1', provenance: derived, source: 'sources/trade-calculations.json:
+    provisional_sections.nozzle', formula: m0 + 2 * quadratic_coefficient, description: 'Camber exit slope at r=35 mm; angleDeg=(180/pi)*atan(m1),
+    not the flow exit angle.', tolerance: 1.0e-09}
+- {name: nozzleTipM0, value: 0.0, unit: '1', provenance: stated, source: 'sources/trade-calculations.json: provisional_sections.nozzle',
+  description: Exact dimensionless camber inlet slope at r=50 mm; angleDeg=(180/pi)*atan(m0)., tolerance: 1.0e-09}
+- {name: nozzleTipM1, value: 1.5883802197614756, unit: '1', provenance: derived, source: 'sources/trade-calculations.json:
+    provisional_sections.nozzle', formula: m0 + 2 * quadratic_coefficient, description: 'Camber exit slope at r=50 mm; angleDeg=(180/pi)*atan(m1),
+    not the flow exit angle.', tolerance: 1.0e-09}
+- {name: nozzleMaxThickness, value: 1.8, unit: mm, provenance: stated, source: 'sources/trade-calculations.json: provisional_sections.nozzle',
+  tolerance: 1.0e-09}
+- {name: nozzleLeRadius, value: 0.9, unit: mm, provenance: stated, source: 'sources/trade-calculations.json: provisional_sections.nozzle',
+  tolerance: 1.0e-09}
+- {name: nozzleTeThickness, value: 0.7, unit: mm, provenance: stated, source: 'sources/trade-calculations.json: provisional_sections.nozzle',
+  tolerance: 1.0e-09}
+- {name: rotorHubM0, value: 0.145292477100192, unit: '1', provenance: stated, source: 'sources/trade-calculations.json: provisional_sections.rotor',
+  description: Exact dimensionless camber inlet slope at r=20 mm; angleDeg=(180/pi)*atan(m0)., tolerance: 1.0e-09}
+- {name: rotorHubM1, value: -0.2065581591880823, unit: '1', provenance: derived, source: 'sources/trade-calculations.json:
+    provisional_sections.rotor', formula: m0 + 2 * quadratic_coefficient, description: 'Camber exit slope at r=20 mm; angleDeg=(180/pi)*atan(m1),
+    not the flow exit angle.', tolerance: 1.0e-09}
+- {name: rotorMidspanM0, value: 0.286314572745407, unit: '1', provenance: stated, source: 'sources/trade-calculations.json:
+    provisional_sections.rotor', description: Exact dimensionless camber inlet slope at r=35 mm; angleDeg=(180/pi)*atan(m0)., tolerance: 1.0e-09}
+- {name: rotorMidspanM1, value: -0.39148941149286026, unit: '1', provenance: derived, source: 'sources/trade-calculations.json:
+    provisional_sections.rotor', formula: m0 + 2 * quadratic_coefficient, description: 'Camber exit slope at r=35 mm; angleDeg=(180/pi)*atan(m1),
+    not the flow exit angle.', tolerance: 1.0e-09}
+- {name: rotorTipM0, value: 0.5509481679389799, unit: '1', provenance: stated, source: 'sources/trade-calculations.json: provisional_sections.rotor',
+  description: Exact dimensionless camber inlet slope at r=50 mm; angleDeg=(180/pi)*atan(m0)., tolerance: 1.0e-09}
+- {name: rotorTipM1, value: -0.8368948118146152, unit: '1', provenance: derived, source: 'sources/trade-calculations.json:
+    provisional_sections.rotor', formula: m0 + 2 * quadratic_coefficient, description: 'Camber exit slope at r=50 mm; angleDeg=(180/pi)*atan(m1),
+    not the flow exit angle.', tolerance: 1.0e-09}
+- {name: rotorMaxThickness, value: 2.2, unit: mm, provenance: stated, source: 'sources/trade-calculations.json: provisional_sections.rotor',
+  tolerance: 1.0e-09}
+- {name: rotorLeRadius, value: 1.1, unit: mm, provenance: stated, source: 'sources/trade-calculations.json: provisional_sections.rotor',
+  tolerance: 1.0e-09}
+- {name: rotorTeThickness, value: 0.8, unit: mm, provenance: stated, source: 'sources/trade-calculations.json: provisional_sections.rotor',
+  tolerance: 1.0e-09}
+- {name: ductLength, value: 190.0, unit: mm, provenance: derived, source: 'sources/system-definition.md: Frame, interfaces
+    and dimensions; sources/trade-calculations.json geometry.A', formula: ductRearZ - ductFrontZ, tolerance: 1.0e-09}
+- {name: ductWall, value: 4.0, unit: mm, provenance: derived, source: 'sources/system-definition.md: Frame, interfaces and
+    dimensions; sources/trade-calculations.json geometry.A', formula: (ductOuterDiameter - boreDiameter) / 2, tolerance: 1.0e-09}
+- {name: shaftProjection, value: 40.0, unit: mm, provenance: inferred, source: 'sources/babyjet-t1-impulse-meridional.svg:
+    shaft line x612..772 at 4 SVG units/mm', rationale: 'Undimensioned drawing line suggests 40 mm; provisional blockout value
+    only. Axial engagement, supplier projection and tolerance are unresolved; review before details.', tolerance: 1.0e-09}
+- {name: carrierOuterDiameter, value: 40.0, unit: mm, provenance: defaulted, rationale: 'Use the stated hub envelope to connect
+    supports around the diameter-36 purchased housing; provisional carrier, no fit/strength claim.', tolerance: 1.0e-09}
+- {name: carrierInnerDiameter, value: 36.0, unit: mm, provenance: defaulted, rationale: 'Nominal contact with the retained
+    diameter-36 housing. Actual clearance, retention and manufacturing fit remain unresolved.', tolerance: 1.0e-09}
+- {name: rootRadialOverlap, value: 0.5, unit: mm, provenance: defaulted, rationale: Positive overlap only inside nominal hubs/casing
+    for connected blockouts; preserves the specified exposed section family. Strength and process adequacy unverified., tolerance: 1.0e-09}
+- {name: restClocking, value: 0.0, unit: deg, provenance: defaulted, rationale: No source clocking specified; align first
+    nozzle/rotor meanline LE with +x for inspection. No aerodynamic advantage or clocking qualification claimed., tolerance: 1.0e-09}
+- {name: cadInspectionTolerance, value: 0.1, unit: mm, provenance: defaulted, rationale: 'Draft/blockout comparison tolerance,
+    not a fabrication tolerance or uncertainty estimate; nominal source dimensions remain fixed.', tolerance: 1.0e-09}
+- {name: fluidDensity, value: 1.204, unit: kg/m3, provenance: stated, source: sources/babyjet-t1-system-and-test-requirements.md;
+    sources/trade-calculations.json inputs, description: 'A1 dry-air assumption; bounded sensitivity 1.16..1.25, not a measurement.
+    Production use remains deferred; diagnostic smoke scope only.', tolerance: 1.0e-09}
+- {name: fluidViscosity, value: 1.81e-05, unit: Pa s, provenance: stated, source: sources/babyjet-t1-system-and-test-requirements.md;
+    sources/trade-calculations.json inputs, description: A1 dynamic viscosity; no qualified uncertainty supplied. Production use remains deferred; diagnostic smoke scope only., tolerance: 1.0e-09}
+- {name: inletTotalTemperatureK, value: 293.15, unit: K, provenance: stated, source: sources/babyjet-t1-system-and-test-requirements.md;
+    sources/trade-calculations.json inputs, description: A1 nominal dry ambient air; no solved temperature field. Production use remains deferred; diagnostic smoke scope only., tolerance: 1.0e-09}
+- {name: gamma, value: 1.4, unit: '1', provenance: stated, source: sources/babyjet-t1-system-and-test-requirements.md; sources/trade-calculations.json
+    inputs, description: A1 calorically perfect-air assumption. Production use remains deferred; diagnostic smoke scope only., tolerance: 1.0e-09}
+- {name: gasConstant, value: 287.05, unit: J/kg/K, provenance: stated, source: sources/babyjet-t1-system-and-test-requirements.md;
+    sources/trade-calculations.json inputs, description: A1 air property. Production use remains deferred; diagnostic smoke scope only.,
+  tolerance: 1.0e-09}
+- {name: airSpecificHeat, value: 1004.675, unit: J/kg/K, provenance: stated, source: sources/babyjet-t1-system-and-test-requirements.md;
+    sources/trade-calculations.json inputs, description: D2 gamma*R/(gamma-1); hypothetical thermodynamic accounting only.
+    Production use remains deferred; diagnostic smoke scope only., tolerance: 1.0e-09}
+- {name: referenceAbsolutePressurePa, value: 101315.04383, unit: Pa, provenance: stated, source: sources/babyjet-t1-system-and-test-requirements.md;
+    sources/trade-calculations.json inputs, description: 'D2 rho*R*T consistency value, not measured ambient pressure. Production use remains deferred; diagnostic smoke scope only.', tolerance: 1.0e-09}
+- {name: inletTurbulencePct, value: 5.0, unit: percent, provenance: stated, source: sources/babyjet-t1-system-and-test-requirements.md;
+    sources/trade-calculations.json inputs, description: A1 nominal; later sensitivity 1..10 percent. Production use remains deferred; diagnostic smoke scope only., tolerance: 1.0e-09}
+- {name: turbulenceLengthScale, value: 5.0, unit: mm, provenance: stated, source: sources/babyjet-t1-system-and-test-requirements.md;
+    sources/trade-calculations.json inputs, description: A1 nominal; later sensitivity 2..10 mm. Production use remains deferred; diagnostic smoke scope only., tolerance: 1.0e-09}
+- {name: ambientTemperatureMin, value: 288.15, unit: K, provenance: stated, source: sources/babyjet-t1-system-and-test-requirements.md;
+    sources/trade-calculations.json inputs, description: SYS-04 planning environment minimum. Production use remains deferred; diagnostic smoke scope only., tolerance: 1.0e-09}
+- {name: ambientTemperatureMax, value: 303.15, unit: K, provenance: stated, source: sources/babyjet-t1-system-and-test-requirements.md;
+    sources/trade-calculations.json inputs, description: SYS-04 planning environment maximum. Production use remains deferred; diagnostic smoke scope only., tolerance: 1.0e-09}
+- {name: supplyTotalPressureGaugePa, value: 200.0, unit: Pa, provenance: stated, source: sources/babyjet-t1-system-and-test-requirements.md;
+    sources/trade-calculations.json inputs, description: R2 nominal source total pressure at IN; no imposed flow. Production use remains deferred; diagnostic smoke scope only., tolerance: 1.0e-09}
+- {name: outletStaticPressureGaugePa, value: 0.0, unit: Pa, provenance: stated, source: sources/babyjet-t1-system-and-test-requirements.md;
+    sources/trade-calculations.json inputs, description: R1 ambient static pressure at OUT. Production use remains deferred; diagnostic smoke scope only., tolerance: 1.0e-09}
+- {name: sourceFlowCapacity, value: 0.15, unit: m3/s, provenance: stated, source: sources/babyjet-t1-system-and-test-requirements.md;
+    sources/trade-calculations.json inputs, description: SYS-03 planning capacity at IN at 500 Pa; not a prescribed CFD flow
+    or purchased blower rating. Production use remains deferred; diagnostic smoke scope only., tolerance: 1.0e-09}
+- {name: sourceCapacityPressure, value: 500.0, unit: Pa, provenance: stated, source: sources/babyjet-t1-system-and-test-requirements.md;
+    sources/trade-calculations.json inputs, description: SYS-03 pressure for source planning capacity. Production use remains deferred; diagnostic smoke scope only., tolerance: 1.0e-09}
+- {name: loadAbsorbingTorqueMax, value: 0.15, unit: N m, provenance: stated, source: sources/babyjet-t1-system-and-test-requirements.md;
+    sources/trade-calculations.json inputs, description: LOAD-02 requirement at 0..2000 rpm; not measured torque. Production use remains deferred; diagnostic smoke scope only., tolerance: 1.0e-09}
+- {name: loadDissipationCapacityMin, value: 32.0, unit: W, provenance: stated, source: sources/babyjet-t1-system-and-test-requirements.md;
+    sources/trade-calculations.json inputs, description: LOAD-02 minimum planning capacity; no electrical output claim. Production use remains deferred; diagnostic smoke scope only., tolerance: 1.0e-09}
+- {name: nominalSpeed, value: 1500.0, unit: rpm, provenance: stated, source: sources/babyjet-t1-system-and-test-requirements.md;
+    sources/trade-calculations.json inputs, description: R2 nominal pressure/load boundary condition. Production use remains deferred; diagnostic smoke scope only., tolerance: 1.0e-09}
+- {name: initialBenchSpeedCeiling, value: 1500.0, unit: rpm, provenance: stated, source: sources/babyjet-t1-system-and-test-requirements.md;
+    sources/trade-calculations.json inputs, description: 'LOAD-07 future command ceiling, not present operation permission.
+    Production use remains deferred; diagnostic smoke scope only.', tolerance: 1.0e-09}
+- {name: initialOverspeedTrip, value: 1800.0, unit: rpm, provenance: stated, source: sources/babyjet-t1-system-and-test-requirements.md;
+    sources/trade-calculations.json inputs, description: B2 independent trip requirement. Production use remains deferred; diagnostic smoke scope only., tolerance: 1.0e-09}
+- {name: absoluteSpeedBound, value: 2000.0, unit: rpm, provenance: stated, source: sources/babyjet-t1-system-and-test-requirements.md;
+    sources/trade-calculations.json inputs, description: B2 absolute limit including overshoot. Production use remains deferred; diagnostic smoke scope only., tolerance: 1.0e-09}
+- {name: initialPressureCommandCeiling, value: 200.0, unit: Pa, provenance: stated, source: sources/babyjet-t1-system-and-test-requirements.md;
+    sources/trade-calculations.json inputs, description: SYS-07 future live-command ceiling. Production use remains deferred; diagnostic smoke scope only., tolerance: 1.0e-09}
+- {name: initialPressureTrip, value: 450.0, unit: Pa, provenance: stated, source: sources/babyjet-t1-system-and-test-requirements.md;
+    sources/trade-calculations.json inputs, description: SYS-07 initial planning trip. Production use remains deferred; diagnostic smoke scope only., tolerance: 1.0e-09}
+- {name: absolutePressureCeiling, value: 500.0, unit: Pa, provenance: stated, source: sources/babyjet-t1-system-and-test-requirements.md;
+    sources/trade-calculations.json inputs, description: SYS-02 includes shutdown overshoot; 500 Pa analytical cases are not
+    hardware permission. Production use remains deferred; diagnostic smoke scope only., tolerance: 1.0e-09}
+- {name: completeRotatingInertiaCeiling, value: 0.0002, unit: kg m2, provenance: stated, source: sources/babyjet-t1-system-and-test-requirements.md;
+    sources/trade-calculations.json inputs, description: 'B2 entire train including adapter, purchased rotor and rotating
+    fasteners. Production use remains deferred; diagnostic smoke scope only.', tolerance: 1.0e-09}
+- {name: coldTipClearanceFloor, value: 2.0, unit: mm, provenance: stated, source: sources/babyjet-t1-system-and-test-requirements.md;
+    sources/trade-calculations.json inputs, description: 'B2 measured cold hardware floor required later, not an as-built
+    result. Production use remains deferred; diagnostic smoke scope only.', tolerance: 1.0e-09}
+- {name: runningRadialAllowance, value: 0.5, unit: mm, provenance: stated, source: sources/babyjet-t1-system-and-test-requirements.md;
+    sources/trade-calculations.json inputs, description: B2 reserved allowance; analytical 2/2.5 mm gaps do not authorize
+    consuming it. Production use remains deferred; diagnostic smoke scope only., tolerance: 1.0e-09}
+- {name: temperatureStop, value: 318.15, unit: K, provenance: stated, source: sources/babyjet-t1-system-and-test-requirements.md;
+    sources/trade-calculations.json inputs, description: 'Stop at 45 degC or starting ambient+15 K, whichever lower; use lower
+    supplier limit. Production use remains deferred; diagnostic smoke scope only.', tolerance: 1.0e-09}
+- {name: temperatureRiseStop, value: 15.0, unit: K, provenance: stated, source: sources/babyjet-t1-system-and-test-requirements.md;
+    sources/trade-calculations.json inputs, description: Starting-ambient increment stop. Production use remains deferred; diagnostic smoke scope only., tolerance: 1.0e-09}
+- {name: vibrationStop, value: 2.5, unit: mm/s, provenance: stated, source: sources/babyjet-t1-system-and-test-requirements.md;
+    sources/trade-calculations.json inputs, description: 'RMS 5..500 Hz or twice stable same-speed baseline above noise, whichever
+    reached first. Production use remains deferred; diagnostic smoke scope only.', tolerance: 1.0e-09}
+- {name: invalidSpeedTimeout, value: 0.2, unit: s, provenance: stated, source: sources/babyjet-t1-system-and-test-requirements.md;
+    sources/trade-calculations.json inputs, description: Invalid speed data is a stop after 0.2 s. Production use remains deferred; diagnostic smoke scope only., tolerance: 1.0e-09}
+- {name: repeatDurationMax, value: 60.0, unit: s, provenance: stated, source: sources/babyjet-t1-system-and-test-requirements.md;
+    sources/trade-calculations.json inputs, description: 'Future nominal repeats at most 60 s, supervised and separately released.
+    Production use remains deferred; diagnostic smoke scope only.', tolerance: 1.0e-09}
+- {name: retainedStableWindow, value: 20.0, unit: s, provenance: stated, source: sources/babyjet-t1-system-and-test-requirements.md;
+    sources/trade-calculations.json inputs, description: Last stable 20 s of each future repeat. Production use remains deferred; diagnostic smoke scope only., tolerance: 1.0e-09}
+- {name: cooldownReturnBand, value: 5.0, unit: K, provenance: stated, source: sources/babyjet-t1-system-and-test-requirements.md;
+    sources/trade-calculations.json inputs, description: Return within 5 K of starting ambient between repeats. Production use remains deferred; diagnostic smoke scope only., tolerance: 1.0e-09}
+- {name: dischargeCoefficient, value: 0.85, unit: '1', provenance: stated, source: 'sources/trade-calculations.json: coefficient_register',
+  description: 'A1 uncalibrated analytical assumption; retained for provenance only, not an enabled solver input or measured
+    result.', tolerance: 1.0e-09}
+- {name: nozzleLossCoefficient, value: 0.12, unit: '1', provenance: stated, source: 'sources/trade-calculations.json: coefficient_register',
+  description: 'A1 uncalibrated analytical assumption; retained for provenance only, not an enabled solver input or measured
+    result.', tolerance: 1.0e-09}
+- {name: rotorLossCoefficient, value: 0.18, unit: '1', provenance: stated, source: 'sources/trade-calculations.json: coefficient_register',
+  description: 'A1 uncalibrated analytical assumption; retained for provenance only, not an enabled solver input or measured
+    result.', tolerance: 1.0e-09}
+- {name: supportLossCoefficient, value: 0.12, unit: '1', provenance: stated, source: 'sources/trade-calculations.json: coefficient_register',
+  description: 'A1 uncalibrated analytical assumption; retained for provenance only, not an enabled solver input or measured
+    result.', tolerance: 1.0e-09}
+- {name: incidenceLossCoefficient, value: 1.0, unit: '1', provenance: stated, source: 'sources/trade-calculations.json: coefficient_register',
+  description: 'A1 uncalibrated analytical assumption; retained for provenance only, not an enabled solver input or measured
+    result.', tolerance: 1.0e-09}
+- {name: blockageMultiplier, value: 1.0, unit: '1', provenance: stated, source: 'sources/trade-calculations.json: coefficient_register',
+  description: 'A1 uncalibrated analytical assumption; retained for provenance only, not an enabled solver input or measured
+    result.', tolerance: 1.0e-09}
+- {name: gapExtraLossCoefficient, value: 0.5, unit: '1', provenance: stated, source: 'sources/trade-calculations.json: coefficient_register',
+  description: 'A1 uncalibrated analytical assumption; retained for provenance only, not an enabled solver input or measured
+    result.', tolerance: 1.0e-09}
+- {name: tipDeflectionCoefficient, value: 1.0, unit: '1', provenance: stated, source: 'sources/trade-calculations.json: coefficient_register',
+  description: 'A1 uncalibrated analytical assumption; retained for provenance only, not an enabled solver input or measured
+    result.', tolerance: 1.0e-09}
+- {name: nozzleDeviation, value: 2.0, unit: deg, provenance: stated, source: 'sources/trade-calculations.json: coefficient_register',
+  description: 'A1 magnitude. Nozzle flow exit=metal minus deviation; guided rotor relative exit=metal plus deviation, followed
+    by unqualified tip mixing. Do not substitute flow angles for metal geometry.', tolerance: 1.0e-09}
+- {name: rotorDeviation, value: 2.0, unit: deg, provenance: stated, source: 'sources/trade-calculations.json: coefficient_register',
+  description: 'A1 magnitude. Nozzle flow exit=metal minus deviation; guided rotor relative exit=metal plus deviation, followed
+    by unqualified tip mixing. Do not substitute flow angles for metal geometry.', tolerance: 1.0e-09}
+- {name: finalMassDefectMax, value: 0.001, unit: '1', provenance: stated, source: 'sources/operators-v1.json: near_zero, success_thresholds',
+  description: 'Relative; use 1e-6 kg/s absolute near-zero floor. Deferred physical acceptance, not a CAD result.', tolerance: 1.0e-09}
+- {name: massFlowFloor, value: 1.0e-06, unit: kg/s, provenance: stated, source: 'sources/operators-v1.json: near_zero, success_thresholds',
+  description: 'Near-zero signed-flow/weighted-mean policy. Deferred physical acceptance, not a CAD result.', tolerance: 1.0e-09}
+- {name: volumeFlowFloor, value: 1.0e-06, unit: m3/s, provenance: stated, source: 'sources/operators-v1.json: near_zero, success_thresholds',
+  description: 'Near-zero volume-flow policy. Deferred physical acceptance, not a CAD result.', tolerance: 1.0e-09}
+- {name: netToAbsoluteFluxRatioFloor, value: 0.01, unit: '1', provenance: stated, source: 'sources/operators-v1.json: near_zero,
+    success_thresholds', description: 'Signed-net weighted means are null below this conditioning ratio. Deferred physical
+    acceptance, not a CAD result.', tolerance: 1.0e-09}
+- {name: pressureDropFloor, value: 1.0, unit: Pa, provenance: stated, source: 'sources/operators-v1.json: near_zero, success_thresholds',
+  description: 'Efficiency denominator resolution floor, not a predicted pressure drop. Deferred physical acceptance, not
+    a CAD result.', tolerance: 1.0e-09}
+- {name: powerFloor, value: 0.0001, unit: W, provenance: stated, source: 'sources/operators-v1.json: near_zero, success_thresholds',
+  description: 'Near-zero energy normalization floor. Deferred physical acceptance, not a CAD result.', tolerance: 1.0e-09}
+- {name: smokeMechanicalClosureMax, value: 0.1, unit: '1', provenance: stated, source: 'sources/operators-v1.json: near_zero,
+    success_thresholds', description: 'Future smoke mechanical closure requirement. Deferred physical acceptance, not a CAD
+    result.', tolerance: 1.0e-09}
+- {name: finalMechanicalClosureMax, value: 0.05, unit: '1', provenance: stated, source: 'sources/operators-v1.json: near_zero,
+    success_thresholds', description: 'Future final closure; dissipation independently accounted. Deferred physical acceptance,
+    not a CAD result.', tolerance: 1.0e-09}
+- {name: finalMeanDriftMax, value: 0.005, unit: '1', provenance: stated, source: 'sources/operators-v1.json: near_zero, success_thresholds',
+  description: 'Future final mean drift; absolute floors require freeze. Deferred physical acceptance, not a CAD result.',
+  tolerance: 1.0e-09}
+- {name: exitReverseAreaMax, value: 0.1, unit: '1', provenance: stated, source: 'sources/operators-v1.json: near_zero, success_thresholds',
+  description: 'Future final exit criterion; area not flux/seed count. Deferred physical acceptance, not a CAD result.', tolerance: 1.0e-09}
+- {name: internalReverseAreaMax, value: 0.15, unit: '1', provenance: stated, source: 'sources/operators-v1.json: near_zero,
+    success_thresholds', description: 'Future internal-plane criterion. Deferred physical acceptance, not a CAD result.',
+  tolerance: 1.0e-09}
+- {name: throughStreamlinePositiveFluxMin, value: 0.8, unit: '1', provenance: stated, source: 'sources/operators-v1.json:
+    near_zero, success_thresholds', description: 'Fraction of positive inlet flux reaching OUT. Deferred physical acceptance,
+    not a CAD result.', tolerance: 1.0e-09}
+- {name: outsideFluidStreamlinePointsMax, value: 0.0, unit: '1', provenance: stated, source: 'sources/operators-v1.json: near_zero,
+    success_thresholds', description: 'Retained trajectory points outside native fluid mesh. Deferred physical acceptance,
+    not a CAD result.', tolerance: 1.0e-09}
+joints:
+- name: ductSplit
+  kind: rigid
+  parent: inlet_nozzle_duct
+  child: exit_support_duct
+  parent_frame: {origin: [0, 0, 46], axis: [0.0, 0.0, 1.0], ref: [1.0, 0.0, 0.0]}
+  child_frame: {origin: [0, 0, 46], axis: [0.0, 0.0, 1.0], ref: [1.0, 0.0, 0.0]}
+  offset: 0.0
+  angle: 0.0
+  position_tolerance: 0.1
+  angle_tolerance_deg: 0.01
+  description: Mating flange faces at assembly z=46; both custom parts already use the assembly frame.
+- name: loadMount
+  kind: rigid
+  parent: exit_support_duct
+  child: load_machine
+  parent_frame: {origin: [0, 0, 54], axis: [0.0, 0.0, 1.0], ref: [1.0, 0.0, 0.0]}
+  child_frame: {origin: [0, 0, 0], axis: [0.0, 0.0, 1.0], ref: [1.0, 0.0, 0.0]}
+  offset: 0.0
+  angle: 0.0
+  position_tolerance: 0.1
+  angle_tolerance_deg: 0.01
+  description: Stationary purchased housing front at assembly z=54; integrated carrier only, no aerodynamic drive.
+- name: shaftSpin
+  kind: revolute
+  parent: load_machine
+  child: shaft
+  parent_frame: {origin: [0, 0, 0], axis: [0.0, 0.0, 1.0], ref: [1.0, 0.0, 0.0]}
+  child_frame: {origin: [0, 0, 0], axis: [0.0, 0.0, 1.0], ref: [1.0, 0.0, 0.0]}
+  offset: 0.0
+  angle: 0.0
+  position_tolerance: 0.1
+  angle_tolerance_deg: 0.01
+  description: One continuous rotating train; +z right-hand positive. Bearing location is idealized at housing front. The
+    schema motor drive prescribes kinematic speed/load boundary only; external pressure remains the sole aerodynamic energy
+    source.
+  drive:
+    kind: motor
+    speed: 1500.0
+    case_value: speedRpm
+    description: Prescribed inspection/load-map rpm, not a positive electric drive-torque or turbine-performance claim. Load
+      electric torque must oppose positive speed in a qualified turbine demonstration.
+- name: rotorOnShaft
+  kind: rigid
+  parent: shaft
+  child: turbine_rotor
+  parent_frame: {origin: [0, 0, -40], axis: [0.0, 0.0, 1.0], ref: [1.0, 0.0, 0.0]}
+  child_frame: {origin: [0, 0, 14], axis: [0.0, 0.0, 1.0], ref: [1.0, 0.0, 0.0]}
+  offset: 0.0
+  angle: 0.0
+  position_tolerance: 0.1
+  angle_tolerance_deg: 0.01
+  description: Coincident shaft front/hub bore station at assembly z=14; rotor origin remains z=0, shaft origin z=54. Ideal
+    rigid coupling; actual adapter and retention unresolved.
+- name: airFixed
+  kind: rigid
+  parent: inlet_nozzle_duct
+  child: air
+  parent_frame: {origin: [0, 0, 0], axis: [0.0, 0.0, 1.0], ref: [1.0, 0.0, 0.0]}
+  child_frame: {origin: [0, 0, 0], axis: [0.0, 0.0, 1.0], ref: [1.0, 0.0, 0.0]}
+  offset: 0.0
+  angle: 0.0
+  position_tolerance: 0.1
+  angle_tolerance_deg: 0.01
+  description: Derived fluid geometry uses assembly coordinates at rest. It is not a rotating solid or a physical plug.
+transmissions: []
+fluid_volumes:
+- name: air
+  body: air
+  walls:
+  - inlet_nozzle_duct
+  - exit_support_duct
+  minus:
+  - turbine_rotor
+  - shaft
+  - load_machine
+  caps:
+  - name: IN
+    point: [0.0, 0.0, -64.0]
+    normal: [0.0, 0.0, -1.0]
+  - name: OUT
+    point: [0.0, 0.0, 126.0]
+    normal: [0.0, 0.0, 1.0]
+  seed: [35.0, 0.0, -58.0]
+  volume:
+    expected: 1500000.0
+    tolerance: 100000.0
+    provenance: derived
+    note: 'Provisional planning band 1.4e6..1.6e6 mm3: full bore cylinder 1,676,699 mm3 minus local hubs, shaft, load housing,
+      carrier, supports and vane/blade volume; brief section 5. Not a CAD measurement; review exact interfaces and volume
+      after blockout.'
+  hausdorff_max: 0.1
+  description: Caps are mathematical closure surfaces only. Actual central cavities remain fluid where no body exists; do
+    not subtract a full-length radius-20 cylinder. Seed is upstream of the nozzle, 6 mm from IN and 18 mm radially inside
+    the casing. Measurement planes IN=-64,S1=-54,S2=-8,S3=40,S9=116,OUT=126 mm; all report +z and use actual fluid footprints.
+    Stage total-pressure pair S1/S9 differs from IN/OUT. Exact family/interfaces and domain connectivity require blockout
+    review.
+boundaries:
+- name: IN
+  role: inlet
+  body: air
+  select: plane
+  point: [0.0, 0.0, -64.0]
+  normal: [0.0, 0.0, -1.0]
+  tolerance: 0.1
+  description: Supply TOTAL gauge pressure at the downstream interface of the external guarded plenum. Outward CV normal -z;
+    negate inlet outward flux, never scalar pressure, to report downstream +z. No physical cap or imposed flow.
+- name: OUT
+  role: outlet
+  body: air
+  select: plane
+  point: [0.0, 0.0, 126.0]
+  normal: [0.0, 0.0, 1.0]
+  tolerance: 0.1
+  description: Ambient STATIC gauge pressure zero, guarded open exit. Sampling/report normal +z. No outlet blockage or end
+    plate.
+- name: rotorWall
+  role: rotating_wall
+  body: air
+  select: touching
+  touching: turbine_rotor
+  tolerance: 0.1
+  description: Fluid-wetted rotor blades and hub (and any later approved integral adapter surfaces); positive fluid-on-solid
+    torque about assembly +z. Rotor inherits shaftSpin through rotorOnShaft.
+- name: shaftWall
+  role: rotating_wall
+  body: air
+  select: touching
+  touching: shaft
+  tolerance: 0.1
+  description: Exposed rotating shaft surfaces, same train/sign as rotorWall. Locked cases have stationary walls but may have
+    holding torque.
+- name: stationaryWalls
+  role: wall
+  body: air
+  select: rest
+  description: Every remaining wetted fixed face of inlet_nozzle_duct, exit_support_duct and load_machine housing. No nozzle/support/housing
+    torque is credited to shaft work. Internal sampling planes are not boundary patches.
+operating_cases:
+- id: a-p100-n500
+  values: {supplyTotalPressureGaugePa: 100.0, outletStaticPressureGaugePa: 0.0, speedRpm: 500.0, inletTotalTemperatureK: 293.15,
+    inletTurbulencePct: 5.0, turbulenceLengthScaleMm: 5.0}
+  units: {supplyTotalPressureGaugePa: Pa, outletStaticPressureGaugePa: Pa, speedRpm: rpm, inletTotalTemperatureK: K, inletTurbulencePct: percent,
+    turbulenceLengthScaleMm: mm}
+  split: development
+  source: 'sources/system-definition.md: Operating matrix; sources/trade-calculations.json inputs'
+  description: 'Candidate A analytical pressure/load input only; geometry fixed, no imposed flow and no aerodynamic/bench
+    acceptance. '
+- id: a-p100-n1000
+  values: {supplyTotalPressureGaugePa: 100.0, outletStaticPressureGaugePa: 0.0, speedRpm: 1000.0, inletTotalTemperatureK: 293.15,
+    inletTurbulencePct: 5.0, turbulenceLengthScaleMm: 5.0}
+  units: {supplyTotalPressureGaugePa: Pa, outletStaticPressureGaugePa: Pa, speedRpm: rpm, inletTotalTemperatureK: K, inletTurbulencePct: percent,
+    turbulenceLengthScaleMm: mm}
+  split: development
+  source: 'sources/system-definition.md: Operating matrix; sources/trade-calculations.json inputs'
+  description: 'Candidate A analytical pressure/load input only; geometry fixed, no imposed flow and no aerodynamic/bench
+    acceptance. '
+- id: a-p100-n1500
+  values: {supplyTotalPressureGaugePa: 100.0, outletStaticPressureGaugePa: 0.0, speedRpm: 1500.0, inletTotalTemperatureK: 293.15,
+    inletTurbulencePct: 5.0, turbulenceLengthScaleMm: 5.0}
+  units: {supplyTotalPressureGaugePa: Pa, outletStaticPressureGaugePa: Pa, speedRpm: rpm, inletTotalTemperatureK: K, inletTurbulencePct: percent,
+    turbulenceLengthScaleMm: mm}
+  split: development
+  source: 'sources/system-definition.md: Operating matrix; sources/trade-calculations.json inputs'
+  description: 'Candidate A analytical pressure/load input only; geometry fixed, no imposed flow and no aerodynamic/bench
+    acceptance. '
+- id: a-p100-n2000
+  values: {supplyTotalPressureGaugePa: 100.0, outletStaticPressureGaugePa: 0.0, speedRpm: 2000.0, inletTotalTemperatureK: 293.15,
+    inletTurbulencePct: 5.0, turbulenceLengthScaleMm: 5.0}
+  units: {supplyTotalPressureGaugePa: Pa, outletStaticPressureGaugePa: Pa, speedRpm: rpm, inletTotalTemperatureK: K, inletTurbulencePct: percent,
+    turbulenceLengthScaleMm: mm}
+  split: development
+  source: 'sources/system-definition.md: Operating matrix; sources/trade-calculations.json inputs'
+  description: Candidate A analytical pressure/load input only; geometry fixed, no imposed flow and no aerodynamic/bench acceptance.  Outside
+    the initial future bench command limits (200 Pa/1500 rpm); remains analytical.
+- id: a-p200-n500
+  values: {supplyTotalPressureGaugePa: 200.0, outletStaticPressureGaugePa: 0.0, speedRpm: 500.0, inletTotalTemperatureK: 293.15,
+    inletTurbulencePct: 5.0, turbulenceLengthScaleMm: 5.0}
+  units: {supplyTotalPressureGaugePa: Pa, outletStaticPressureGaugePa: Pa, speedRpm: rpm, inletTotalTemperatureK: K, inletTurbulencePct: percent,
+    turbulenceLengthScaleMm: mm}
+  split: development
+  source: 'sources/system-definition.md: Operating matrix; sources/trade-calculations.json inputs'
+  description: 'Candidate A analytical pressure/load input only; geometry fixed, no imposed flow and no aerodynamic/bench
+    acceptance. '
+- id: a-p200-n1000
+  values: {supplyTotalPressureGaugePa: 200.0, outletStaticPressureGaugePa: 0.0, speedRpm: 1000.0, inletTotalTemperatureK: 293.15,
+    inletTurbulencePct: 5.0, turbulenceLengthScaleMm: 5.0}
+  units: {supplyTotalPressureGaugePa: Pa, outletStaticPressureGaugePa: Pa, speedRpm: rpm, inletTotalTemperatureK: K, inletTurbulencePct: percent,
+    turbulenceLengthScaleMm: mm}
+  split: development
+  source: 'sources/system-definition.md: Operating matrix; sources/trade-calculations.json inputs'
+  description: 'Candidate A analytical pressure/load input only; geometry fixed, no imposed flow and no aerodynamic/bench
+    acceptance. '
+- id: nominal
+  values: {supplyTotalPressureGaugePa: 200.0, outletStaticPressureGaugePa: 0.0, speedRpm: 1500.0, inletTotalTemperatureK: 293.15,
+    inletTurbulencePct: 5.0, turbulenceLengthScaleMm: 5.0}
+  units: {supplyTotalPressureGaugePa: Pa, outletStaticPressureGaugePa: Pa, speedRpm: rpm, inletTotalTemperatureK: K, inletTurbulencePct: percent,
+    turbulenceLengthScaleMm: mm}
+  split: development
+  source: 'sources/system-definition.md: Operating matrix; sources/trade-calculations.json inputs'
+  description: Candidate A analytical pressure/load input only; geometry fixed, no imposed flow and no aerodynamic/bench acceptance.
+    Nominal reference.
+- id: a-p200-n2000
+  values: {supplyTotalPressureGaugePa: 200.0, outletStaticPressureGaugePa: 0.0, speedRpm: 2000.0, inletTotalTemperatureK: 293.15,
+    inletTurbulencePct: 5.0, turbulenceLengthScaleMm: 5.0}
+  units: {supplyTotalPressureGaugePa: Pa, outletStaticPressureGaugePa: Pa, speedRpm: rpm, inletTotalTemperatureK: K, inletTurbulencePct: percent,
+    turbulenceLengthScaleMm: mm}
+  split: development
+  source: 'sources/system-definition.md: Operating matrix; sources/trade-calculations.json inputs'
+  description: Candidate A analytical pressure/load input only; geometry fixed, no imposed flow and no aerodynamic/bench acceptance.  Outside
+    the initial future bench command limits (200 Pa/1500 rpm); remains analytical.
+- id: a-p300-n500
+  values: {supplyTotalPressureGaugePa: 300.0, outletStaticPressureGaugePa: 0.0, speedRpm: 500.0, inletTotalTemperatureK: 293.15,
+    inletTurbulencePct: 5.0, turbulenceLengthScaleMm: 5.0}
+  units: {supplyTotalPressureGaugePa: Pa, outletStaticPressureGaugePa: Pa, speedRpm: rpm, inletTotalTemperatureK: K, inletTurbulencePct: percent,
+    turbulenceLengthScaleMm: mm}
+  split: development
+  source: 'sources/system-definition.md: Operating matrix; sources/trade-calculations.json inputs'
+  description: Candidate A analytical pressure/load input only; geometry fixed, no imposed flow and no aerodynamic/bench acceptance.  Outside
+    the initial future bench command limits (200 Pa/1500 rpm); remains analytical.
+- id: a-p300-n1000
+  values: {supplyTotalPressureGaugePa: 300.0, outletStaticPressureGaugePa: 0.0, speedRpm: 1000.0, inletTotalTemperatureK: 293.15,
+    inletTurbulencePct: 5.0, turbulenceLengthScaleMm: 5.0}
+  units: {supplyTotalPressureGaugePa: Pa, outletStaticPressureGaugePa: Pa, speedRpm: rpm, inletTotalTemperatureK: K, inletTurbulencePct: percent,
+    turbulenceLengthScaleMm: mm}
+  split: development
+  source: 'sources/system-definition.md: Operating matrix; sources/trade-calculations.json inputs'
+  description: Candidate A analytical pressure/load input only; geometry fixed, no imposed flow and no aerodynamic/bench acceptance.  Outside
+    the initial future bench command limits (200 Pa/1500 rpm); remains analytical.
+- id: a-p300-n1500
+  values: {supplyTotalPressureGaugePa: 300.0, outletStaticPressureGaugePa: 0.0, speedRpm: 1500.0, inletTotalTemperatureK: 293.15,
+    inletTurbulencePct: 5.0, turbulenceLengthScaleMm: 5.0}
+  units: {supplyTotalPressureGaugePa: Pa, outletStaticPressureGaugePa: Pa, speedRpm: rpm, inletTotalTemperatureK: K, inletTurbulencePct: percent,
+    turbulenceLengthScaleMm: mm}
+  split: development
+  source: 'sources/system-definition.md: Operating matrix; sources/trade-calculations.json inputs'
+  description: Candidate A analytical pressure/load input only; geometry fixed, no imposed flow and no aerodynamic/bench acceptance.  Outside
+    the initial future bench command limits (200 Pa/1500 rpm); remains analytical.
+- id: a-p300-n2000
+  values: {supplyTotalPressureGaugePa: 300.0, outletStaticPressureGaugePa: 0.0, speedRpm: 2000.0, inletTotalTemperatureK: 293.15,
+    inletTurbulencePct: 5.0, turbulenceLengthScaleMm: 5.0}
+  units: {supplyTotalPressureGaugePa: Pa, outletStaticPressureGaugePa: Pa, speedRpm: rpm, inletTotalTemperatureK: K, inletTurbulencePct: percent,
+    turbulenceLengthScaleMm: mm}
+  split: development
+  source: 'sources/system-definition.md: Operating matrix; sources/trade-calculations.json inputs'
+  description: Candidate A analytical pressure/load input only; geometry fixed, no imposed flow and no aerodynamic/bench acceptance.  Outside
+    the initial future bench command limits (200 Pa/1500 rpm); remains analytical.
+- id: a-p400-n500
+  values: {supplyTotalPressureGaugePa: 400.0, outletStaticPressureGaugePa: 0.0, speedRpm: 500.0, inletTotalTemperatureK: 293.15,
+    inletTurbulencePct: 5.0, turbulenceLengthScaleMm: 5.0}
+  units: {supplyTotalPressureGaugePa: Pa, outletStaticPressureGaugePa: Pa, speedRpm: rpm, inletTotalTemperatureK: K, inletTurbulencePct: percent,
+    turbulenceLengthScaleMm: mm}
+  split: development
+  source: 'sources/system-definition.md: Operating matrix; sources/trade-calculations.json inputs'
+  description: Candidate A analytical pressure/load input only; geometry fixed, no imposed flow and no aerodynamic/bench acceptance.  Outside
+    the initial future bench command limits (200 Pa/1500 rpm); remains analytical.
+- id: a-p400-n1000
+  values: {supplyTotalPressureGaugePa: 400.0, outletStaticPressureGaugePa: 0.0, speedRpm: 1000.0, inletTotalTemperatureK: 293.15,
+    inletTurbulencePct: 5.0, turbulenceLengthScaleMm: 5.0}
+  units: {supplyTotalPressureGaugePa: Pa, outletStaticPressureGaugePa: Pa, speedRpm: rpm, inletTotalTemperatureK: K, inletTurbulencePct: percent,
+    turbulenceLengthScaleMm: mm}
+  split: development
+  source: 'sources/system-definition.md: Operating matrix; sources/trade-calculations.json inputs'
+  description: Candidate A analytical pressure/load input only; geometry fixed, no imposed flow and no aerodynamic/bench acceptance.  Outside
+    the initial future bench command limits (200 Pa/1500 rpm); remains analytical.
+- id: a-p400-n1500
+  values: {supplyTotalPressureGaugePa: 400.0, outletStaticPressureGaugePa: 0.0, speedRpm: 1500.0, inletTotalTemperatureK: 293.15,
+    inletTurbulencePct: 5.0, turbulenceLengthScaleMm: 5.0}
+  units: {supplyTotalPressureGaugePa: Pa, outletStaticPressureGaugePa: Pa, speedRpm: rpm, inletTotalTemperatureK: K, inletTurbulencePct: percent,
+    turbulenceLengthScaleMm: mm}
+  split: development
+  source: 'sources/system-definition.md: Operating matrix; sources/trade-calculations.json inputs'
+  description: Candidate A analytical pressure/load input only; geometry fixed, no imposed flow and no aerodynamic/bench acceptance.  Outside
+    the initial future bench command limits (200 Pa/1500 rpm); remains analytical.
+- id: a-p400-n2000
+  values: {supplyTotalPressureGaugePa: 400.0, outletStaticPressureGaugePa: 0.0, speedRpm: 2000.0, inletTotalTemperatureK: 293.15,
+    inletTurbulencePct: 5.0, turbulenceLengthScaleMm: 5.0}
+  units: {supplyTotalPressureGaugePa: Pa, outletStaticPressureGaugePa: Pa, speedRpm: rpm, inletTotalTemperatureK: K, inletTurbulencePct: percent,
+    turbulenceLengthScaleMm: mm}
+  split: development
+  source: 'sources/system-definition.md: Operating matrix; sources/trade-calculations.json inputs'
+  description: Candidate A analytical pressure/load input only; geometry fixed, no imposed flow and no aerodynamic/bench acceptance.  Outside
+    the initial future bench command limits (200 Pa/1500 rpm); remains analytical.
+- id: a-p500-n500
+  values: {supplyTotalPressureGaugePa: 500.0, outletStaticPressureGaugePa: 0.0, speedRpm: 500.0, inletTotalTemperatureK: 293.15,
+    inletTurbulencePct: 5.0, turbulenceLengthScaleMm: 5.0}
+  units: {supplyTotalPressureGaugePa: Pa, outletStaticPressureGaugePa: Pa, speedRpm: rpm, inletTotalTemperatureK: K, inletTurbulencePct: percent,
+    turbulenceLengthScaleMm: mm}
+  split: development
+  source: 'sources/system-definition.md: Operating matrix; sources/trade-calculations.json inputs'
+  description: Candidate A analytical pressure/load input only; geometry fixed, no imposed flow and no aerodynamic/bench acceptance.  Outside
+    the initial future bench command limits (200 Pa/1500 rpm); remains analytical.
+- id: a-p500-n1000
+  values: {supplyTotalPressureGaugePa: 500.0, outletStaticPressureGaugePa: 0.0, speedRpm: 1000.0, inletTotalTemperatureK: 293.15,
+    inletTurbulencePct: 5.0, turbulenceLengthScaleMm: 5.0}
+  units: {supplyTotalPressureGaugePa: Pa, outletStaticPressureGaugePa: Pa, speedRpm: rpm, inletTotalTemperatureK: K, inletTurbulencePct: percent,
+    turbulenceLengthScaleMm: mm}
+  split: development
+  source: 'sources/system-definition.md: Operating matrix; sources/trade-calculations.json inputs'
+  description: Candidate A analytical pressure/load input only; geometry fixed, no imposed flow and no aerodynamic/bench acceptance.  Outside
+    the initial future bench command limits (200 Pa/1500 rpm); remains analytical.
+- id: a-p500-n1500
+  values: {supplyTotalPressureGaugePa: 500.0, outletStaticPressureGaugePa: 0.0, speedRpm: 1500.0, inletTotalTemperatureK: 293.15,
+    inletTurbulencePct: 5.0, turbulenceLengthScaleMm: 5.0}
+  units: {supplyTotalPressureGaugePa: Pa, outletStaticPressureGaugePa: Pa, speedRpm: rpm, inletTotalTemperatureK: K, inletTurbulencePct: percent,
+    turbulenceLengthScaleMm: mm}
+  split: development
+  source: 'sources/system-definition.md: Operating matrix; sources/trade-calculations.json inputs'
+  description: Candidate A analytical pressure/load input only; geometry fixed, no imposed flow and no aerodynamic/bench acceptance.  Outside
+    the initial future bench command limits (200 Pa/1500 rpm); remains analytical.
+- id: a-p500-n2000
+  values: {supplyTotalPressureGaugePa: 500.0, outletStaticPressureGaugePa: 0.0, speedRpm: 2000.0, inletTotalTemperatureK: 293.15,
+    inletTurbulencePct: 5.0, turbulenceLengthScaleMm: 5.0}
+  units: {supplyTotalPressureGaugePa: Pa, outletStaticPressureGaugePa: Pa, speedRpm: rpm, inletTotalTemperatureK: K, inletTurbulencePct: percent,
+    turbulenceLengthScaleMm: mm}
+  split: development
+  source: 'sources/system-definition.md: Operating matrix; sources/trade-calculations.json inputs'
+  description: Candidate A analytical pressure/load input only; geometry fixed, no imposed flow and no aerodynamic/bench acceptance.  Outside
+    the initial future bench command limits (200 Pa/1500 rpm); remains analytical.
+- id: locked-p100
+  values: {supplyTotalPressureGaugePa: 100.0, outletStaticPressureGaugePa: 0.0, speedRpm: 0.0, inletTotalTemperatureK: 293.15,
+    inletTurbulencePct: 5.0, turbulenceLengthScaleMm: 5.0}
+  units: {supplyTotalPressureGaugePa: Pa, outletStaticPressureGaugePa: Pa, speedRpm: rpm, inletTotalTemperatureK: K, inletTurbulencePct: percent,
+    turbulenceLengthScaleMm: mm}
+  split: development
+  source: sources/babyjet-t1-system-and-test-requirements.md LOAD-05; sources/system-definition.md
+  description: Separate locked-rotor input. Finite holding torque permitted; shaft power exactly zero from omega=0, never
+    P/omega. Physical fixture remains unqualified; no run authorized.
+- id: locked-p200
+  values: {supplyTotalPressureGaugePa: 200.0, outletStaticPressureGaugePa: 0.0, speedRpm: 0.0, inletTotalTemperatureK: 293.15,
+    inletTurbulencePct: 5.0, turbulenceLengthScaleMm: 5.0}
+  units: {supplyTotalPressureGaugePa: Pa, outletStaticPressureGaugePa: Pa, speedRpm: rpm, inletTotalTemperatureK: K, inletTurbulencePct: percent,
+    turbulenceLengthScaleMm: mm}
+  split: development
+  source: sources/babyjet-t1-system-and-test-requirements.md LOAD-05; sources/system-definition.md
+  description: Separate locked-rotor input. Finite holding torque permitted; shaft power exactly zero from omega=0, never
+    P/omega. Physical fixture remains unqualified; no run authorized.
+- id: locked-p300
+  values: {supplyTotalPressureGaugePa: 300.0, outletStaticPressureGaugePa: 0.0, speedRpm: 0.0, inletTotalTemperatureK: 293.15,
+    inletTurbulencePct: 5.0, turbulenceLengthScaleMm: 5.0}
+  units: {supplyTotalPressureGaugePa: Pa, outletStaticPressureGaugePa: Pa, speedRpm: rpm, inletTotalTemperatureK: K, inletTurbulencePct: percent,
+    turbulenceLengthScaleMm: mm}
+  split: development
+  source: sources/babyjet-t1-system-and-test-requirements.md LOAD-05; sources/system-definition.md
+  description: Separate locked-rotor input. Finite holding torque permitted; shaft power exactly zero from omega=0, never
+    P/omega. Physical fixture remains unqualified; no run authorized.
+- id: locked-p400
+  values: {supplyTotalPressureGaugePa: 400.0, outletStaticPressureGaugePa: 0.0, speedRpm: 0.0, inletTotalTemperatureK: 293.15,
+    inletTurbulencePct: 5.0, turbulenceLengthScaleMm: 5.0}
+  units: {supplyTotalPressureGaugePa: Pa, outletStaticPressureGaugePa: Pa, speedRpm: rpm, inletTotalTemperatureK: K, inletTurbulencePct: percent,
+    turbulenceLengthScaleMm: mm}
+  split: development
+  source: sources/babyjet-t1-system-and-test-requirements.md LOAD-05; sources/system-definition.md
+  description: Separate locked-rotor input. Finite holding torque permitted; shaft power exactly zero from omega=0, never
+    P/omega. Physical fixture remains unqualified; no run authorized.
+- id: locked-p500
+  values: {supplyTotalPressureGaugePa: 500.0, outletStaticPressureGaugePa: 0.0, speedRpm: 0.0, inletTotalTemperatureK: 293.15,
+    inletTurbulencePct: 5.0, turbulenceLengthScaleMm: 5.0}
+  units: {supplyTotalPressureGaugePa: Pa, outletStaticPressureGaugePa: Pa, speedRpm: rpm, inletTotalTemperatureK: K, inletTurbulencePct: percent,
+    turbulenceLengthScaleMm: mm}
+  split: development
+  source: sources/babyjet-t1-system-and-test-requirements.md LOAD-05; sources/system-definition.md
+  description: Separate locked-rotor input. Finite holding torque permitted; shaft power exactly zero from omega=0, never
+    P/omega. Physical fixture remains unqualified; no run authorized.
+- id: isolated-fit-zero
+  values: {supplyTotalPressureGaugePa: 0.0, outletStaticPressureGaugePa: 0.0, speedRpm: 0.0, inletTotalTemperatureK: 293.15}
+  units: {supplyTotalPressureGaugePa: Pa, outletStaticPressureGaugePa: Pa, speedRpm: rpm, inletTotalTemperatureK: K}
+  split: development
+  source: sources/babyjet-t1-system-and-test-requirements.md LOAD-05
+  description: Isolated zero-pressure, zero-speed fit/operator-zero condition; weighted flow means may be undefined. No free-running
+    equilibrium is implied.
+observables:
+- id: shaftQuarterTurn
+  quantity: joint_value
+  unit: deg
+  joint: shaftSpin
+  motion: fullRotation
+  at: 90.0
+  expected:
+    expected: 90.0
+    tolerance: 0.001
+    provenance: derived
+    note: 'Kinematic identity: prescribed positive quarter turn about +z.'
+  description: CAD kinematics only; no torque or work inference.
+- id: rotorReferenceYQuarterTurn
+  quantity: point_y
+  unit: mm
+  body: turbine_rotor
+  motion: fullRotation
+  location: [35.0, 0.0, 1.0]
+  at: 90.0
+  expected:
+    expected: 35.0
+    tolerance: 0.01
+    provenance: derived
+    note: The r=35 meanline LE datum rotates from +x to +y with the rigid shaft train.
+  description: Confirms rotation sign and ancestor motion; a datum-point identity, not a blade surface or performance measurement.
+- id: nominalMassFlow
+  quantity: mass_flow
+  unit: kg/s
+  simulation: turbine-smoke-laminar
+  case: nominal
+  averaging: steady
+  description: 'nominal: Signed downstream mass flow reported by the adapter. Diagnostic, single-level smoke value;
+    not final performance evidence.'
+- id: nominalVolumeFlow
+  quantity: volume_flow
+  unit: m3/s
+  simulation: turbine-smoke-laminar
+  case: nominal
+  averaging: steady
+  description: 'nominal: Signed downstream volume flow reported by the adapter. Diagnostic, single-level smoke value;
+    not final performance evidence.'
+- id: nominalTotalPressureDrop
+  quantity: total_pressure_drop
+  unit: Pa
+  simulation: turbine-smoke-laminar
+  case: nominal
+  averaging: steady
+  description: 'nominal: Adapter inlet-to-outlet total-pressure drop; distinct from the S1-to-S9 stage reduction.
+    Diagnostic, single-level smoke value; not final performance evidence.'
+- id: nominalFluidMoment
+  quantity: fluid_moment
+  unit: N m
+  simulation: turbine-smoke-laminar
+  case: nominal
+  averaging: steady
+  description: 'nominal: Signed axial fluid-on-rotating-wall moment; retain the raw +z sign. Diagnostic, single-level
+    smoke value; not final performance evidence.'
+- id: nominalExtractedTorque
+  quantity: extracted_torque
+  unit: N m
+  simulation: turbine-smoke-laminar
+  case: nominal
+  averaging: steady
+  description: 'nominal: Signed turbine torque extracted from the fluid; no absolute-value conversion. Diagnostic,
+    single-level smoke value; not final performance evidence.'
+- id: nominalExtractedPower
+  quantity: extracted_power
+  unit: W
+  simulation: turbine-smoke-laminar
+  case: nominal
+  averaging: steady
+  description: 'nominal: Signed shaft power from fluid moment times angular speed; exactly zero at locked-rotor
+    speed. Diagnostic, single-level smoke value; not final performance evidence.'
+- id: nominalFluidPower
+  quantity: fluid_power
+  unit: W
+  simulation: turbine-smoke-laminar
+  case: nominal
+  averaging: steady
+  description: 'nominal: Signed drop in boundary-integrated total-pressure transport; not an independent energy-closure
+    validation. Diagnostic, single-level smoke value; not final performance evidence.'
+- id: nominalUnrecoveredPower
+  quantity: unrecovered_power
+  unit: W
+  simulation: turbine-smoke-laminar
+  case: nominal
+  averaging: steady
+  description: 'nominal: Fluid power minus extracted shaft power; not independently resolved dissipation. Diagnostic,
+    single-level smoke value; not final performance evidence.'
+- id: nominalPressurePowerProxy
+  quantity: pressure_power_proxy
+  unit: W
+  simulation: turbine-smoke-laminar
+  case: nominal
+  averaging: steady
+  description: 'nominal: Volume flow times boundary total-pressure drop; a pressure-power proxy. Diagnostic, single-level
+    smoke value; not final performance evidence.'
+- id: nominalTurbineEfficiency
+  quantity: turbine_efficiency
+  unit: '1'
+  simulation: turbine-smoke-laminar
+  case: nominal
+  averaging: steady
+  description: 'nominal: Adapter extracted-power/fluid-power ratio with its native unresolved-denominator policy;
+    no performance eligibility claim. Diagnostic, single-level smoke value; not final performance evidence.'
+- id: annulusExtractedTorque
+  quantity: extracted_torque
+  unit: N m
+  simulation: annulus-mrf
+  case: nominal
+  averaging: steady
+  description: 'nominal: Signed turbine torque extracted from the fluid on the OpenGrid full-annulus steady MRF k-omega
+    SST ladder; no absolute-value conversion. Evidence only where the three-level GCI is at or below 10 % and the validation
+    envelope covers the solver and quantity.'
+- id: annulusExtractedPower
+  quantity: extracted_power
+  unit: W
+  simulation: annulus-mrf
+  case: nominal
+  averaging: steady
+  description: 'nominal: Signed shaft power from fluid moment times angular speed on the OpenGrid full-annulus steady
+    MRF k-omega SST ladder. Evidence only where the three-level GCI is at or below 10 % and the validation envelope covers
+    the solver and quantity.'
+- id: annulusMassFlow
+  quantity: mass_flow
+  unit: kg/s
+  simulation: annulus-mrf
+  case: nominal
+  averaging: steady
+  description: 'nominal: Signed downstream mass flow on the OpenGrid full-annulus steady MRF k-omega SST ladder;
+    no expected/min/max requirement is added.'
+simulations:
+- id: turbine-smoke-laminar
+  physics: cfd_steady
+  solver: openfoam
+  cases:
+  - nominal
+  bodies:
+  - air
+  - turbine_rotor
+  inputs:
+    fluidDensity:
+      value: 1.204
+      unit: kg/m3
+      provenance: stated
+      source: sources/system-definition.md
+    fluidViscosity:
+      value: 1.81e-05
+      unit: Pa s
+      provenance: stated
+      source: sources/system-definition.md
+  settings:
+    fluid: air
+    rotor: turbine_rotor
+    rotation_joint: shaftSpin
+    boundary_mode: reservoir_backpressure
+    machine_mode: turbine
+    pressure_inlet_mode: total
+    pressure_key: supplyTotalPressureGaugePa
+    speed_key: speedRpm
+    turbulence_key: inletTurbulencePct
+    operator_path: sources/operators-v1.json
+    turbulence_model: laminar
+    cell_mm: 5.0
+    surface_level: 2
+    level_rotorWall: 3
+    level_shaftWall: 2
+    level_stationaryWalls: 2
+    level_IN: 1
+    level_OUT: 1
+    layers: 0
+    inlet_diameter_mm: 106.0
+    ambient_turbulence_length_mm: 5.0
+    mrf_margin_mm: 1.0
+    initial_axial_velocity_m_s: 8.0
+    initial_pressure_fraction: 0.5
+    momentum_scheme: upwind
+    velocity_relaxation: 0.5
+    pressure_relaxation: 0.3
+    consistent_simple: false
+    pressure_solver: GAMG
+    potential_initialise: false
+    iterations: 400
+    min_iterations: 200
+    non_orthogonal_correctors: 2
+    processes: 8
+    mesh_processes: 8
+    memory: 24G
+    memory_cap_gb: 32
+    timeout_s: 7200
+    background_cells_max: 750000
+    require_mesh_ok: false
+    smoke: true
+    smoke_factor: 1.0
+    smoke_iterations: 400
+    smoke_mass_balance: 0.03
+    mass_balance_tolerance: 0.01
+    pressure_drift_abs_pa: 0.2
+    flow_drift_abs_m3_s: 1.0e-05
+    torque_drift_abs_nm: 0.0001
+    power_resolution_w: 0.0001
+    refinement_tolerance: 0.1
+  regions:
+  - name: nozzlePassage
+    shape: box
+    min:
+    - -53
+    - -53
+    - -50
+    max:
+    - 53
+    - 53
+    - -14
+    surface_level: 3
+  - name: rotorPassage
+    shape: box
+    min:
+    - -53
+    - -53
+    - -4
+    max:
+    - 53
+    - 53
+    - 36
+    surface_level: 3
+  - name: tipGap
+    shape: rotor_tip
+    body: turbine_rotor
+    inside_mm: 2.0
+    outside_mm: 4.0
+    axial_margin_mm: 5.0
+  refinement:
+  - factor: 1.0
+    regions:
+      nozzlePassage: 1
+      rotorPassage: 1
+    iterations: 1200
+  outputs:
+  - nominalMassFlow
+  - nominalVolumeFlow
+  - nominalTotalPressureDrop
+  - nominalFluidMoment
+  - nominalExtractedTorque
+  - nominalExtractedPower
+  - nominalFluidPower
+  - nominalUnrecoveredPower
+  - nominalPressurePowerProxy
+  - nominalTurbineEfficiency
+  description: Post-CAD laminar turbine diagnostic for nominal only, matching the successful measured-CAD setup.
+    The require_mesh_ok=false override is authorized only for this exploratory smoke; the localized five-face
+    skewness exception is NOT accepted for the final three-level ladder or release. Production meshes must restore
+    require_mesh_ok=true and eliminate or demonstrate insignificance of those five faces. Every output is a diagnostic,
+    single-level smoke value and not final performance evidence. Native smoke gates apply; no numeric observable
+    expected/min/max requirements are added. The one diagnostic refinement level carries no GCI or physical validation.
+    Reviewer-reported native observable stopping occurred at iteration 1028; smoke and 2.98-million-cell fields are
+    reusable under the same hashes for pipeline adoption and visualization, not new performance requirements.
+    Production requirements and a three-level laminar/SST ladder await the next reviewed amendment; aerodynamic
+    qualification HOLD and training-only release remain.
+- id: annulus-mrf
+  physics: cfd_steady
+  solver: openfoam
+  cases: [nominal]
+  bodies: [air, inlet_nozzle_duct, turbine_rotor, exit_support_duct]
+  inputs:
+    fluidDensity: {value: 1.204, unit: kg/m3, provenance: stated, source: sources/system-definition.md}
+    fluidViscosity: {value: 1.81e-05, unit: Pa s, provenance: stated, source: sources/system-definition.md}
+  settings:
+    fluid: air
+    rotor: turbine_rotor
+    rotation_joint: shaftSpin
+    boundary_mode: reservoir_backpressure
+    machine_mode: turbine
+    pressure_inlet_mode: total
+    pressure_key: supplyTotalPressureGaugePa
+    speed_key: speedRpm
+    turbulence_key: inletTurbulencePct
+    turbulence_model: kOmegaSST
+    blade_rows: "inlet_nozzle_duct, turbine_rotor, exit_support_duct"
+    stations_mm: [-64.0, -8.0, 41.0, 126.0]
+    hub_mm: [-64.0, 20.0, 75.0, 20.0, 95.0, 18.0, 126.0, 18.0]
+    shroud_mm: [-64.0, 53.0, 126.0, 53.0]
+    row_inlet_nozzle_duct_count: nozzleCount
+    row_turbine_rotor_count: rotorCount
+    row_exit_support_duct_count: supportCount
+    row_exit_support_duct_chord: supportChord
+    row_exit_support_duct_thickness: supportThickness
+    wall_um: 2.0
+    hmax_mm: 1.0
+    le_mm: 0.05
+    inlet_mm: 2.0
+    growth: 1.18
+    iterations: 8000
+    min_iterations: 1000
+    force_iteration_limit: true
+    initial_axial_velocity_m_s: 8.0
+    initial_pressure_fraction: 0.5
+    momentum_scheme: linearUpwind
+    velocity_relaxation: 0.5
+    pressure_relaxation: 0.3
+    pressure_solver: GAMG
+    non_orthogonal_correctors: 2
+    smoke_factor: 1.0
+    remote: "azure:southcentralus:Standard_HB368rs_v5"
+    timeout_s: 72000
+    mass_balance_tolerance: 0.01
+    refinement_tolerance: 0.10
+  refinement:
+  - {factor: 1.0}
+  - {factor: 0.8}
+  - {factor: 0.64}
+  outputs:
+  - annulusExtractedTorque
+  - annulusExtractedPower
+  - annulusMassFlow
+  description: Steady MRF k-omega SST three-level ladder on OpenGrid's disconnected full-annulus mesh (M8, DS-4). Levels
+    mesh each row at refinement_factor = 1/factor, so factors 1.0, 0.8 and 0.64 refine (order 076 estimates about 17.2
+    and 33.7 million cells for levels 2 and 3). The smoke runs on level 1's mesh, then each level runs its full iteration limit on its own 368-core Azure node.
+    Torque and power GCI at or below 10 % is the M8 exit test; aerodynamic qualification HOLD and training-only release
+    remain.
+acceptance:
+  bbox_tolerance: 0.1
+  solid_count: 6
+  agreement_volume_rel: 0.001
+  agreement_hausdorff: 0.1
+  clearances:
+  - name: nominalRotorTip
+    a: turbine_rotor
+    b: inlet_nozzle_duct
+    min_gap: 2.9
+    max_gap: 3.1
+    description: Nominal radial gap 3 mm with 0.1 mm CAD inspection tolerance; no hardware clearance reduction authorized.
+  - name: rotorExitStructure
+    a: turbine_rotor
+    b: exit_support_duct
+    min_gap: 3.0
+    description: Rotating row must clear the fixed exit flange/support/carrier for a full turn; row ends32, support starts50.
+  - name: rotorLoadEnvelope
+    a: turbine_rotor
+    b: load_machine
+    min_gap: 21.9
+    description: Nominal axial hub-to-housing spacing54-32=22 mm, within 0.1 mm inspection tolerance.
+  - name: shaftInletStructure
+    a: shaft
+    b: inlet_nozzle_duct
+    min_gap: 0.5
+    description: Provisional no-rub inspection floor; does not establish bearing fit or shaft runout allowance.
+  - name: shaftExitStructure
+    a: shaft
+    b: exit_support_duct
+    min_gap: 0.5
+    description: No contact with stationary support/carrier; actual nominal radial shaft-to-carrier gap 15 mm.
+  - name: ductFlangeSeat
+    a: inlet_nozzle_duct
+    b: exit_support_duct
+    min_gap: 0.0
+    max_gap: 0.1
+    description: Mating faces z=46; no volumetric interference.
+  - name: carrierLoadSeat
+    a: exit_support_duct
+    b: load_machine
+    min_gap: 0.0
+    max_gap: 0.1
+    description: Provisional nominal diameter 36 cylindrical seat; fit/retention requires later qualification.
+  - name: shaftHubSeat
+    a: shaft
+    b: turbine_rotor
+    min_gap: 0.0
+    max_gap: 0.1
+    description: Nominal diameter 6 shaft/bore contact, engagement14..32; no clamp/press-fit claim.
+  - name: shaftLoadInterface
+    a: shaft
+    b: load_machine
+    min_gap: 0.0
+    max_gap: 0.1
+    description: Ideal bearing/shaft interface at housing front z=54; no volume overlap or bearing internals model.
+  - name: loadInletStructure
+    a: load_machine
+    b: inlet_nozzle_duct
+    min_gap: 0.5
+    description: Provisional no-contact inspection floor between the fixed load housing and upstream duct; the frozen axial envelopes are separated by 8 mm.
+  motions:
+  - name: fullRotation
+    drive: shaftSpin
+    range: [0.0, 360.0]
+    steps: 72
+    interference_tolerance: 0.01
+    pairs:
+    - - turbine_rotor
+      - inlet_nozzle_duct
+    - - turbine_rotor
+      - exit_support_duct
+    - - turbine_rotor
+      - load_machine
+    - - shaft
+      - inlet_nozzle_duct
+    - - shaft
+      - exit_support_duct
+    - - shaft
+      - load_machine
+    description: Full positive turn in 72 intervals; rotor follows its rigid shaft joint. Fixed nozzle/support/housing stay
+      fixed. Intentional zero-gap shaft/load contact allows no positive interference beyond numerical tolerance. Dimensional
+      sweep only, not a live spin authorization.
+references:
+- path: sources/babyjet-t1-impulse-meridional.svg
+  kind: drawing
+  role: authoritative
+  sha256: e77bf9a89c5728e52392ba8bd197e3415de8344a00f75f1acbeb9b122d162a26
+  revision: T1-PRE-1 / 2026-11-05
+  note: Supplied source; historical analytical results are not measured evidence.
+- path: sources/babyjet-t1-impulse-velocity-triangles.svg
+  kind: drawing
+  role: authoritative
+  sha256: 388bafbb6633a83e523221f449da4c169553c3c679c3cd31a582f2b556bf45dd
+  revision: T1-PRE-1 / 2026-11-05
+  note: Supplied source; historical analytical results are not measured evidence.
+- path: sources/babyjet-t1-system-and-test-requirements.md
+  kind: text
+  role: authoritative
+  sha256: 968cc7ab31668c70e4e8d65de358e277da72cc482ea6f5d96e5e4977c1986621
+  revision: T1-PRE-1 / 2026-11-05
+  note: Supplied source; historical analytical results are not measured evidence.
+- path: sources/babyjet_t1_evolution_plan.md
+  kind: text
+  role: authoritative
+  sha256: 666332a3e758526073630655cedb469ede28e0e1b2b9b9a687c76af9d2f2e914
+  revision: T1-PRE-1 / 2026-11-05
+  note: Supplied source; historical analytical results are not measured evidence.
+- path: sources/common-fidelity-trade.md
+  kind: text
+  role: authoritative
+  sha256: 9d5f160ffc0ff409146f0dbfae288b298e27314e23c140b11b17ec7438009f43
+  revision: T1-PRE-1 / 2026-11-05
+  note: Supplied source; historical analytical results are not measured evidence.
+- path: sources/operators-v1.json
+  kind: table
+  role: authoritative
+  sha256: eb93f12affa654f2e112015fdf61f16081f6aa2e90399c6f58d7799a03ef7367
+  revision: T1-PRE-1 / 2026-11-05
+  note: Exact planes, signs, integrals, floors and future thresholds. SI coordinates are converted to mm. Synthetic fixtures
+    are not physical evidence.
+- path: sources/phase3-qualification-decision.md
+  kind: text
+  role: authoritative
+  sha256: 8b80b5902a7e3694ef297b31ea038670ce603f89e993b0c939492ab67b16c002
+  revision: T1-PRE-1 / 2026-11-05
+  note: 'Original drafting/blockout scope and aerodynamic HOLD. Revision 1 reviewer notes authorize only the post-CAD diagnostic
+    smoke amendment, with HOLD retained; older pre-CAD progression wording remains superseded.'
+- path: sources/system-definition.md
+  kind: text
+  role: authoritative
+  sha256: 4a5e52dbbfa7a28554dcccb0709040cea58bf2d1d896872c889c09e6206b8c7e
+  revision: T1-PRE-1 / 2026-11-05
+  note: Supplied source; historical analytical results are not measured evidence.
+- path: sources/tooling-qualification.md
+  kind: text
+  role: authoritative
+  sha256: c67de911a1fccc39ae6bf9d1893c76624a14070d968454c90bf309fc11c1d837
+  revision: T1-PRE-1 / 2026-11-05
+  note: Current software qualification status only; no physical/design or rotating-turbine validation.
+- path: sources/trade-calculations.json
+  kind: table
+  role: authoritative
+  sha256: 906848250935e11593f1fa2f641aa64a3f298b77718f7012c36f9061d47ee956
+  revision: T1-PRE-1 / 2026-11-05
+  note: Candidate A exact numerical geometry and polynomial family; JSON lengths m and angles rad converted to contract mm/deg.
+    Do not execute embedded code as a solver or copy predictions into acceptance.
+open_questions:
+- Review the supplied post-CAD evidence; replace failed Phase 3N with a reviewed practical steady low-Mach section
+  qualification and a bounded transient pilot only where needed. No aerodynamic PASS follows from this draft.
+- Freeze actual hub noses, stationary/rotating hub gaps, shaft engagement and retention, and the axial geometry of the retained
+  diameter-20 sleeve/diameter-34 flange adapter interfaces. The diameter-40 local hubs, diameter-6 nominal bore and 40 mm
+  shaft projection are provisional blockout choices; no continuous centerbody seal is assumed.
+- Select the purchased load machine and bearings; verify its diameter-36 by 50 envelope, shaft projection, mounting pattern,
+  fit, axial/radial loads, friction, cogging, torque constant and thermal ratings. The integrated diameter-40/36 carrier is
+  a nominal fit envelope, not a qualified mount.
+- Define the external blower, settling plenum, bypass/relief, inlet/outlet guards and fixture dimensions, source/system curves,
+  plenum volume and fault-energy budget; demonstrate the pressure ceiling including shutdown overshoot. These undimensioned
+  external items are outside the current CAD envelope.
+- Choose and qualify solid materials, densities and manufacturing processes, blade/root strength and balance, the 2.2 mm rotor
+  thickness and 0.8 mm trailing edge, nose/taper joins and positive root fusion. The old thick-flat-blade hardware rule does
+  not qualify these sections.
+- Verify complete rotating-train inertia at or below 2e-4 kg m2, runout, bearing/shaft retention, cold radial clearance at
+  least 2 mm and the 0.5 mm running allowance, containment and guarded fragment paths before any fabrication/spin release.
+- Review the provisional zero clocking/lean, 0.5 mm root overlaps, nominal carrier seat, flange fastening/access, and 0.1
+  mm CAD inspection tolerance. Resolve seals and actual fits without changing the frozen T1-PRE-1 interfaces silently.
+- Record ambient absolute pressure, temperature and humidity and qualify air properties, inlet turbulence, loss/deviation/blockage/leakage
+  assumptions and their uncertainty; the supplied A1 bounds are not statistical confidence or validated input uncertainties.
+- Qualify the absorbing load and independent source-cutoff/diversion, speed/pressure/temperature/vibration interlocks and
+  holding fixture; measure parasitic torque. A zero-electric-load free-running case needs a transient speed history and is
+  not an imposed-rpm equilibrium.
+- With the sealed fluid volume and complete boundary partition now recorded, qualify every station footprint from the exported
+  STEP, review the provisional volume band and seed in a later amendment, and freeze hub/cavity/shaft leakage interfaces. Never
+  turn the analytical radius-20 exclusion into a fictitious physical wall.
+- Before production simulations, freeze exact wall-aperture/station operators, near-zero torque and drift floors, mechanical dissipation/storage
+  accounting, inlet-flux streamline weights, accepted mesh/time ladders and exact validation-envelope coverage. Thermal closure
+  needs an energy-capable solver; efficiency stays ineligible until the required evidence exists.
+# Earlier revision-1 setup records are historical; the successful nominal amendment below supersedes its listed controls.
+- 'Changed (revision 1, reviewer notes): Recorded the supplied CAD readiness evidence to justify the diagnostic
+  amendment: all three custom parts pass their gates; the assembly passes 12 applicable gates with zero failures;
+  the full 0-360 degree rotation has zero measured interference; the sealed air region measures 1,508,202.475 mm3;
+  its complete boundary partition is IN inlet, OUT outlet, 156 stationary-wall faces, 114 rotorWall rotating faces
+  and four shaftWall rotating faces; the diameter-100 rotor has 3.0 mm measured radial clearance in the diameter-106
+  bore. These are reviewer-supplied CAD results, not aerodynamic or physical validation. Existing CAD acceptance
+  items and the provisional volume band are preserved.'
+- 'Changed (revision 1, reviewer notes): Added exactly one simulation, turbine-smoke-laminar, using cfd_steady/openfoam
+  on nominal and locked-p200 with bodies air and turbine_rotor. The stated fluidDensity 1.204 kg/m3 and fluidViscosity
+  1.81e-5 Pa s are sourced to sources/system-definition.md. The requested turbine/reservoir-backpressure mapping,
+  shaftSpin rotation, operators-v1.json, laminar settings, mesh levels, solver limits, resources, smoke gates and
+  numerical floors are transcribed without adding production requirements.'
+- 'Changed (revision 1, reviewer notes): Added nozzlePassage and rotorPassage box regions and the turbine_rotor
+  tipGap region at the requested extents, with exactly one diagnostic factor-1.0 refinement level, all three region
+  increments at 1 and 400 iterations. This exercises the native adapter after CAD readiness without claiming mesh
+  convergence or authorizing a production ladder.'
+- 'Changed (revision 1, reviewer notes): Added ten nominal and five locked-p200 observables and listed all fifteen
+  in the simulation outputs. Every added observable uses steady averaging and explicitly states diagnostic, single-level
+  smoke value and not final performance evidence; no expected/min/max requirement was added. Native smoke gates
+  already require downstream mass balance, positive turbine torque/power at nonzero speed, positive row total-pressure
+  drop, stationary locked-rotor walls and exactly zero locked-rotor shaft power. Both existing kinematic observables
+  are preserved.'
+- 'Changed (revision 1, reviewer notes): Updated the assembly scope, inherited empty-simulation parameter descriptions,
+  Phase 3 source annotation and progression questions to distinguish the newly authorized diagnostic from deferred
+  production qualification. All source values, parameter tolerances/provenance, parts, part intents, joints, cases,
+  interfaces and CAD acceptance items remain unchanged. The aerodynamic HOLD and training-only release remain in
+  force.'
+- 'Changed (revision 1, reviewer notes): The single-level smoke run carries no GCI or physical validation. Review
+  its result before adding production requirements and a three-level laminar/SST ladder in the next reviewed amendment;
+  unresolved diagnostic efficiency or energy outputs do not establish final performance evidence.'
+- >-
+  Changed (revision 1, reviewer notes): Limited turbine-smoke-laminar to nominal and removed the five lockedP200
+  observables and their simulation outputs to match the completed successful nominal campaign. Kept locked-p200
+  and all 26 operating cases for later work, all ten nominal diagnostic observable definitions verbatim and both
+  kinematic observables; no measured CFD values or new expected/min/max requirements were introduced.
+- >-
+  Changed (revision 1, reviewer notes): Retained all three declared refinement regions, but set the sole level to
+  factor 1.0, regions {nozzlePassage: 1, rotorPassage: 1} and iterations 1200, with no tipGap entry at this level.
+  The rotating-wall surface mesh already provides about 0.625 mm cells, roughly five across the 3 mm gap; the former
+  extra tip level compounded to 0.156 mm and 24.3 million projected cells. This adopts the successful resolution
+  without changing CAD or claiming a global convergence ladder.
+- >-
+  Changed (revision 1, reviewer notes): Matched the successful numerical controls exactly: require_mesh_ok: false,
+  smoke_factor: 1.0, smoke_iterations: 400, pressure_inlet_mode: total, initial_axial_velocity_m_s: 8.0,
+  initial_pressure_fraction: 0.5, momentum_scheme: upwind, velocity_relaxation: 0.5, pressure_relaxation: 0.3,
+  consistent_simple: false, pressure_solver: GAMG, potential_initialise: false and non_orthogonal_correctors: 2.
+  Every other prior setting, including the default iterations: 400, is preserved; the sole level overrides it to
+  1200 so the completed run can be adopted under the same hashes.
+- >-
+  Changed (revision 1, reviewer notes): Narrowly authorized require_mesh_ok: false only for this exploratory smoke
+  using reviewer-supplied mesh evidence: 2,976,992 cells, one connected region, correct port/wall patches, maximum
+  non-orthogonality 63.744 degrees and average 6.937 degrees, aspect ratio 7.15, and five internal faces above the
+  strict skewness-4 rule with maximum 5.093 among about 9.2 million faces; every other checkMesh category passes.
+  This localized exception is NOT accepted for the final three-level ladder or release. Production meshes must
+  restore require_mesh_ok: true and eliminate or demonstrate insignificance of the five faces.
+- >-
+  Changed (revision 1, reviewer notes): Recorded the successful run as diagnostic evidence only: native observable
+  stopping occurred at iteration 1,028, and the smoke and 2.98-million-cell fields are reusable under the same hashes
+  for pipeline adoption and visualization. These are reviewer-reported results, not a rerun or verified adoption
+  in this amendment. No GCI or physical validation is claimed; training-only and aerodynamic HOLD remain in force.
+- >-
+  Changed (revision 1, reviewer notes): Added a production-readiness open question: before the final ladder or
+  release, require a strict production mesh with require_mesh_ok: true and elimination or demonstrated insignificance
+  of the five skew faces, laminar/SST sensitivity, three globally refined levels, reverse-flow and streamline review,
+  and final numerical/input uncertainty plus applicable solver-and-quantity validation coverage. The successful
+  nominal smoke does not discharge these obligations or establish final performance evidence.
+- >-
+  Changed (amendment, M8 DS-4 evidence): Added simulation annulus-mrf, a steady MRF k-omega SST three-level ladder on
+  OpenGrid's disconnected full-annulus mesh for nominal, with bodies air, inlet_nozzle_duct, turbine_rotor and
+  exit_support_duct, transcribed verbatim from the requested change (order 076's draft in
+  results/_spikes/opengrid/076-ds4-port/amend-babyjet-t1.md with four corrections from BabyJet's annulus-sst ladder,
+  results/_spikes/opengrid/084-babyjet-ladder/ amendments 2 to 5). Evidence for the corrections: the OpenGrid route
+  meshes each row at refinement_factor = 1/factor, so the finer levels are factors 0.8 and 0.64, not 1.25 and 1.5625;
+  timeout_s counts per run, so 72000 s; smoke_factor 1.0 runs the smoke on level 1's validated mesh instead of a
+  half-resolution mesh that fails wall_fidelity_chordal; force_iteration_limit true runs each level to its 8000
+  iterations because the native drift stop ends levels before the refinement trend test settles. Level 3 (about
+  33.7 million cells, about 53 GiB) exceeds the 48 GiB local cap, so this amendment configured the smoke and each level to run on
+  a 176-core Azure node in southcentralus. The 660-core quota at the time fit three such nodes. The stated
+  fluidDensity 1.204 kg/m3 and fluidViscosity 1.81e-5 Pa s and the parameters nozzleCount, rotorCount, supportCount,
+  supportChord and supportThickness are referenced, not changed.
+- >-
+  Changed (amendment, M8 DS-4 evidence): Added observables annulusExtractedTorque (extracted_torque, N m),
+  annulusExtractedPower (extracted_power, W) and annulusMassFlow (mass_flow, kg/s), each simulation annulus-mrf,
+  case nominal, averaging steady, and listed them as annulus-mrf outputs (the same observable-to-simulation link
+  turbine-smoke-laminar uses). No expected/min/max requirement is added; the M8 exit test is torque and power GCI at
+  or below 10 %. mesher, processes, memory_cap_gb, cell_mm, surface_level, regions and
+  row_exit_support_duct_outlet_break_columns are left unset on purpose. turbine-smoke-laminar, its observables, every
+  part, part intent, joint, case, clearance and requirement status are unchanged.
+- >-
+  Open (amendment): The assembly intent, header comment and turbine-smoke-laminar description still describe the
+  contract as adding only a diagnostic single-level smoke and deferring the three-level ladder; they were left verbatim
+  because the requested change keeps everything else as it is. The hub_mm meridional line (r=20 to z=75, r=18 from
+  z=95) and stations_mm come from order 076 and are not re-measured against the exported STEP in this draft.
+- 'Changed (revision 3, remote ranks): simulations[annulus-mrf].settings.processes set to 176, the full core allocation for
+  that revision. Under revision 2 the unset value fell back to the solver default of 8 ranks (Allrun mpirun -np 8);
+  level 0.8 ran at 11.8 s/it and level 0.64 at 28.1 s/it, both projected past timeout_s 72000, and the drive was stopped.
+  Level 1 finished and is reused (the process count is outside the solve key). Everything else is unchanged.'
+- >-
+  Changed (revision 3, remote ranks), evidence: nproc 176 on the VM; Allrun of nominal-level-0.64 wrote mpirun -np 8
+  (lines 53 and 60); level 0.8 reached iteration 4,795 in 56,685 s (about 94,600 s for 8,000 iterations) and level
+  0.64 reached 2,002 in 56,239 s (about 225,000 s). At 176 ranks level 0.64 (33.7 million cells) has about 190 k cells
+  per rank and level 1 (8.6 million cells) about 49 k. This supersedes the revision 2 note that processes was left
+  unset on purpose. Levels, numerics, iterations 8000, min_iterations 1000, force_iteration_limit true, smoke_factor
+  1.0, timeout_s 72000, remote, observables, requirement status and all stated source values are unchanged.
+release_status: training-only

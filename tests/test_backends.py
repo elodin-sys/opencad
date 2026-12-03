@@ -13,6 +13,27 @@ from opencad.paths import PARTS, RESULTS, PARTS_BASE, RESULTS_BASE, parts_root, 
 from opencad import render
 
 
+@pytest.mark.parametrize("backend", ["build123d", "cadquery", "freecad", "zoo"])
+def test_provenance_queries_only_selected_engine(monkeypatch, backend):
+    from opencad import io
+
+    queried = []
+
+    def version(engine):
+        queried.append(engine)
+        return f"{engine}-test"
+
+    monkeypatch.setenv("OPENCAD_BACKEND", backend)
+    monkeypatch.setattr(io, "engine_version", version)
+    monkeypatch.setattr(io, "zoo_version", lambda: pytest.fail("queried an additional engine"))
+    monkeypatch.setattr(io, "git_state", lambda: {})
+    stamp = io.provenance()
+    assert queried == [backend]
+    assert stamp["backend"] == backend
+    assert stamp["engine_version"] == f"{backend}-test"
+    assert stamp["zoo_version"] == ("zoo-test" if backend == "zoo" else None)
+
+
 def test_registry_default_is_build123d(monkeypatch):
     monkeypatch.delenv("OPENCAD_BACKEND", raising=False)
     assert current_id() == "build123d" and parts_root() == PARTS_BASE / "build123d"

@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from opencad.io import dump_json, load_json, provenance, sha256_file, sha256_tree, utc_now
-from opencad.paths import ASSEMBLY_FILE, DESIGNS, NESTED, design_dir, part_dir, results_dir
+from opencad.paths import ASSEMBLY_FILE, DESIGNS, NESTED, REPO_ROOT, design_dir, part_dir, results_dir
 from opencad.truth import performance
 from opencad.truth.manifest import CaseManifest, case_dir
 from opencad.truth.runner import Sequester, case_file, case_lock, log_attempt, vault_path
@@ -38,6 +38,25 @@ def _reset(asm: str, be: str) -> None:
         for p in (design_dir(d), DESIGNS / f".staging-{d}", DESIGNS / f".codex-draft-{d}", results_dir(d, backend=be), part_dir(d, backend=be)):
             if p.exists():
                 shutil.rmtree(p)
+
+
+def _check_forced_validation(asm: str) -> None:
+    """A forced rebuild discards this arm's outputs before normal dispatch can check the method."""
+    from opencad.contract import ContractError, load_assembly
+    from opencad.sim import su2
+
+    published = DESIGNS / asm / ASSEMBLY_FILE
+    declared = published if published.is_file() else DESIGNS / f".staging-{asm}" / ASSEMBLY_FILE
+    if not declared.is_file():
+        return
+    try:
+        contract = load_assembly(declared)
+    except ContractError:
+        if declared == published:
+            raise  # _reset also requires the published contract to resolve its child parts.
+        return  # A partial draft has no known simulation method yet.
+    for sim in contract.simulations:
+        su2.check_validation_method_before_reset(sim)
 
 
 def _attribute(perf: list[dict[str, Any]], design: str, sim: dict[str, Any]) -> None:
@@ -103,31 +122,37 @@ def run_machine(case_id: str, m: CaseManifest, arm_id: str, *, force: bool = Fal
                 allow_retry: bool = True, amend: str | None = None) -> dict[str, Any]:
     from opencad.assembly.draft import stage_request
     from opencad.assembly.pipeline import drive
+    from opencad.sim.su2 import public_machine_validation
     from opencad.backends.registry import current_id
+    from opencad.truth.policy import assert_holdout_access
 
+    assert_holdout_access(case_id, REPO_ROOT)
     arm = next((a for a in m.arms if a.id == arm_id), None)
     if arm is None:
         raise KeyError(f"arm {arm_id} is not in the {case_id} manifest")
     be, asm = current_id(), arm.design
-    if force and not cont:
-        _reset(asm, be)
-    t0 = time.time()
-    entry: dict[str, Any] = {"started": utc_now(), "arm": arm_id, "design": asm, "backend": be, "kind": "machine", "mode": arm.mode}
-    held = vault_path(case_id)
-    seq = Sequester.attach(case_id, held) if cont and held.exists() else Sequester(case_id)
-    with seq:
-        entry["truth_sequestered_to"] = str(seq.dst)
-        case = case_dir(case_id)
-        if not (DESIGNS / asm / ASSEMBLY_FILE).exists() and not (DESIGNS / f".staging-{asm}" / ASSEMBLY_FILE).exists():
-            images = [case / p for p in arm.images]
-            stage_request(asm, m.intent, [case / p for p in arm.inputs if p not in arm.images], images, notes=arm.notes, checks=checks_for_draft(m))
-        code = drive(asm, backend=be, jobs=jobs, allow_retry=allow_retry, amend=amend)
-        entry["amended"] = bool(amend)
-        rd = results_dir(asm, backend=be)
-        fb = load_json(rd / "gate_feedback.json") if (rd / "gate_feedback.json").exists() else {}
-        entry["stage_reached"] = "scored"
-        entry["pipeline"] = {"code": code, "gates": {"pass": len(fb.get("passed") or []), "fail": len(fb.get("failed") or [])}, "failed": fb.get("failed")}
-        card = score_machine(case_id, m, arm_id, case_root=Path(seq.dst))
+    with public_machine_validation(case_id, arm_id, be) as public_case:
+        if force and not cont:
+            if public_case is not None:
+                _check_forced_validation(asm)
+            _reset(asm, be)
+        t0 = time.time()
+        entry: dict[str, Any] = {"started": utc_now(), "arm": arm_id, "design": asm, "backend": be, "kind": "machine", "mode": arm.mode}
+        held = vault_path(case_id)
+        seq = Sequester.attach(case_id, held) if cont and held.exists() else Sequester(case_id)
+        with seq:
+            entry["truth_sequestered_to"] = str(seq.dst)
+            case = case_dir(case_id)
+            if not (DESIGNS / asm / ASSEMBLY_FILE).exists() and not (DESIGNS / f".staging-{asm}" / ASSEMBLY_FILE).exists():
+                images = [case / p for p in arm.images]
+                stage_request(asm, m.intent, [case / p for p in arm.inputs if p not in arm.images], images, notes=arm.notes, checks=checks_for_draft(m))
+            code = drive(asm, backend=be, jobs=jobs, allow_retry=allow_retry, amend=amend)
+            entry["amended"] = bool(amend)
+            rd = results_dir(asm, backend=be)
+            fb = load_json(rd / "gate_feedback.json") if (rd / "gate_feedback.json").exists() else {}
+            entry["stage_reached"] = "scored"
+            entry["pipeline"] = {"code": code, "gates": {"pass": len(fb.get("passed") or []), "fail": len(fb.get("failed") or [])}, "failed": fb.get("failed")}
+            card = score_machine(case_id, m, arm_id, case_root=Path(seq.dst))
     entry["scorecard"] = {"verdict": card["verdict"], "summary": card["summary"], "accuracy_score": card.get("accuracy_score"),
                           "failed": [c["id"] for c in card["checks"] + card["performance"] if c.get("ok") is False],
                           "unresolved": [c["id"] for c in card["performance"] if c.get("status") == "unresolved"]}

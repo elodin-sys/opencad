@@ -47,6 +47,20 @@ def test_gapped_coaxial_bores_stay_separate():
     assert len(one) == 1 and abs(one[0]["length"] - 10) < 1e-6
 
 
+def test_a_spec_located_by_its_t_range_takes_its_own_segment():
+    """stator_1: bores r 90.25 over z 18 ... 20 and z 38 ... 58, both specs anchored at z 18; the rear spec's
+    t_range [20, 40] and length 20 pick the rear bore, not the 40 mm union of both that contains z 18."""
+    segs = [{"point": [0.0, 0.0, 0.0], "direction": [0.0, 0.0, 1.0], "radius": 90.25, "kind": "hole", "t_min": t0, "t_max": t1,
+             "length": t1 - t0, "angular_span": 2 * math.pi, "faces": 1, "solid_index": 0, "full": True,
+             "center": [0.0, 0.0, 0.5 * (t0 + t1)]} for t0, t1 in ((18.0, 20.0), (38.0, 58.0))]
+    rear = brep.match_cylinder(segs, [0, 0, 18], [0, 0, 1], 90.25, kind="hole", axis_tol=0.05, radius_tol=0.05, t_range=(20, 40), length=20)
+    assert rear["ok"] and rear["measured"]["t_min"] == 38.0 and rear["measured"].get("segments", 1) == 1, rear
+    front = brep.match_cylinder(segs, [0, 0, 18], [0, 0, 1], 90.25, kind="hole", axis_tol=0.05, radius_tol=0.05, t_range=(0, 2), length=2)
+    assert front["measured"]["t_max"] == 20.0 and front["measured"].get("segments", 1) == 1
+    through = brep.match_cylinder(segs, [0, 0, 18], [0, 0, 1], 90.25, kind="hole", axis_tol=0.05, radius_tol=0.05, t_range=(0, 40), length=40)
+    assert through["measured"]["segments"] == 2
+
+
 def _gear(teeth: int = 12, r_root: float = 8.0, r_tip: float = 10.0, thick: float = 4.0, socket: float | None = None):
     body = _cyl(0, 0, 0, 0, 1, 0, r_root, thick)
     for k in range(teeth):

@@ -10,7 +10,7 @@ from __future__ import annotations
 import importlib
 from typing import Any
 
-MODELS = ("brake_energy", "peristaltic", "pump_euler", "reynolds_film", "fan_euler", "stirling_schmidt")
+MODELS = ("brake_energy", "peristaltic", "pump_euler", "reynolds_film", "fan_euler", "stirling_schmidt", "cycle", "rotordynamics", "meanline")
 
 
 def module(name: str) -> Any:
@@ -21,9 +21,9 @@ def module(name: str) -> Any:
 
 def docs() -> str:
     """Input and quantity conventions of every adapter, for the drafter (models not implemented yet are omitted)."""
-    from opencad.sim import calculix, openfoam
+    from opencad.sim import calculix, openfoam, openfoam_sliding, su2
 
-    out = [calculix.DOC, openfoam.DOC]
+    out = [calculix.DOC, openfoam.DOC, openfoam_sliding.DOC, su2.DOC]
     for name in MODELS:
         try:
             out.append(module(name).DOC)

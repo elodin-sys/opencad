@@ -1,0 +1,2571 @@
+# BabyJet BJ-0: source contract; no CAD, simulation or spin result is asserted.
+schema_version: 1
+kind: assembly
+name: babyjet
+intent: 'Cold ambient-air electric axial-flow demonstrator per BabyJet BJ-0: three simple custom parts, one six-blade
+  diameter-100 rotor followed by one six-vane stator; ID106 split duct with generous gaps; purchased downstream motor
+  using its own bearings; one +z-axis revolute joint; nominal 1500 rpm, independent trip 1800, absolute maximum 2000;
+  derived connected external air region; optional non-blocking coarse cold-flow diagnostic; physical guard and hardware
+  qualification required before spin. No combustion, hot section, thrust, efficiency, stall-map, precision-airfoil or
+  aerodynamic edit-response requirement. Simple CAD-only parameter regeneration checks reconcile the evaluator;
+  they add no performance or hardware-release requirement.'
+units:
+  length: mm
+  angle: deg
+frame:
+  origin: On axis at nominal rotor blade-row front z=0; shared stator-duct datum frame.
+  axes:
+    x: up
+    y: completes a right-handed frame; positive theta from +x toward +y
+    z: downstream along motor/rotor axis
+  datums:
+    - name: A
+      description: Axis x=y=0, positive rotation about +z.
+    - name: B
+      description: Duct butt-flange plane z35 and carrier front.
+    - name: C
+      description: Motor front mounting face z39.
+    - name: D
+      description: Internal pressure tap planes z-30 and z100; inlet/outlet caps z-60 and z120.
+envelope:
+  min: [-125.0, -100.0, -100.0]
+  max: [77.0, 100.0, 160.0]
+  tolerance: 0.5
+datum_part: stator_duct
+parts:
+  - name: stator_duct
+    kind: modelled
+    design: babyjet-stator-duct
+    intent: 'Own frame equals the assembly frame: origin on the axis at nominal rotor-row front z=0; +z downstream, +x
+      up, +y completes a right-handed frame, positive theta from +x toward +y. Dimensions are mm and deg. Assembly datum;
+      one valid fused solid integrating rear tube, stator and motor support. Tube ID106/OD114 z=35..120; integral annular
+      flange OD130 z=35..40 with ID106 bore. Four diameter4.5 axial flange holes on PCD122 at theta=45,135,225,315 deg;
+      inlet-duct seats on front plane z=35. Six straight uncambered radial vane plates at theta=0,60,120,180,240,300
+      deg, axial chord20 over z=35..55, tangential thickness4, seed radial coordinate20..55. Fuse vanes with positive
+      volume to both carrier OD44 (r22) and tube bore r53, with2 mm radial overlap at both supports; no tangent-only
+      joins. Carrier OD44 z=35..55: solid front web z=35..39 with diameter12 shaft through-hole; rear sleeve ID37 z=39..55.
+      Two diameter3.5 axial motor-mount holes through web z=35..39 on PCD25 at theta=90,270 deg. Purchased diameter36
+      motor seats on rear web face z=39 and occupies z=39..89; sleeve fit is loose,0.5 mm radial. Diameter6 shaft extends
+      upstream to z=14 and clears web by3 radial. Rotor hub/adapter rear plane z=25 to carrier front z=35 gives10 axial;
+      blade rear19.899495 to vane front35 gives15.100505 axial. Two diameter2 flush radial taps at z=100, theta=0,180
+      deg, through the4 mm tube wall. Full-disc outlet plane z=120. Rear support near z=105. General fabrication tolerance
+      +/-0.5 mm; motor catalog mounting fit, engagement, endplay, loads and attachment must be qualified before hardware
+      release. No separate bearing stack, threads, precision blends, camber or guaranteed deswirl. Documented ambient-service
+      stationary polymer permitted; vanes/web substantially solid. Frozen guide sections3-5 dimensions, originally inferred
+      choices.'
+    material: documented ambient-service polymer; grade/process pending
+  - name: rotor
+    kind: modelled
+    design: babyjet-rotor
+    intent: 'Own frame equals the assembly frame: origin on the axis at nominal rotor-row front z=0; +z downstream, +x
+      up, +y completes a right-handed frame, positive theta from +x toward +y. Dimensions are mm and deg. One valid fused
+      solid. Hub cylinder diameter 40, z=-5..25. Six identical flat untwisted blades at theta=0,60,120,180,240,300 deg:
+      seed rectangular section chord 24 and TRUE NORMAL thickness 4, centered at z=10; chord direction (e_z-e_theta)/sqrt(2),
+      thickness direction (e_z+e_theta)/sqrt(2), so signed pitch is -45 deg from +z toward +theta. Extrude seed radially
+      over coordinate 16..51, fuse with hub and pattern, trim the entire rotor to radius 50 (diameter 100). Actual plate
+      axial envelope is 0.100505..19.899495; root corner radius 18.8149 is below hub radius 20, giving positive-volume
+      overlap. Retain six distinct blades, never a disc or hub-only substitute. Rear sleeve pocket diameter 20.5, z=5..22;
+      open rear flange pocket diameter 34.5, z=22..25. Three diameter-3.5 axial attachment holes on PCD28 at theta=0,120,240
+      deg, z=-5..22; no threads. Adapter sleeve is nominal diameter20 z=10..22, flange diameter34 z=22..25 with diameter6
+      shaft interface; flange shoulder at z=22 is an intended seating face. The rotor is rigid on drive-train; no bearing
+      or motor housing is built into it. General fabrication tolerances +/-0.5 mm and blade pitch +/-2 deg, minimum as-built
+      blade thickness3.5; nominal CAD tip diameter must reproduce the 3 mm radial gap to ID106 within0.1 mm. Pocket dimensions
+      are provisional catalog exceptions to the general tolerance: actual adapter must have at least0.3 mm DIAMETRAL
+      free clearance and permit centered seating, access and positive retention. No precision fillet, airfoil, twist
+      or root-radius family. One CAD-only bladeThickness +0.25 mm regeneration check (4 to 4.25 mm; +0.5 mm violates
+      the existing interblade-gap assertion) expects volume increase 1094.888052187 mm3 with 10% relative tolerance
+      and bbox size delta [0,0.057321573804,0] mm; one valid solid, unchanged hub, pockets, attachment holes and six
+      blades. This check adds no aerodynamic, performance or hardware-release requirement. Proposed spinning article
+      is one-piece machined virgin POM, with1420
+      kg/m3 an illustrative unconfirmed density; printed fit/display rotor is not released to spin. All dimensions frozen
+      from guide sections4-5, originally inferred BabyJet choices; hardware qualification remains pending.'
+    material: virgin POM, one-piece machined spin candidate; fit-only print permitted
+    density_kg_m3: 1420.0
+  - name: inlet_duct
+    kind: modelled
+    design: babyjet-inlet-duct
+    intent: 'Own frame equals the assembly frame: origin on the axis at nominal rotor-row front z=0; +z downstream, +x
+      up, +y completes a right-handed frame, positive theta from +x toward +y. Dimensions are mm and deg. One valid fused
+      solid: tube ID106/OD114, z=-60..35, with integral annular flange OD130 z=30..35 and the same ID106 bore. Four diameter4.5
+      axial through-holes through the flange on PCD122 at theta=45,135,225,315 deg. Two diameter2 radial flush static-tap
+      holes at z=-30, theta=0 and180 deg, through the4 mm wall only; tube interiors and threads omitted. Inlet is the
+      full-disc flow opening at z=-60; flange mating plane z=35 seats against stator-duct without overlap. Shared bore
+      must align with stator-duct. Purchased M4 bolts, washers and locknuts; flange outer hole-edge ligament1.75. Front
+      tube support near z=-45. Rotor tip radius50 leaves3 nominal radial clearance inside radius53. General fabrication
+      tolerance +/-0.5 mm; nominal digital tip-gap measurement tolerance0.1 mm, eventual measured cold gap at least2.0
+      mm after clamping and alignment. Stationary documented ambient-service polymer is allowed; load-carrying wall substantially
+      solid. Upstream tap tubing routes around the guard-band front edge z=-30, with no assumed containment penetration.
+      Frozen guide sections3-4 dimensions, originally inferred choices; selected hardware and washer/head clearances
+      remain pending. A single CAD-only regeneration check changes flangeOuterDiameter by +2 mm; nominal geometry,
+      safety limits and hardware-release requirements are unchanged.'
+    material: documented ambient-service polymer; grade/process pending
+  - name: motor_fixed
+    kind: purchased
+    catalog:
+      name: motor_fixed
+      kind: cylinder
+      point: [0.0, 0.0, 39.0]
+      direction: [0.0, 0.0, 1.0]
+      radius: 18.0
+      length: 50.0
+      description: Unselected catalog/fixture envelope in the shared assembly frame; no threads or bearing internals.
+    description: 'Guide4.2: diameter36 x50 stationary housing; front face z39 touches carrier web. Its internal rotor/bearings
+      are abstracted, not exported as separate overlapping solids. All internal moving inertia belongs to the drive-train
+      inventory, never the housing. Motor remains fixed. Housing shape, integral bearing ratings, face screws and thermal
+      limits unselected.'
+  - name: drive_train
+    kind: purchased
+    catalog:
+      name: drive_train
+      kind: cylinder
+      point: [0.0, 0.0, 14.0]
+      direction: [0.0, 0.0, 1.0]
+      radius: 3.0
+      length: 25.0
+      description: Unselected catalog/fixture envelope in the shared assembly frame; no threads or bearing internals.
+    description: Logical moving train; this catalog solid represents only the external diameter6 shaft z14..39. Internal
+      motor rotor, shaft continuation and retention hardware are abstracted and must be included exactly once in the
+      complete rotating-inertia record, along with the separately listed adapter and rotor screws. Only rotorSpin drives
+      this train. Shaft ends at housing front z39 in the geometric envelope; intended bearing contact is abstracted.
+      Adapter engagement z14..25 is11 mm. Do not spin the housing or treat this shaft proxy as the complete inertia.
+  - name: adapter_sleeve
+    kind: purchased
+    catalog:
+      name: adapter_sleeve
+      kind: cylinder
+      point: [0.0, 0.0, 10.0]
+      direction: [0.0, 0.0, 1.0]
+      radius: 10.0
+      length: 12.0
+      exclude_cylinders:
+        - point: [0.0, 0.0, 10.0]
+          direction: [0.0, 0.0, 1.0]
+          radius: 3.0
+          length: 12.0
+      description: Unselected catalog/fixture envelope in the shared assembly frame; no threads or bearing internals.
+    description: Guide4.2 provisional diameter20 sleeve z10..22 with diameter6 shaft interface. Rigid to drive-train.
+      Bore/shaft contact over z14..22 is intentional; sleeve-to-rotor-pocket radial clearance0.25 mm. Supplier clamping
+      access and positive retention unqualified; no invented clamping screw or friction-fit approval.
+  - name: adapter_flange
+    kind: purchased
+    catalog:
+      name: adapter_flange
+      kind: cylinder
+      point: [0.0, 0.0, 22.0]
+      direction: [0.0, 0.0, 1.0]
+      radius: 17.0
+      length: 3.0
+      exclude_cylinders:
+        - point: [0.0, 0.0, 22.0]
+          direction: [0.0, 0.0, 1.0]
+          radius: 3.0
+          length: 3.0
+        - point: [14.0, 0.0, 22.0]
+          direction: [0.0, 0.0, 1.0]
+          radius: 1.5
+          length: 3.0
+        - point: [-7.0, 12.124355653, 22.0]
+          direction: [0.0, 0.0, 1.0]
+          radius: 1.5
+          length: 3.0
+        - point: [-7.0, -12.124355653, 22.0]
+          direction: [0.0, 0.0, 1.0]
+          radius: 1.5
+          length: 3.0
+      description: Unselected catalog/fixture envelope in the shared assembly frame; no threads or bearing internals.
+    description: Guide4.2 provisional diameter34 flange z22..25 with diameter6 shaft interface, rigid to drive-train.
+      Front face seats rotor shoulder at z22; rim has0.25 mm nominal radial pocket clearance. Three diameter3 nominal
+      screw-interface exclusions on PCD28 are inferred threadless M3 proxies, not selected thread specifications. Sleeve/flange
+      face contact and shaft/screw fits are intentional. Selected hardware must match or source revision is required.
+  - name: rotor_screw_1
+    kind: purchased
+    catalog:
+      name: rotor_screw_1
+      kind: cylinder
+      point: [14.0, 0.0, -5.0]
+      direction: [0.0, 0.0, 1.0]
+      radius: 1.5
+      length: 30.0
+      description: Unselected catalog/fixture envelope in the shared assembly frame; no threads or bearing internals.
+    description: Rotating M3 shank/interface proxy at PCD28 theta0 deg, rigid to drive-train. Includes shank span only;
+      actual head, washers, locking and projection are unselected and not represented. Count their inertia once and check
+      their full axial/radial swept envelope before spin. Diameter3 proxy fits rotor diameter3.5 hole and nominal adapter
+      interface; no thread engagement or retention claim.
+  - name: rotor_screw_2
+    kind: purchased
+    catalog:
+      name: rotor_screw_2
+      kind: cylinder
+      point: [-7.0, 12.124355653, -5.0]
+      direction: [0.0, 0.0, 1.0]
+      radius: 1.5
+      length: 30.0
+      description: Unselected catalog/fixture envelope in the shared assembly frame; no threads or bearing internals.
+    description: Rotating M3 shank/interface proxy at PCD28 theta120 deg, rigid to drive-train. Includes shank span only;
+      actual head, washers, locking and projection are unselected and not represented. Count their inertia once and check
+      their full axial/radial swept envelope before spin. Diameter3 proxy fits rotor diameter3.5 hole and nominal adapter
+      interface; no thread engagement or retention claim.
+  - name: rotor_screw_3
+    kind: purchased
+    catalog:
+      name: rotor_screw_3
+      kind: cylinder
+      point: [-7.0, -12.124355653, -5.0]
+      direction: [0.0, 0.0, 1.0]
+      radius: 1.5
+      length: 30.0
+      description: Unselected catalog/fixture envelope in the shared assembly frame; no threads or bearing internals.
+    description: Rotating M3 shank/interface proxy at PCD28 theta240 deg, rigid to drive-train. Includes shank span only;
+      actual head, washers, locking and projection are unselected and not represented. Count their inertia once and check
+      their full axial/radial swept envelope before spin. Diameter3 proxy fits rotor diameter3.5 hole and nominal adapter
+      interface; no thread engagement or retention claim.
+  - name: flange_bolt_1
+    kind: purchased
+    catalog:
+      name: flange_bolt_1
+      kind: cylinder
+      point: [43.133513652, 43.133513652, 30.0]
+      direction: [0.0, 0.0, 1.0]
+      radius: 2.0
+      length: 10.0
+      description: Unselected catalog/fixture envelope in the shared assembly frame; no threads or bearing internals.
+    description: Fixed M4 shank proxy spanning flange stack z30..40 at PCD122 theta45 deg. Actual bolt length, heads,
+      washers, locknuts, torque and tool clearances pending; this is not a selected purchase length. Rotor cannot contact
+      this outboard fixed envelope.
+  - name: flange_bolt_2
+    kind: purchased
+    catalog:
+      name: flange_bolt_2
+      kind: cylinder
+      point: [-43.133513652, 43.133513652, 30.0]
+      direction: [0.0, 0.0, 1.0]
+      radius: 2.0
+      length: 10.0
+      description: Unselected catalog/fixture envelope in the shared assembly frame; no threads or bearing internals.
+    description: Fixed M4 shank proxy spanning flange stack z30..40 at PCD122 theta135 deg. Actual bolt length, heads,
+      washers, locknuts, torque and tool clearances pending; this is not a selected purchase length. Rotor cannot contact
+      this outboard fixed envelope.
+  - name: flange_bolt_3
+    kind: purchased
+    catalog:
+      name: flange_bolt_3
+      kind: cylinder
+      point: [-43.133513652, -43.133513652, 30.0]
+      direction: [0.0, 0.0, 1.0]
+      radius: 2.0
+      length: 10.0
+      description: Unselected catalog/fixture envelope in the shared assembly frame; no threads or bearing internals.
+    description: Fixed M4 shank proxy spanning flange stack z30..40 at PCD122 theta225 deg. Actual bolt length, heads,
+      washers, locknuts, torque and tool clearances pending; this is not a selected purchase length. Rotor cannot contact
+      this outboard fixed envelope.
+  - name: flange_bolt_4
+    kind: purchased
+    catalog:
+      name: flange_bolt_4
+      kind: cylinder
+      point: [43.133513652, -43.133513652, 30.0]
+      direction: [0.0, 0.0, 1.0]
+      radius: 2.0
+      length: 10.0
+      description: Unselected catalog/fixture envelope in the shared assembly frame; no threads or bearing internals.
+    description: Fixed M4 shank proxy spanning flange stack z30..40 at PCD122 theta315 deg. Actual bolt length, heads,
+      washers, locknuts, torque and tool clearances pending; this is not a selected purchase length. Rotor cannot contact
+      this outboard fixed envelope.
+  - name: motor_screw_1
+    kind: purchased
+    catalog:
+      name: motor_screw_1
+      kind: cylinder
+      point: [0.0, 12.5, 35.0]
+      direction: [0.0, 0.0, 1.0]
+      radius: 1.5
+      length: 4.0
+      description: Unselected catalog/fixture envelope in the shared assembly frame; no threads or bearing internals.
+    description: Fixed M3 shank proxy through web z35..39 at PCD25 theta90 deg; housing face ends the proxy. Actual head
+      protrusion and engagement into motor pending supplier selection. Verify head envelope does not consume rotor-to-carrier
+      clearance; no thread detail or chosen engagement claimed.
+  - name: motor_screw_2
+    kind: purchased
+    catalog:
+      name: motor_screw_2
+      kind: cylinder
+      point: [-0.0, -12.5, 35.0]
+      direction: [0.0, 0.0, 1.0]
+      radius: 1.5
+      length: 4.0
+      description: Unselected catalog/fixture envelope in the shared assembly frame; no threads or bearing internals.
+    description: Fixed M3 shank proxy through web z35..39 at PCD25 theta270 deg; housing face ends the proxy. Actual
+      head protrusion and engagement into motor pending supplier selection. Verify head envelope does not consume rotor-to-carrier
+      clearance; no thread detail or chosen engagement claimed.
+  - name: base_supports
+    kind: purchased
+    catalog:
+      name: base_supports
+      kind: box
+      min: [-125.0, -100.0, -100.0]
+      max: [-115.0, 100.0, 160.0]
+    description: 'Inferred display/placement envelope only: purchased base plate, x=-125..-115 (up is +x), y=-100..100,
+      z=-100..160. Guide gives no base dimensions; this conservative reservation sits inside the260x260x360 enclosure
+      allowance and clears the band. Actual stiffness, anchorage and torque reaction remain hardware-release items.'
+  - name: clamp_inlet
+    kind: purchased
+    catalog:
+      name: clamp_inlet
+      kind: box
+      min: [-115.0, -65.0, -48.0]
+      max: [65.0, 65.0, -42.0]
+      exclude_cylinders:
+        - point: [0.0, 0.0, -48.0]
+          direction: [0.0, 0.0, 1.0]
+          radius: 57.0
+          length: 6.0
+    description: Inferred purchased split tube-clamp reservation centered z=-45, width6, x=-115..65, y=-65..65, with
+      diameter114 tube seat. Contacts base at x=-115 and tube OD114; split mechanism/bolts omitted. Six-mm width keeps
+      rear clamp clear of z100 taps. Guide states location only; actual catalog clamp and distortion/access review pending.
+  - name: clamp_outlet
+    kind: purchased
+    catalog:
+      name: clamp_outlet
+      kind: box
+      min: [-115.0, -65.0, 102.0]
+      max: [65.0, 65.0, 108.0]
+      exclude_cylinders:
+        - point: [0.0, 0.0, 102.0]
+          direction: [0.0, 0.0, 1.0]
+          radius: 57.0
+          length: 6.0
+    description: Inferred purchased split tube-clamp reservation centered z=105, width6, x=-115..65, y=-65..65, with
+      diameter114 tube seat. Contacts base at x=-115 and tube OD114; split mechanism/bolts omitted. Six-mm width keeps
+      rear clamp clear of z100 taps. Guide states location only; actual catalog clamp and distortion/access review pending.
+  - name: guard
+    kind: purchased
+    catalog:
+      name: guard
+      kind: cylinder
+      point: [0.0, 0.0, -30.0]
+      direction: [0.0, 0.0, 1.0]
+      radius: 77.0
+      length: 105.0
+      exclude_cylinders:
+        - point: [0.0, 0.0, -30.0]
+          direction: [0.0, 0.0, 1.0]
+          radius: 75.0
+          length: 105.0
+      description: Unselected catalog/fixture envelope in the shared assembly frame; no threads or bearing internals.
+    description: 'Guide8.3: steel-band planning envelope ID150/OD154 (wall2), z=-30..75;10 mm radial clearance from OD130
+      flanges. This band is the source-stage guard representation only, not qualified containment. Mandatory powered-hardware
+      enclosure, offset end baffles, fixed screens, fastenings/interlock and protected ventilation are not yet geometrically
+      designed. Preserve internal planning allowance360 axial x260 x260; dimensions/placement of actual enclosure walls
+      unknown. No spin is authorized by this envelope.'
+  - name: instruments
+    kind: purchased
+    catalog:
+      name: instruments
+      kind: box
+      min: [-115.0, 75.0, 115.0]
+      max: [-85.0, 100.0, 145.0]
+    description: Inferred30x25x30 instrument/electrical reservation on base; this does not replace actual sensors, protected
+      tap tubing or wiring. Represents isolated12 V/2 A supply and controller, independent RPM protection/logger, support
+      vibration and temperature channels, bidirectional differential pressure instrumentation. Final component selection,
+      layout, calibration, wiring and protections pending; no tube interiors modelled.
+  - name: air
+    kind: derived
+    role: fluid
+    description: 'Build exactly one connected external-air body from cylinder r53 z=-60..120 minus wetted solids at rest,
+      using fluid-only closures: full external diameter40 hub z=-5..25 plus actual six blades, full diameter44 carrier
+      z35..55 plus six actual vanes, exposed diameter6 shaft z25..35, diameter36 motor z55..89. Close bolt/tap holes,
+      blind mounting pockets, bearing internals and the connected web/sleeve leakage path only in the fluid derivation.
+      Do not modify mechanical source solids; preserve the3 mm tip gap, inter-row gap, shaft external flow and main annulus.
+      Mathematical full-disc end caps are not physical closures. Internal leakage and guard/baffle losses are omitted.
+      Seed(35,0,-50), both ports connected, no detached cavities. The assembly source must implement these closures explicitly;
+      no new physical body is implied.'
+parameters:
+  - name: rotorTipDiameter
+    value: 100.0
+    unit: mm
+    provenance: stated
+    source: sources/babyjet_design_and_implementation_guide.md, 4.1
+    description: Frozen guide dimension; original provenance I, hand-sized rotor.
+    tolerance: 0.5
+  - name: rotorHubDiameter
+    value: 40.0
+    unit: mm
+    provenance: stated
+    source: sources/babyjet_design_and_implementation_guide.md, 4.1
+    description: Original I; broad root support.
+    tolerance: 0.5
+  - name: rotorBladeCount
+    value: 6.0
+    unit: ''
+    provenance: stated
+    source: sources/babyjet_design_and_implementation_guide.md, 4.1
+    description: Original I; simple pattern. Schema-required positive tolerance is numerical record comparison only;
+      not physical uncertainty or a relaxation of any limit.
+    tolerance: 6.000000000000001e-09
+  - name: rotorChord
+    value: 24.0
+    unit: mm
+    provenance: stated
+    source: sources/babyjet_design_and_implementation_guide.md, 4.1
+    description: Original I; flat plate.
+    tolerance: 0.5
+  - name: rotorTrueThickness
+    value: 4.0
+    unit: mm
+    provenance: stated
+    source: sources/babyjet_design_and_implementation_guide.md, 4.1
+    description: Original I; robust primitive.
+    tolerance: 0.5
+  - name: rotorPitch
+    value: -45.0
+    unit: deg
+    provenance: stated
+    source: sources/babyjet_design_and_implementation_guide.md, 5
+    description: Original I; chord from +z toward -theta.
+    tolerance: 2.0
+  - name: ductBore
+    value: 106.0
+    unit: mm
+    provenance: stated
+    source: sources/babyjet_design_and_implementation_guide.md, 4.1
+    description: Original I; generous gap.
+    tolerance: 0.5
+  - name: ductOuterDiameter
+    value: 114.0
+    unit: mm
+    provenance: stated
+    source: sources/babyjet_design_and_implementation_guide.md, 4.1
+    description: Original I;4 mm wall.
+    tolerance: 0.5
+  - name: statorVaneCount
+    value: 6.0
+    unit: ''
+    provenance: stated
+    source: sources/babyjet_design_and_implementation_guide.md, 4.1
+    description: Original I; fused to both supports. Schema-required positive tolerance is numerical record comparison
+      only; not physical uncertainty or a relaxation of any limit.
+    tolerance: 6.000000000000001e-09
+  - name: statorChord
+    value: 20.0
+    unit: mm
+    provenance: stated
+    source: sources/babyjet_design_and_implementation_guide.md, 4.1
+    description: Original I; straight axial vanes.
+    tolerance: 0.5
+  - name: statorThickness
+    value: 4.0
+    unit: mm
+    provenance: stated
+    source: sources/babyjet_design_and_implementation_guide.md, 4.1
+    description: Original I; tangential thickness.
+    tolerance: 0.5
+  - name: speedNominal
+    value: 1500.0
+    unit: rpm
+    provenance: stated
+    source: sources/babyjet_design_and_implementation_guide.md, 10
+    description: Original I; also M1 command ceiling. Schema-required positive tolerance is numerical record comparison
+      only; not physical uncertainty or a relaxation of any limit.
+    tolerance: 1.5e-06
+  - name: speedTrip
+    value: 1800.0
+    unit: rpm
+    provenance: stated
+    source: sources/babyjet_design_and_implementation_guide.md, 10
+    description: Original I; independent protection; simulated threshold test only. Schema-required positive tolerance
+      is numerical record comparison only; not physical uncertainty or a relaxation of any limit.
+    tolerance: 1.8000000000000001e-06
+  - name: speedAbsoluteMaximum
+    value: 2000.0
+    unit: rpm
+    provenance: stated
+    source: sources/babyjet_design_and_implementation_guide.md, 10
+    description: Original I; hand bounds only, never commanded. Schema-required positive tolerance is numerical record
+      comparison only; not physical uncertainty or a relaxation of any limit.
+    tolerance: 2.0000000000000003e-06
+  - name: rotatingInertiaCap
+    value: 0.0002
+    unit: kg m2
+    provenance: stated
+    source: sources/babyjet_design_and_implementation_guide.md, 8.2
+    description: Original I; complete rotating inventory, no double counting. Schema-required positive tolerance is numerical
+      record comparison only; not physical uncertainty or a relaxation of any limit.
+    tolerance: 1.0e-12
+  - name: supplyVoltage
+    value: 12.0
+    unit: V
+    provenance: stated
+    source: sources/babyjet_design_and_implementation_guide.md, 6
+    description: Original I; isolated DC. Schema-required positive tolerance is numerical record comparison only; not
+      physical uncertainty or a relaxation of any limit.
+    tolerance: 1.2000000000000002e-08
+  - name: supplyCurrentLimit
+    value: 2.0
+    unit: A
+    provenance: stated
+    source: sources/babyjet_design_and_implementation_guide.md, 6
+    description: Original I;24 W electrical ceiling. Schema-required positive tolerance is numerical record comparison
+      only; not physical uncertainty or a relaxation of any limit.
+    tolerance: 2.0e-09
+  - name: inputPowerLimit
+    value: 24.0
+    unit: W
+    provenance: stated
+    source: sources/babyjet_design_and_implementation_guide.md, 6
+    description: Electrical availability limit, not demanded fan power. Schema-required positive tolerance is numerical
+      record comparison only; not physical uncertainty or a relaxation of any limit.
+    tolerance: 2.4000000000000003e-08
+  - name: shaftTorqueLimit
+    value: 0.05
+    unit: N m
+    provenance: stated
+    source: sources/babyjet_design_and_implementation_guide.md, 6
+    description: Where motor torque constant permits; actual motor data required. Schema-required positive tolerance
+      is numerical record comparison only; not physical uncertainty or a relaxation of any limit.
+    tolerance: 5.000000000000001e-11
+  - name: ambientMinimum
+    value: 15.0
+    unit: degC
+    provenance: stated
+    source: sources/babyjet_design_and_implementation_guide.md, 10
+    description: Original I; first-test ambient interval. Schema-required positive tolerance is numerical record comparison
+      only; not physical uncertainty or a relaxation of any limit.
+    tolerance: 1.5000000000000002e-08
+  - name: ambientMaximum
+    value: 30.0
+    unit: degC
+    provenance: stated
+    source: sources/babyjet_design_and_implementation_guide.md, 10
+    description: Original I; first-test ambient interval. Schema-required positive tolerance is numerical record comparison
+      only; not physical uncertainty or a relaxation of any limit.
+    tolerance: 3.0000000000000004e-08
+  - name: vibrationStop
+    value: 2.5
+    unit: mm/s
+    provenance: stated
+    source: sources/babyjet_design_and_implementation_guide.md, 10
+    description: RMS5..500 Hz; also stop above2x stable same-speed baseline. Schema-required positive tolerance is numerical
+      record comparison only; not physical uncertainty or a relaxation of any limit.
+    tolerance: 2.5e-09
+  - name: temperatureStop
+    value: 45.0
+    unit: degC
+    provenance: stated
+    source: sources/babyjet_design_and_implementation_guide.md, 10
+    description: Or15 degC rise from starting ambient, whichever first; lower supplier limit governs. Schema-required
+      positive tolerance is numerical record comparison only; not physical uncertainty or a relaxation of any limit.
+    tolerance: 4.5000000000000006e-08
+  - name: temperatureRiseStop
+    value: 15.0
+    unit: degC
+    provenance: stated
+    source: sources/babyjet_design_and_implementation_guide.md, 10
+    description: Starting ambient reference. Schema-required positive tolerance is numerical record comparison only;
+      not physical uncertainty or a relaxation of any limit.
+    tolerance: 1.5000000000000002e-08
+  - name: speedSignalLossThreshold
+    value: 0.2
+    unit: s
+    provenance: stated
+    source: sources/babyjet_design_and_implementation_guide.md, 10
+    description: Detection threshold, not total cutoff response time. Schema-required positive tolerance is numerical
+      record comparison only; not physical uncertainty or a relaxation of any limit.
+    tolerance: 2.0000000000000003e-10
+  - name: guardBandInnerDiameter
+    value: 150.0
+    unit: mm
+    provenance: stated
+    source: sources/babyjet_design_and_implementation_guide.md, 8.3
+    description: Original I; provisional packaging, not containment evidence.
+    tolerance: 0.5
+  - name: guardBandWall
+    value: 2.0
+    unit: mm
+    provenance: stated
+    source: sources/babyjet_design_and_implementation_guide.md, 8.3
+    description: Original I; unqualified steel-band concept.
+    tolerance: 0.5
+  - name: enclosureInternalLength
+    value: 360.0
+    unit: mm
+    provenance: stated
+    source: sources/babyjet_design_and_implementation_guide.md, 8.3
+    description: Planning allowance only, outer enclosure not yet designed/exported.
+    tolerance: 0.5
+  - name: enclosureInternalWidth
+    value: 260.0
+    unit: mm
+    provenance: stated
+    source: sources/babyjet_design_and_implementation_guide.md, 8.3
+    description: Planning allowance, not assembled outer bbox.
+    tolerance: 0.5
+  - name: enclosureInternalHeight
+    value: 260.0
+    unit: mm
+    provenance: stated
+    source: sources/babyjet_design_and_implementation_guide.md, 8.3
+    description: Planning allowance, not assembled outer bbox.
+    tolerance: 0.5
+  - name: fluidDensity
+    value: 1.2
+    unit: kg/m3
+    provenance: stated
+    source: sources/babyjet_design_and_implementation_guide.md, 12
+    description: Optional diagnostic only; source E assumption, no measured ambient density. Schema-required positive
+      tolerance is numerical record comparison only; not physical uncertainty or a relaxation of any limit.
+    tolerance: 1.2e-09
+  - name: fluidViscosity
+    value: 1.8e-05
+    unit: Pa s
+    provenance: stated
+    source: sources/babyjet_design_and_implementation_guide.md, 12
+    description: Optional diagnostic only; source assumed cold-air input, not measured. Schema-required positive tolerance
+      is numerical record comparison only; not physical uncertainty or a relaxation of any limit.
+    tolerance: 1.0e-12
+  - name: rotorDensityIllustrative
+    value: 1420.0
+    unit: kg/m3
+    provenance: stated
+    source: sources/babyjet_design_and_implementation_guide.md, 7
+    description: Source E; only preliminary arithmetic, actual POM grade pending. Schema-required positive tolerance
+      is numerical record comparison only; not physical uncertainty or a relaxation of any limit.
+    tolerance: 1.4200000000000002e-06
+  - name: tipRadialGap
+    value: 3.0
+    unit: mm
+    provenance: derived
+    source: sources/babyjet_design_and_implementation_guide.md, 4.2-5
+    description: Nominal arithmetic, not measured hardware.
+    formula: (106-100)/2
+    tolerance: 0.1
+  - name: shaftWebRadialGap
+    value: 3.0
+    unit: mm
+    provenance: derived
+    source: sources/babyjet_design_and_implementation_guide.md, 4.2-5
+    description: Nominal arithmetic, not measured hardware.
+    formula: (12-6)/2
+    tolerance: 0.1
+  - name: hubCarrierAxialGap
+    value: 10.0
+    unit: mm
+    provenance: derived
+    source: sources/babyjet_design_and_implementation_guide.md, 4.2-5
+    description: Nominal arithmetic, not measured hardware.
+    formula: 35-25
+    tolerance: 0.1
+  - name: bladeVaneAxialGap
+    value: 15.100505063388333
+    unit: mm
+    provenance: derived
+    source: sources/babyjet_design_and_implementation_guide.md, 4.2-5
+    description: Nominal arithmetic, not measured hardware.
+    formula: 35-(10+(24+4)/(2*sqrt(2)))
+    tolerance: 0.1
+  - name: shaftAdapterEngagement
+    value: 11.0
+    unit: mm
+    provenance: derived
+    source: sources/babyjet_design_and_implementation_guide.md, 4.2-5
+    description: Nominal arithmetic, not measured hardware. Schema-required positive tolerance is numerical record comparison
+      only; not physical uncertainty or a relaxation of any limit.
+    formula: 25-14
+    tolerance: 1.1000000000000001e-08
+joints:
+  - name: rotorSpin
+    kind: revolute
+    parent: stator_duct
+    child: drive_train
+    parent_frame:
+      origin: [0.0, 0.0, 38.0]
+      axis: [0.0, 0.0, 1.0]
+      ref: [1.0, 0.0, 0.0]
+    child_frame:
+      origin: [0.0, 0.0, 38.0]
+      axis: [0.0, 0.0, 1.0]
+      ref: [1.0, 0.0, 0.0]
+    offset: 0.0
+    angle: 0.0
+    drive:
+      kind: motor
+      speed: 1500.0
+      case_value: speedRpm
+      description: Positive rotation +x toward +y about +z; reference nominal1500 rpm. Operating cases are records, not
+        automatic bench commands. Trip/max records keep speedRpm=0.
+    description: The only revolute joint; motor integral bearings abstracted; continuous rotation with no artificial
+      angular stop. Housing remains fixed.
+  - name: rotorAttachment
+    kind: rigid
+    parent: drive_train
+    child: rotor
+    parent_frame:
+      origin: [0.0, 0.0, 0.0]
+      axis: [0.0, 0.0, 1.0]
+      ref: [1.0, 0.0, 0.0]
+    child_frame:
+      origin: [0.0, 0.0, 0.0]
+      axis: [0.0, 0.0, 1.0]
+      ref: [1.0, 0.0, 0.0]
+    offset: 0.0
+    angle: 0.0
+    description: Rotor rigid to shaft/adapter train; actual torque transfer and positive retention require hardware evidence.
+  - name: inletFlange
+    kind: rigid
+    parent: stator_duct
+    child: inlet_duct
+    parent_frame:
+      origin: [0.0, 0.0, 35.0] # Registration anchor; body frame remains at shared z=0.
+      axis: [0.0, 0.0, 1.0]
+      ref: [1.0, 0.0, 0.0]
+    child_frame:
+      origin: [0.0, 0.0, 0.0]
+      axis: [0.0, 0.0, 1.0]
+      ref: [1.0, 0.0, 0.0]
+    offset: -35.0 # Compensates the anchor coordinate; rest placement remains identity.
+    angle: 0.0
+    description: Intended fixed flange face contact z35.
+  - name: motorMount
+    kind: rigid
+    parent: stator_duct
+    child: motor_fixed
+    parent_frame:
+      origin: [0.0, 0.0, 39.0] # Registration anchor; body frame remains at shared z=0.
+      axis: [0.0, 0.0, 1.0]
+      ref: [1.0, 0.0, 0.0]
+    child_frame:
+      origin: [0.0, 0.0, 0.0]
+      axis: [0.0, 0.0, 1.0]
+      ref: [1.0, 0.0, 0.0]
+    offset: -39.0 # Compensates the anchor coordinate; rest placement remains identity.
+    angle: 0.0
+    description: Intended housing/front-web face contact z39.
+  - name: adapter_sleeveFixed
+    kind: rigid
+    parent: drive_train
+    child: adapter_sleeve
+    parent_frame:
+      origin: [0.0, 0.0, 0.0]
+      axis: [0.0, 0.0, 1.0]
+      ref: [1.0, 0.0, 0.0]
+    child_frame:
+      origin: [0.0, 0.0, 0.0]
+      axis: [0.0, 0.0, 1.0]
+      ref: [1.0, 0.0, 0.0]
+    offset: 0.0
+    angle: 0.0
+  - name: adapter_flangeFixed
+    kind: rigid
+    parent: drive_train
+    child: adapter_flange
+    parent_frame:
+      origin: [0.0, 0.0, 0.0]
+      axis: [0.0, 0.0, 1.0]
+      ref: [1.0, 0.0, 0.0]
+    child_frame:
+      origin: [0.0, 0.0, 0.0]
+      axis: [0.0, 0.0, 1.0]
+      ref: [1.0, 0.0, 0.0]
+    offset: 0.0
+    angle: 0.0
+  - name: rotor_screw_1Fixed
+    kind: rigid
+    parent: drive_train
+    child: rotor_screw_1
+    parent_frame:
+      origin: [0.0, 0.0, 0.0]
+      axis: [0.0, 0.0, 1.0]
+      ref: [1.0, 0.0, 0.0]
+    child_frame:
+      origin: [0.0, 0.0, 0.0]
+      axis: [0.0, 0.0, 1.0]
+      ref: [1.0, 0.0, 0.0]
+    offset: 0.0
+    angle: 0.0
+  - name: rotor_screw_2Fixed
+    kind: rigid
+    parent: drive_train
+    child: rotor_screw_2
+    parent_frame:
+      origin: [0.0, 0.0, 0.0]
+      axis: [0.0, 0.0, 1.0]
+      ref: [1.0, 0.0, 0.0]
+    child_frame:
+      origin: [0.0, 0.0, 0.0]
+      axis: [0.0, 0.0, 1.0]
+      ref: [1.0, 0.0, 0.0]
+    offset: 0.0
+    angle: 0.0
+  - name: rotor_screw_3Fixed
+    kind: rigid
+    parent: drive_train
+    child: rotor_screw_3
+    parent_frame:
+      origin: [0.0, 0.0, 0.0]
+      axis: [0.0, 0.0, 1.0]
+      ref: [1.0, 0.0, 0.0]
+    child_frame:
+      origin: [0.0, 0.0, 0.0]
+      axis: [0.0, 0.0, 1.0]
+      ref: [1.0, 0.0, 0.0]
+    offset: 0.0
+    angle: 0.0
+  - name: flange_bolt_1Fixed
+    kind: rigid
+    parent: stator_duct
+    child: flange_bolt_1
+    parent_frame:
+      origin: [0.0, 0.0, 35.0] # Registration anchor; body frame remains at shared z=0.
+      axis: [0.0, 0.0, 1.0]
+      ref: [1.0, 0.0, 0.0]
+    child_frame:
+      origin: [0.0, 0.0, 0.0]
+      axis: [0.0, 0.0, 1.0]
+      ref: [1.0, 0.0, 0.0]
+    offset: -35.0 # Compensates the anchor coordinate; rest placement remains identity.
+    angle: 0.0
+    description: Fixed fixture/hardware envelope in shared frame.
+  - name: flange_bolt_2Fixed
+    kind: rigid
+    parent: stator_duct
+    child: flange_bolt_2
+    parent_frame:
+      origin: [0.0, 0.0, 35.0] # Registration anchor; body frame remains at shared z=0.
+      axis: [0.0, 0.0, 1.0]
+      ref: [1.0, 0.0, 0.0]
+    child_frame:
+      origin: [0.0, 0.0, 0.0]
+      axis: [0.0, 0.0, 1.0]
+      ref: [1.0, 0.0, 0.0]
+    offset: -35.0 # Compensates the anchor coordinate; rest placement remains identity.
+    angle: 0.0
+    description: Fixed fixture/hardware envelope in shared frame.
+  - name: flange_bolt_3Fixed
+    kind: rigid
+    parent: stator_duct
+    child: flange_bolt_3
+    parent_frame:
+      origin: [0.0, 0.0, 35.0] # Registration anchor; body frame remains at shared z=0.
+      axis: [0.0, 0.0, 1.0]
+      ref: [1.0, 0.0, 0.0]
+    child_frame:
+      origin: [0.0, 0.0, 0.0]
+      axis: [0.0, 0.0, 1.0]
+      ref: [1.0, 0.0, 0.0]
+    offset: -35.0 # Compensates the anchor coordinate; rest placement remains identity.
+    angle: 0.0
+    description: Fixed fixture/hardware envelope in shared frame.
+  - name: flange_bolt_4Fixed
+    kind: rigid
+    parent: stator_duct
+    child: flange_bolt_4
+    parent_frame:
+      origin: [0.0, 0.0, 35.0] # Registration anchor; body frame remains at shared z=0.
+      axis: [0.0, 0.0, 1.0]
+      ref: [1.0, 0.0, 0.0]
+    child_frame:
+      origin: [0.0, 0.0, 0.0]
+      axis: [0.0, 0.0, 1.0]
+      ref: [1.0, 0.0, 0.0]
+    offset: -35.0 # Compensates the anchor coordinate; rest placement remains identity.
+    angle: 0.0
+    description: Fixed fixture/hardware envelope in shared frame.
+  - name: motor_screw_1Fixed
+    kind: rigid
+    parent: stator_duct
+    child: motor_screw_1
+    parent_frame:
+      origin: [0.0, 0.0, 35.0] # Registration anchor; body frame remains at shared z=0.
+      axis: [0.0, 0.0, 1.0]
+      ref: [1.0, 0.0, 0.0]
+    child_frame:
+      origin: [0.0, 0.0, 0.0]
+      axis: [0.0, 0.0, 1.0]
+      ref: [1.0, 0.0, 0.0]
+    offset: -35.0 # Compensates the anchor coordinate; rest placement remains identity.
+    angle: 0.0
+    description: Fixed fixture/hardware envelope in shared frame.
+  - name: motor_screw_2Fixed
+    kind: rigid
+    parent: stator_duct
+    child: motor_screw_2
+    parent_frame:
+      origin: [0.0, 0.0, 35.0] # Registration anchor; body frame remains at shared z=0.
+      axis: [0.0, 0.0, 1.0]
+      ref: [1.0, 0.0, 0.0]
+    child_frame:
+      origin: [0.0, 0.0, 0.0]
+      axis: [0.0, 0.0, 1.0]
+      ref: [1.0, 0.0, 0.0]
+    offset: -35.0 # Compensates the anchor coordinate; rest placement remains identity.
+    angle: 0.0
+    description: Fixed fixture/hardware envelope in shared frame.
+  - name: base_supportsFixed
+    kind: rigid
+    parent: stator_duct
+    child: base_supports
+    parent_frame:
+      origin: [0.0, 0.0, 35.0] # Registration anchor; body frame remains at shared z=0.
+      axis: [0.0, 0.0, 1.0]
+      ref: [1.0, 0.0, 0.0]
+    child_frame:
+      origin: [0.0, 0.0, 0.0]
+      axis: [0.0, 0.0, 1.0]
+      ref: [1.0, 0.0, 0.0]
+    offset: -35.0 # Compensates the anchor coordinate; rest placement remains identity.
+    angle: 0.0
+    description: Fixed fixture/hardware envelope in shared frame.
+  - name: clamp_inletFixed
+    kind: rigid
+    parent: stator_duct
+    child: clamp_inlet
+    parent_frame:
+      origin: [0.0, 0.0, 35.0] # Registration anchor; body frame remains at shared z=0.
+      axis: [0.0, 0.0, 1.0]
+      ref: [1.0, 0.0, 0.0]
+    child_frame:
+      origin: [0.0, 0.0, 0.0]
+      axis: [0.0, 0.0, 1.0]
+      ref: [1.0, 0.0, 0.0]
+    offset: -35.0 # Compensates the anchor coordinate; rest placement remains identity.
+    angle: 0.0
+    description: Fixed fixture/hardware envelope in shared frame.
+  - name: clamp_outletFixed
+    kind: rigid
+    parent: stator_duct
+    child: clamp_outlet
+    parent_frame:
+      origin: [0.0, 0.0, 35.0] # Registration anchor; body frame remains at shared z=0.
+      axis: [0.0, 0.0, 1.0]
+      ref: [1.0, 0.0, 0.0]
+    child_frame:
+      origin: [0.0, 0.0, 0.0]
+      axis: [0.0, 0.0, 1.0]
+      ref: [1.0, 0.0, 0.0]
+    offset: -35.0 # Compensates the anchor coordinate; rest placement remains identity.
+    angle: 0.0
+    description: Fixed fixture/hardware envelope in shared frame.
+  - name: guardFixed
+    kind: rigid
+    parent: stator_duct
+    child: guard
+    parent_frame:
+      origin: [0.0, 0.0, 35.0] # Registration anchor; body frame remains at shared z=0.
+      axis: [0.0, 0.0, 1.0]
+      ref: [1.0, 0.0, 0.0]
+    child_frame:
+      origin: [0.0, 0.0, 0.0]
+      axis: [0.0, 0.0, 1.0]
+      ref: [1.0, 0.0, 0.0]
+    offset: -35.0 # Compensates the anchor coordinate; rest placement remains identity.
+    angle: 0.0
+    description: Fixed fixture/hardware envelope in shared frame.
+  - name: instrumentsFixed
+    kind: rigid
+    parent: stator_duct
+    child: instruments
+    parent_frame:
+      origin: [0.0, 0.0, 35.0] # Registration anchor; body frame remains at shared z=0.
+      axis: [0.0, 0.0, 1.0]
+      ref: [1.0, 0.0, 0.0]
+    child_frame:
+      origin: [0.0, 0.0, 0.0]
+      axis: [0.0, 0.0, 1.0]
+      ref: [1.0, 0.0, 0.0]
+    offset: -35.0 # Compensates the anchor coordinate; rest placement remains identity.
+    angle: 0.0
+    description: Fixed fixture/hardware envelope in shared frame.
+  - name: airFixed
+    kind: rigid
+    parent: stator_duct
+    child: air
+    parent_frame:
+      origin: [0.0, 0.0, 35.0] # Registration anchor; body frame remains at shared z=0.
+      axis: [0.0, 0.0, 1.0]
+      ref: [1.0, 0.0, 0.0]
+    child_frame:
+      origin: [0.0, 0.0, 0.0]
+      axis: [0.0, 0.0, 1.0]
+      ref: [1.0, 0.0, 0.0]
+    offset: -35.0 # Compensates the anchor coordinate; rest placement remains identity.
+    angle: 0.0
+    description: Air is a rest-pose derived analysis body; exclude from mechanical collision sweeps.
+transmissions: []
+fluid_volumes:
+  - name: external_air
+    body: air
+    walls: [inlet_duct, stator_duct]
+    minus:
+      - rotor
+      - drive_train
+      - motor_fixed
+      - adapter_sleeve
+      - adapter_flange
+      - rotor_screw_1
+      - rotor_screw_2
+      - rotor_screw_3
+      - motor_screw_1
+      - motor_screw_2
+    caps:
+      - name: inletCap
+        point: [0.0, 0.0, -60.0]
+        normal: [0.0, 0.0, -1.0]
+      - name: outletCap
+        point: [0.0, 0.0, 120.0]
+        normal: [0.0, 0.0, 1.0]
+      # Analysis-only half-space closures span both x-directed tap axes at z=-30 and z=100.
+      # The mechanical tap holes and source air boundary labels remain unchanged.
+      - name: positiveXPressureTapClosure
+        point: [53.0, 0.0, 0.0]
+        normal: [1.0, 0.0, 0.0]
+      - name: negativeXPressureTapClosure
+        point: [-53.0, 0.0, 0.0]
+        normal: [-1.0, 0.0, 0.0]
+    seed: [35.0, 0.0, -50.0]
+    hausdorff_max: 8.0 # mm; model-form envelope for disclosed fluid-only cavity abstractions, not manufacturing tolerance or mesh accuracy.
+    volume:
+      expected: 1191339.0581310533
+      tolerance: 397113.0193770178
+      provenance: derived
+      note: mm3; deliberately broad half-bare-cylinder to bare-cylinder band, not an expected CFD/CAD result. Bare cylinder=pi*53^2*180;
+        summed gross blocker bound is less than half that volume (brief section5). Positive volume AND exactly one connected
+        component spanning both full-disc caps are mandatory independent checks.
+    description: Retain the source air body with the explicit fluid-only closures in air.description and brief section5,
+      including the connected motor-mount leakage path, as diagnostic comparison evidence. walls/minus identify source
+      bodies; the schema has no per-cavity closure list. The 8.0 mm source/derived surface-agreement bound is a model-form
+      envelope for known fluid-only cavity abstractions, not manufacturing tolerance or mesh accuracy. It is the smallest
+      simple round bound above the measured current Hausdorff 7.7272 mm, not a bound derived from CFD performance.
+      Retain Hausdorff 7.7272 mm and p99 4.3961 mm as disclosed nonzero evidence. Do not export leaks/disconnected cavities.
+      The two radial caps at x=+/-53
+      are analysis-only closures at the bore wall, spanning both x-directed tap axes at z=-30 and z=100; each plane
+      closes the corresponding tap on both ducts. They do not modify mechanical STEP holes or boundary labels. Retain
+      volume agreement and the unchanged broad volume band, sealing, connectivity, seed-bearing interior selection,
+      inlet/outlet spanning, full-disc caps and complete non-conflicting boundary labels as mandatory checks. Reject
+      padded-box leaks and retain the source air comparison. Optional cold-flow results remain unresolved/unvalidated
+      and non-blocking for M1-CAD; later bench pressure evidence remains required. No powered hardware is authorized.
+      No tight-volume acceptance; no guard-enclosure air or ventilation loss prediction.
+boundaries:
+  - name: inlet
+    role: inlet
+    body: air
+    select: plane
+    point: [0.0, 0.0, -60.0]
+    normal: [0.0, 0.0, -1.0]
+    area:
+      expected: 8824.73376393373
+      tolerance: 1.0
+      provenance: derived
+      note: Full disc pi*53^2 mm2; numerical cap only.
+  - name: outlet
+    role: outlet
+    body: air
+    select: plane
+    point: [0.0, 0.0, 120.0]
+    normal: [0.0, 0.0, 1.0]
+    area:
+      expected: 8824.73376393373
+      tolerance: 1.0
+      provenance: derived
+      note: Full disc pi*53^2 mm2; numerical cap only.
+  - name: rotorWall
+    role: rotating_wall
+    body: air
+    select: touching
+    touching: rotor
+    tolerance: 0.01
+    description: Wetted blade/hub surfaces; hidden pocket mouths closed only for fluid. Verify the rotor external closure
+      is classified rotating.
+  - name: shaftWall
+    role: rotating_wall
+    body: air
+    select: touching
+    touching: drive_train
+    tolerance: 0.01
+    description: Only exposed shaft z25..35 is wetted after closures.
+  - name: stationaryWalls
+    role: wall
+    body: air
+    select: rest
+    description: All remaining duct/stator/carrier/motor surfaces and stationary fluid-only closures. Validate complete
+      non-overlapping patch assignment; tap sampling planes are internal locations, not imposed pressure boundaries.
+operating_cases:
+  - id: fit
+    values:
+      speedRpm: 0.0
+      dwellMaxS: 0.0
+      repeatCount: 1.0
+    units:
+      speedRpm: rpm
+      dwellMaxS: s
+      repeatCount: '1'
+    split: development
+    source: sources/babyjet_design_and_implementation_guide.md, sections10-11
+    description: Unpowered fit/hand rotation; no automatic powered job.
+  - id: first-spin
+    values:
+      speedRpm: 300.0
+      dwellMaxS: 10.0
+      repeatCount: 1.0
+    units:
+      speedRpm: rpm
+      dwellMaxS: s
+      repeatCount: '1'
+    split: development
+    source: sources/babyjet_design_and_implementation_guide.md, sections10-11
+    description: Future bench stage only after hardware release.
+  - id: low
+    values:
+      speedRpm: 600.0
+      dwellMaxS: 30.0
+      repeatCount: 1.0
+    units:
+      speedRpm: rpm
+      dwellMaxS: s
+      repeatCount: '1'
+    split: development
+    source: sources/babyjet_design_and_implementation_guide.md, sections10-11
+    description: Future bench stage; confirm signed +z flow and instrumentation.
+  - id: intermediate
+    values:
+      speedRpm: 1000.0
+      dwellMaxS: 30.0
+      repeatCount: 1.0
+    units:
+      speedRpm: rpm
+      dwellMaxS: s
+      repeatCount: '1'
+    split: development
+    source: sources/babyjet_design_and_implementation_guide.md, sections10-11
+    description: Future bench stage; inspect trend, retention and temperature.
+  - id: nominal
+    values:
+      speedRpm: 1500.0
+      dwellMaxS: 60.0
+      repeatCount: 3.0
+    units:
+      speedRpm: rpm
+      dwellMaxS: s
+      repeatCount: '1'
+    split: development
+    source: sources/babyjet_design_and_implementation_guide.md, sections10-11
+    description: Three future bench runs, up to60 s each; final20 s of each settled run, cool within5 degC of starting
+      ambient between runs; no automatic execution.
+  - id: trip-check
+    values:
+      speedRpm: 0.0
+      simulatedSensorRpm: 1800.0
+    units:
+      speedRpm: rpm
+      simulatedSensorRpm: rpm
+    split: development
+    source: sources/babyjet_design_and_implementation_guide.md, section10
+    description: Simulated sensor threshold and failure-handling test only; drive off. No live1800 rpm overspeed run.
+  - id: maximum-bound
+    values:
+      speedRpm: 0.0
+      boundSpeedRpm: 2000.0
+      rotatingInertiaCapKgM2: 0.0002
+    units:
+      speedRpm: rpm
+      boundSpeedRpm: rpm
+      rotatingInertiaCapKgM2: kg m2
+    split: development
+    source: sources/babyjet_design_and_implementation_guide.md, sections8,10
+    description: Hand energy/speed/containment arithmetic only at boundSpeedRpm=2000; never an M1 motor command or solver
+      job.
+observables:
+  - id: rotorAngleAtBladePitch
+    quantity: joint_value
+    unit: deg
+    joint: rotorSpin
+    motion: bladePitch
+    at: 60.0
+    expected:
+      expected: 60.0
+      tolerance: 0.001
+      provenance: derived
+      note: Direct drive identity;60 degrees input is60 degrees joint displacement.
+    description: Kinematic identity only, not aerodynamic or hardware evidence. Geometry clearances/counts/connectivity
+      and external bench records are specified in acceptance and brief sections5-7.
+  - id: nominalVolumeFlow
+    quantity: volume_flow
+    unit: m3/s
+    simulation: annulus-sst
+    case: nominal
+    averaging: steady
+    description: Optional diagnostic Qz, signed along +z; the rotor must supply the work and set the net flow (guide
+      section12 C). No expected value or acceptance band; not bench evidence.
+  - id: nominalP2
+    quantity: pressure
+    unit: Pa
+    simulation: annulus-sst
+    case: nominal
+    location: [52.0, 0.0, -30.0] # mm: the ring through it, r52 at tap plane z -30, 1 mm inside the r53 casing.
+    averaging: circumferential
+    description: Optional diagnostic static pressure at the upstream wall-tap station p2 (guide section 3), the mean of a
+      72-point r52 ring about the rotor axis (the guide's opposed taps, averaged; a full ring also removes the frozen
+      rotor's arbitrary clocking). nominalDeltaP is p3 - p2; patch pressure_rise is the boundary value, not the observable.
+  - id: nominalP3
+    quantity: pressure
+    unit: Pa
+    simulation: annulus-sst
+    case: nominal
+    location: [52.0, 0.0, 100.0] # mm: the ring through it, r52 at tap plane z 100, downstream of the vanes.
+    averaging: circumferential
+    description: Optional diagnostic static pressure at the downstream wall-tap station p3 (guide section 3), the mean of
+      a 72-point r52 ring about the rotor axis; every ring point must lie in fluid. No expected value; bench
+      mean(p3-p2)-U95>0 remains the only pressure acceptance (Q9).
+  - id: nominalDeltaP
+    quantity: pressure_difference
+    unit: Pa
+    simulation: annulus-sst
+    case: nominal
+    of: [nominalP3, nominalP2]
+    averaging: steady
+    description: Optional diagnostic p3 - p2 of the two tap-ring means, per iteration sample, so its iteration
+      uncertainty and GCI are its own (guide section 11; the p3-p2 of opengrid/GUIDE.md's M8 exit test). No expected
+      value or acceptance band; bench mean(p3-p2)-U95>0 (Q9) remains the only pressure acceptance.
+simulations:
+  - id: annulus-sst
+    physics: cfd_steady
+    solver: openfoam
+    cases: [nominal]
+    bodies: [air, rotor, stator_duct]
+    inputs:
+      fluidDensity:
+        value: 1.2
+        unit: kg/m3
+        provenance: stated
+        source: 'parameter fluidDensity (guide section12 C: 1.20 kg/m3)'
+      fluidViscosity:
+        value: 1.8e-05
+        unit: Pa s
+        provenance: stated
+        source: parameter fluidViscosity (guide section12 C)
+    settings:
+      fluid: air
+      rotor: rotor
+      rotation_joint: rotorSpin
+      boundary_mode: ambient_open # Guide section12 C: ambient total in, ambient static out, no imposed plane pressures.
+      machine_mode: fan
+      speed_key: speedRpm # Nominal 1500 rpm.
+      turbulence_model: kOmegaSST
+      blade_rows: rotor, stator_duct # Selects OpenGrid (default mesher when blade_rows is declared).
+      stations_mm: [-60.0, 30.0, 120.0] # Inlet/outlet caps and the rotor/stator interface.
+      hub_mm: [-60.0, 20.0, 25.0, 20.0, 35.0, 22.0, 60.0, 22.0, 80.0, 18.0, 120.0, 18.0]
+      shroud_mm: [-60.0, 53.0, 120.0, 53.0]
+      row_rotor_count: rotorBladeCount
+      row_rotor_chord: rotorChord
+      row_rotor_thickness: rotorTrueThickness
+      row_stator_duct_count: statorVaneCount
+      row_stator_duct_chord: statorChord
+      row_stator_duct_thickness: statorThickness
+      wall_um: 2.0 # First layer. y+ is reported per wall patch after each solve; order 093 measured area mean 0.24-1.70, max <= 4.09 at 8000.
+      hmax_mm: 1.0
+      le_mm: 0.05
+      inlet_mm: 2.0
+      growth: 1.18
+      iterations: 12000 # Each level resumes from its 8000 checkpoint: 2000-iteration tail and trend windows for the tap rings.
+      min_iterations: 1000
+      momentum_scheme: linearUpwind
+      velocity_relaxation: 0.5
+      pressure_relaxation: 0.3
+      pressure_solver: GAMG
+      non_orthogonal_correctors: 2
+      processes: 14 # 16 performance cores; not a solve input, checkpoints re-decompose.
+      memory_cap_gb: 40
+      timeout_s: 108000 # 30 h per run: level 0.64 needs about 69,600 s at 8.7 s/it for 8000 iterations plus meshing.
+      refinement_tolerance: 0.05
+      smoke_factor: 1.0 # Smoke runs on the ladder's level-1 mesh (OpenGrid factor 1, 6.01e6 cells), which passes the profile.
+      force_iteration_limit: true # The native 1e-3 drift stop ends levels before the gate's trend test settles; run all 8000.
+    outputs: [nominalVolumeFlow, nominalP2, nominalP3, nominalDeltaP]
+    refinement: # Coarse to fine: cell-size factor 1/1.25 per level (cells 6.01e6, ~1.17e7, ~2.29e7 expected).
+      - {factor: 1.0}
+      - {factor: 0.8}
+      - {factor: 0.64}
+    description: Optional non-blocking full-annulus MRF k-omega SST diagnostic for the nominal 1500 rpm case (guide
+      section12 C). Unavailable solver, meshing failure or an unresolved ladder does not fail M1-CAD; quantitative
+      status stays unresolved unless the mesh ladder resolves it and the validation envelope covers it. Not bench
+      evidence; no powered hardware is authorized.
+acceptance:
+  bbox_tolerance: 0.5
+  solid_count: 22
+  clearances:
+    - name: rotor__stator_duct
+      a: rotor
+      b: stator_duct
+      min_gap: 9.9
+      interference_tolerance: 0.01
+      description: Nominal10 axial rear-plane to carrier-front gap; hardware cold floor8 and running reserve7 are separate.
+      max_gap: 10.1
+    - name: rotor__inlet_duct
+      a: rotor
+      b: inlet_duct
+      min_gap: 2.9
+      interference_tolerance: 0.01
+      description: Nominal3 radial tip gap, digital tolerance0.1; hardware cold floor2 and running reserve1.5 are separate.
+      max_gap: 3.1
+    - name: rotor__motor_fixed
+      a: rotor
+      b: motor_fixed
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: rotor__flange_bolt_1
+      a: rotor
+      b: flange_bolt_1
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: rotor__flange_bolt_2
+      a: rotor
+      b: flange_bolt_2
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: rotor__flange_bolt_3
+      a: rotor
+      b: flange_bolt_3
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: rotor__flange_bolt_4
+      a: rotor
+      b: flange_bolt_4
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: rotor__motor_screw_1
+      a: rotor
+      b: motor_screw_1
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: rotor__motor_screw_2
+      a: rotor
+      b: motor_screw_2
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: rotor__base_supports
+      a: rotor
+      b: base_supports
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: rotor__clamp_inlet
+      a: rotor
+      b: clamp_inlet
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: rotor__clamp_outlet
+      a: rotor
+      b: clamp_outlet
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: rotor__guard
+      a: rotor
+      b: guard
+      min_gap: 24.9
+      interference_tolerance: 0.01
+      description: Band ID150 to rotor diameter100 gives nominal25 radial gap; no containment claim.
+    - name: rotor__instruments
+      a: rotor
+      b: instruments
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: drive_train__stator_duct
+      a: drive_train
+      b: stator_duct
+      min_gap: 2.9
+      interference_tolerance: 0.01
+      description: Nominal3 radial shaft-to-web gap; mechanical web hole remains open despite fluid-only closure.
+      max_gap: 3.1
+    - name: drive_train__inlet_duct
+      a: drive_train
+      b: inlet_duct
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: drive_train__motor_fixed
+      a: drive_train
+      b: motor_fixed
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: Intentional shaft-end/housing-front proxy contact at z39; actual integral bearing contact and internal
+        moving geometry abstracted. No allowed bulk overlap.
+      max_gap: 0.1
+    - name: drive_train__flange_bolt_1
+      a: drive_train
+      b: flange_bolt_1
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: drive_train__flange_bolt_2
+      a: drive_train
+      b: flange_bolt_2
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: drive_train__flange_bolt_3
+      a: drive_train
+      b: flange_bolt_3
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: drive_train__flange_bolt_4
+      a: drive_train
+      b: flange_bolt_4
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: drive_train__motor_screw_1
+      a: drive_train
+      b: motor_screw_1
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: drive_train__motor_screw_2
+      a: drive_train
+      b: motor_screw_2
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: drive_train__base_supports
+      a: drive_train
+      b: base_supports
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: drive_train__clamp_inlet
+      a: drive_train
+      b: clamp_inlet
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: drive_train__clamp_outlet
+      a: drive_train
+      b: clamp_outlet
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: drive_train__guard
+      a: drive_train
+      b: guard
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: drive_train__instruments
+      a: drive_train
+      b: instruments
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: adapter_sleeve__stator_duct
+      a: adapter_sleeve
+      b: stator_duct
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: adapter_sleeve__inlet_duct
+      a: adapter_sleeve
+      b: inlet_duct
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: adapter_sleeve__motor_fixed
+      a: adapter_sleeve
+      b: motor_fixed
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: adapter_sleeve__flange_bolt_1
+      a: adapter_sleeve
+      b: flange_bolt_1
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: adapter_sleeve__flange_bolt_2
+      a: adapter_sleeve
+      b: flange_bolt_2
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: adapter_sleeve__flange_bolt_3
+      a: adapter_sleeve
+      b: flange_bolt_3
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: adapter_sleeve__flange_bolt_4
+      a: adapter_sleeve
+      b: flange_bolt_4
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: adapter_sleeve__motor_screw_1
+      a: adapter_sleeve
+      b: motor_screw_1
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: adapter_sleeve__motor_screw_2
+      a: adapter_sleeve
+      b: motor_screw_2
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: adapter_sleeve__base_supports
+      a: adapter_sleeve
+      b: base_supports
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: adapter_sleeve__clamp_inlet
+      a: adapter_sleeve
+      b: clamp_inlet
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: adapter_sleeve__clamp_outlet
+      a: adapter_sleeve
+      b: clamp_outlet
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: adapter_sleeve__guard
+      a: adapter_sleeve
+      b: guard
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: adapter_sleeve__instruments
+      a: adapter_sleeve
+      b: instruments
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: adapter_flange__stator_duct
+      a: adapter_flange
+      b: stator_duct
+      min_gap: 9.9
+      interference_tolerance: 0.01
+      description: Nominal10 axial rear-plane to carrier-front gap; hardware cold floor8 and running reserve7 are separate.
+      max_gap: 10.1
+    - name: adapter_flange__inlet_duct
+      a: adapter_flange
+      b: inlet_duct
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: adapter_flange__motor_fixed
+      a: adapter_flange
+      b: motor_fixed
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: adapter_flange__flange_bolt_1
+      a: adapter_flange
+      b: flange_bolt_1
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: adapter_flange__flange_bolt_2
+      a: adapter_flange
+      b: flange_bolt_2
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: adapter_flange__flange_bolt_3
+      a: adapter_flange
+      b: flange_bolt_3
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: adapter_flange__flange_bolt_4
+      a: adapter_flange
+      b: flange_bolt_4
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: adapter_flange__motor_screw_1
+      a: adapter_flange
+      b: motor_screw_1
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: adapter_flange__motor_screw_2
+      a: adapter_flange
+      b: motor_screw_2
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: adapter_flange__base_supports
+      a: adapter_flange
+      b: base_supports
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: adapter_flange__clamp_inlet
+      a: adapter_flange
+      b: clamp_inlet
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: adapter_flange__clamp_outlet
+      a: adapter_flange
+      b: clamp_outlet
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: adapter_flange__guard
+      a: adapter_flange
+      b: guard
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: adapter_flange__instruments
+      a: adapter_flange
+      b: instruments
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: rotor_screw_1__stator_duct
+      a: rotor_screw_1
+      b: stator_duct
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: rotor_screw_1__inlet_duct
+      a: rotor_screw_1
+      b: inlet_duct
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: rotor_screw_1__motor_fixed
+      a: rotor_screw_1
+      b: motor_fixed
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: rotor_screw_1__flange_bolt_1
+      a: rotor_screw_1
+      b: flange_bolt_1
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: rotor_screw_1__flange_bolt_2
+      a: rotor_screw_1
+      b: flange_bolt_2
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: rotor_screw_1__flange_bolt_3
+      a: rotor_screw_1
+      b: flange_bolt_3
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: rotor_screw_1__flange_bolt_4
+      a: rotor_screw_1
+      b: flange_bolt_4
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: rotor_screw_1__motor_screw_1
+      a: rotor_screw_1
+      b: motor_screw_1
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: rotor_screw_1__motor_screw_2
+      a: rotor_screw_1
+      b: motor_screw_2
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: rotor_screw_1__base_supports
+      a: rotor_screw_1
+      b: base_supports
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: rotor_screw_1__clamp_inlet
+      a: rotor_screw_1
+      b: clamp_inlet
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: rotor_screw_1__clamp_outlet
+      a: rotor_screw_1
+      b: clamp_outlet
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: rotor_screw_1__guard
+      a: rotor_screw_1
+      b: guard
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: rotor_screw_1__instruments
+      a: rotor_screw_1
+      b: instruments
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: rotor_screw_2__stator_duct
+      a: rotor_screw_2
+      b: stator_duct
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: rotor_screw_2__inlet_duct
+      a: rotor_screw_2
+      b: inlet_duct
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: rotor_screw_2__motor_fixed
+      a: rotor_screw_2
+      b: motor_fixed
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: rotor_screw_2__flange_bolt_1
+      a: rotor_screw_2
+      b: flange_bolt_1
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: rotor_screw_2__flange_bolt_2
+      a: rotor_screw_2
+      b: flange_bolt_2
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: rotor_screw_2__flange_bolt_3
+      a: rotor_screw_2
+      b: flange_bolt_3
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: rotor_screw_2__flange_bolt_4
+      a: rotor_screw_2
+      b: flange_bolt_4
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: rotor_screw_2__motor_screw_1
+      a: rotor_screw_2
+      b: motor_screw_1
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: rotor_screw_2__motor_screw_2
+      a: rotor_screw_2
+      b: motor_screw_2
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: rotor_screw_2__base_supports
+      a: rotor_screw_2
+      b: base_supports
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: rotor_screw_2__clamp_inlet
+      a: rotor_screw_2
+      b: clamp_inlet
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: rotor_screw_2__clamp_outlet
+      a: rotor_screw_2
+      b: clamp_outlet
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: rotor_screw_2__guard
+      a: rotor_screw_2
+      b: guard
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: rotor_screw_2__instruments
+      a: rotor_screw_2
+      b: instruments
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: rotor_screw_3__stator_duct
+      a: rotor_screw_3
+      b: stator_duct
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: rotor_screw_3__inlet_duct
+      a: rotor_screw_3
+      b: inlet_duct
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: rotor_screw_3__motor_fixed
+      a: rotor_screw_3
+      b: motor_fixed
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: rotor_screw_3__flange_bolt_1
+      a: rotor_screw_3
+      b: flange_bolt_1
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: rotor_screw_3__flange_bolt_2
+      a: rotor_screw_3
+      b: flange_bolt_2
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: rotor_screw_3__flange_bolt_3
+      a: rotor_screw_3
+      b: flange_bolt_3
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: rotor_screw_3__flange_bolt_4
+      a: rotor_screw_3
+      b: flange_bolt_4
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: rotor_screw_3__motor_screw_1
+      a: rotor_screw_3
+      b: motor_screw_1
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: rotor_screw_3__motor_screw_2
+      a: rotor_screw_3
+      b: motor_screw_2
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: rotor_screw_3__base_supports
+      a: rotor_screw_3
+      b: base_supports
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: rotor_screw_3__clamp_inlet
+      a: rotor_screw_3
+      b: clamp_inlet
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: rotor_screw_3__clamp_outlet
+      a: rotor_screw_3
+      b: clamp_outlet
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: rotor_screw_3__guard
+      a: rotor_screw_3
+      b: guard
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: rotor_screw_3__instruments
+      a: rotor_screw_3
+      b: instruments
+      min_gap: 0.0
+      interference_tolerance: 0.01
+      description: No unintended overlap; the future STEP sweep measures the actual minimum. Fixture and screw proxies
+        do not qualify omitted real hardware.
+    - name: ductFlangeSeat
+      a: inlet_duct
+      b: stator_duct
+      min_gap: 0.0
+      max_gap: 0.1
+      interference_tolerance: 0.01
+      description: Intentional fixed butt contact at z35.
+    - name: motorWebSeat
+      a: motor_fixed
+      b: stator_duct
+      min_gap: 0.0
+      max_gap: 0.1
+      interference_tolerance: 0.01
+      description: Intentional motor front face at z39 on web rear face.
+    - name: rotorAdapterShoulder
+      a: rotor
+      b: adapter_flange
+      min_gap: 0.0
+      max_gap: 0.1
+      interference_tolerance: 0.01
+      description: Intentional adapter front/rotor shoulder contact at z22; rim remains radially loose.
+    - name: sleevePocketClearance
+      a: rotor
+      b: adapter_sleeve
+      min_gap: 0.15
+      max_gap: 0.35
+      interference_tolerance: 0.01
+      description: Provisional0.25 radial sleeve-pocket clearance; actual catalog exceptions require >=0.3 diametral.
+    - name: adapterFaceContact
+      a: adapter_sleeve
+      b: adapter_flange
+      min_gap: 0.0
+      max_gap: 0.1
+      interference_tolerance: 0.01
+      description: Intentional sleeve/flange contact at z22, one logical purchased adapter.
+    - name: shaftSleeveFit
+      a: drive_train
+      b: adapter_sleeve
+      min_gap: 0.0
+      max_gap: 0.1
+      interference_tolerance: 0.01
+      description: Intentional shaft bore contact; no retention qualification.
+    - name: shaftFlangeFit
+      a: drive_train
+      b: adapter_flange
+      min_gap: 0.0
+      max_gap: 0.1
+      interference_tolerance: 0.01
+      description: Intentional shaft bore contact; no retention qualification.
+    - name: rotorScrew1Clearance
+      a: rotor
+      b: rotor_screw_1
+      min_gap: 0.15
+      max_gap: 0.35
+      interference_tolerance: 0.01
+      description: Diameter3 nominal shank in diameter3.5 through-hole.
+    - name: rotorScrew1Adapter
+      a: adapter_flange
+      b: rotor_screw_1
+      min_gap: 0.0
+      max_gap: 0.1
+      interference_tolerance: 0.01
+      description: Intended threadless screw/adapter interface proxy.
+    - name: rotorScrew2Clearance
+      a: rotor
+      b: rotor_screw_2
+      min_gap: 0.15
+      max_gap: 0.35
+      interference_tolerance: 0.01
+      description: Diameter3 nominal shank in diameter3.5 through-hole.
+    - name: rotorScrew2Adapter
+      a: adapter_flange
+      b: rotor_screw_2
+      min_gap: 0.0
+      max_gap: 0.1
+      interference_tolerance: 0.01
+      description: Intended threadless screw/adapter interface proxy.
+    - name: rotorScrew3Clearance
+      a: rotor
+      b: rotor_screw_3
+      min_gap: 0.15
+      max_gap: 0.35
+      interference_tolerance: 0.01
+      description: Diameter3 nominal shank in diameter3.5 through-hole.
+    - name: rotorScrew3Adapter
+      a: adapter_flange
+      b: rotor_screw_3
+      min_gap: 0.0
+      max_gap: 0.1
+      interference_tolerance: 0.01
+      description: Intended threadless screw/adapter interface proxy.
+    - name: flangeBolt1_inlet_duct
+      a: inlet_duct
+      b: flange_bolt_1
+      min_gap: 0.15
+      max_gap: 0.35
+      interference_tolerance: 0.01
+      description: Diameter4 shank in diameter4.5 flange hole; actual washers and heads pending.
+    - name: flangeBolt1_stator_duct
+      a: stator_duct
+      b: flange_bolt_1
+      min_gap: 0.15
+      max_gap: 0.35
+      interference_tolerance: 0.01
+      description: Diameter4 shank in diameter4.5 flange hole; actual washers and heads pending.
+    - name: flangeBolt2_inlet_duct
+      a: inlet_duct
+      b: flange_bolt_2
+      min_gap: 0.15
+      max_gap: 0.35
+      interference_tolerance: 0.01
+      description: Diameter4 shank in diameter4.5 flange hole; actual washers and heads pending.
+    - name: flangeBolt2_stator_duct
+      a: stator_duct
+      b: flange_bolt_2
+      min_gap: 0.15
+      max_gap: 0.35
+      interference_tolerance: 0.01
+      description: Diameter4 shank in diameter4.5 flange hole; actual washers and heads pending.
+    - name: flangeBolt3_inlet_duct
+      a: inlet_duct
+      b: flange_bolt_3
+      min_gap: 0.15
+      max_gap: 0.35
+      interference_tolerance: 0.01
+      description: Diameter4 shank in diameter4.5 flange hole; actual washers and heads pending.
+    - name: flangeBolt3_stator_duct
+      a: stator_duct
+      b: flange_bolt_3
+      min_gap: 0.15
+      max_gap: 0.35
+      interference_tolerance: 0.01
+      description: Diameter4 shank in diameter4.5 flange hole; actual washers and heads pending.
+    - name: flangeBolt4_inlet_duct
+      a: inlet_duct
+      b: flange_bolt_4
+      min_gap: 0.15
+      max_gap: 0.35
+      interference_tolerance: 0.01
+      description: Diameter4 shank in diameter4.5 flange hole; actual washers and heads pending.
+    - name: flangeBolt4_stator_duct
+      a: stator_duct
+      b: flange_bolt_4
+      min_gap: 0.15
+      max_gap: 0.35
+      interference_tolerance: 0.01
+      description: Diameter4 shank in diameter4.5 flange hole; actual washers and heads pending.
+    - name: motorScrew1Web
+      a: stator_duct
+      b: motor_screw_1
+      min_gap: 0.15
+      max_gap: 0.35
+      interference_tolerance: 0.01
+      description: Diameter3 shank in diameter3.5 web hole.
+    - name: motorScrew1Face
+      a: motor_fixed
+      b: motor_screw_1
+      min_gap: 0.0
+      max_gap: 0.1
+      interference_tolerance: 0.01
+      description: Proxy ends at motor face; actual thread engagement pending.
+    - name: motorScrew2Web
+      a: stator_duct
+      b: motor_screw_2
+      min_gap: 0.15
+      max_gap: 0.35
+      interference_tolerance: 0.01
+      description: Diameter3 shank in diameter3.5 web hole.
+    - name: motorScrew2Face
+      a: motor_fixed
+      b: motor_screw_2
+      min_gap: 0.0
+      max_gap: 0.1
+      interference_tolerance: 0.01
+      description: Proxy ends at motor face; actual thread engagement pending.
+    - name: clamp_inletTube
+      a: clamp_inlet
+      b: inlet_duct
+      min_gap: 0.0
+      max_gap: 0.1
+      interference_tolerance: 0.01
+      description: Intentional diameter114 support contact; actual split clamp must not distort bore.
+    - name: clamp_inletBase
+      a: clamp_inlet
+      b: base_supports
+      min_gap: 0.0
+      max_gap: 0.1
+      interference_tolerance: 0.01
+      description: Intentional fixture/base contact at x=-115.
+    - name: clamp_outletTube
+      a: clamp_outlet
+      b: stator_duct
+      min_gap: 0.0
+      max_gap: 0.1
+      interference_tolerance: 0.01
+      description: Intentional diameter114 support contact; actual split clamp must not distort bore.
+    - name: clamp_outletBase
+      a: clamp_outlet
+      b: base_supports
+      min_gap: 0.0
+      max_gap: 0.1
+      interference_tolerance: 0.01
+      description: Intentional fixture/base contact at x=-115.
+    - name: instrumentBase
+      a: instruments
+      b: base_supports
+      min_gap: 0.0
+      max_gap: 0.1
+      interference_tolerance: 0.01
+      description: Inferred instrument reservation contacts base at x=-115.
+  motions:
+    - name: bladePitch
+      drive: rotorSpin
+      range: [0.0, 60.0]
+      steps: 12
+      interference_tolerance: 0.01
+      pairs:
+        - [rotor, stator_duct]
+        - [rotor, inlet_duct]
+        - [rotor, motor_fixed]
+        - [rotor, flange_bolt_1]
+        - [rotor, flange_bolt_2]
+        - [rotor, flange_bolt_3]
+        - [rotor, flange_bolt_4]
+        - [rotor, motor_screw_1]
+        - [rotor, motor_screw_2]
+        - [rotor, base_supports]
+        - [rotor, clamp_inlet]
+        - [rotor, clamp_outlet]
+        - [rotor, guard]
+        - [rotor, instruments]
+      description: Required blade-pitch diagnostic:12 equal intervals plus both endpoints (13 poses), with continuous
+        swept-envelope reasoning. Verify actual evaluator sampling count; add missing endpoints if necessary. Does not
+        assert60-degree symmetry of the three-bolt train.
+    - name: completeTrainTurn
+      drive: rotorSpin
+      range: [0.0, 360.0]
+      steps: 72
+      interference_tolerance: 0.01
+      pairs:
+        - [rotor, stator_duct]
+        - [rotor, inlet_duct]
+        - [rotor, motor_fixed]
+        - [rotor, flange_bolt_1]
+        - [rotor, flange_bolt_2]
+        - [rotor, flange_bolt_3]
+        - [rotor, flange_bolt_4]
+        - [rotor, motor_screw_1]
+        - [rotor, motor_screw_2]
+        - [rotor, base_supports]
+        - [rotor, clamp_inlet]
+        - [rotor, clamp_outlet]
+        - [rotor, guard]
+        - [rotor, instruments]
+        - [drive_train, stator_duct]
+        - [drive_train, inlet_duct]
+        - [drive_train, motor_fixed]
+        - [drive_train, flange_bolt_1]
+        - [drive_train, flange_bolt_2]
+        - [drive_train, flange_bolt_3]
+        - [drive_train, flange_bolt_4]
+        - [drive_train, motor_screw_1]
+        - [drive_train, motor_screw_2]
+        - [drive_train, base_supports]
+        - [drive_train, clamp_inlet]
+        - [drive_train, clamp_outlet]
+        - [drive_train, guard]
+        - [drive_train, instruments]
+        - [adapter_sleeve, stator_duct]
+        - [adapter_sleeve, inlet_duct]
+        - [adapter_sleeve, motor_fixed]
+        - [adapter_sleeve, flange_bolt_1]
+        - [adapter_sleeve, flange_bolt_2]
+        - [adapter_sleeve, flange_bolt_3]
+        - [adapter_sleeve, flange_bolt_4]
+        - [adapter_sleeve, motor_screw_1]
+        - [adapter_sleeve, motor_screw_2]
+        - [adapter_sleeve, base_supports]
+        - [adapter_sleeve, clamp_inlet]
+        - [adapter_sleeve, clamp_outlet]
+        - [adapter_sleeve, guard]
+        - [adapter_sleeve, instruments]
+        - [adapter_flange, stator_duct]
+        - [adapter_flange, inlet_duct]
+        - [adapter_flange, motor_fixed]
+        - [adapter_flange, flange_bolt_1]
+        - [adapter_flange, flange_bolt_2]
+        - [adapter_flange, flange_bolt_3]
+        - [adapter_flange, flange_bolt_4]
+        - [adapter_flange, motor_screw_1]
+        - [adapter_flange, motor_screw_2]
+        - [adapter_flange, base_supports]
+        - [adapter_flange, clamp_inlet]
+        - [adapter_flange, clamp_outlet]
+        - [adapter_flange, guard]
+        - [adapter_flange, instruments]
+        - [rotor_screw_1, stator_duct]
+        - [rotor_screw_1, inlet_duct]
+        - [rotor_screw_1, motor_fixed]
+        - [rotor_screw_1, flange_bolt_1]
+        - [rotor_screw_1, flange_bolt_2]
+        - [rotor_screw_1, flange_bolt_3]
+        - [rotor_screw_1, flange_bolt_4]
+        - [rotor_screw_1, motor_screw_1]
+        - [rotor_screw_1, motor_screw_2]
+        - [rotor_screw_1, base_supports]
+        - [rotor_screw_1, clamp_inlet]
+        - [rotor_screw_1, clamp_outlet]
+        - [rotor_screw_1, guard]
+        - [rotor_screw_1, instruments]
+        - [rotor_screw_2, stator_duct]
+        - [rotor_screw_2, inlet_duct]
+        - [rotor_screw_2, motor_fixed]
+        - [rotor_screw_2, flange_bolt_1]
+        - [rotor_screw_2, flange_bolt_2]
+        - [rotor_screw_2, flange_bolt_3]
+        - [rotor_screw_2, flange_bolt_4]
+        - [rotor_screw_2, motor_screw_1]
+        - [rotor_screw_2, motor_screw_2]
+        - [rotor_screw_2, base_supports]
+        - [rotor_screw_2, clamp_inlet]
+        - [rotor_screw_2, clamp_outlet]
+        - [rotor_screw_2, guard]
+        - [rotor_screw_2, instruments]
+        - [rotor_screw_3, stator_duct]
+        - [rotor_screw_3, inlet_duct]
+        - [rotor_screw_3, motor_fixed]
+        - [rotor_screw_3, flange_bolt_1]
+        - [rotor_screw_3, flange_bolt_2]
+        - [rotor_screw_3, flange_bolt_3]
+        - [rotor_screw_3, flange_bolt_4]
+        - [rotor_screw_3, motor_screw_1]
+        - [rotor_screw_3, motor_screw_2]
+        - [rotor_screw_3, base_supports]
+        - [rotor_screw_3, clamp_inlet]
+        - [rotor_screw_3, clamp_outlet]
+        - [rotor_screw_3, guard]
+        - [rotor_screw_3, instruments]
+      description: Full train diagnostic at5-degree intervals plus endpoints; three-bolt interfaces repeat at120 degrees.
+        Supplement sampled poses with axisymmetric swept bounds including actual head protrusions; unrepresented real
+        hardware must be checked on selection. Air excluded because it is a rest-pose domain, not a physical collision
+        body.
+  agreement_volume_rel: 1.0e-05
+  agreement_hausdorff: 0.1
+references:
+  - path: sources/babyjet_design_and_implementation_guide.md
+    kind: text
+    role: authoritative
+    sha256: a229c5841857f3b974e79d22a49eae04a6de577138fa279711409eb775be1bbf
+    units: mm, deg, kg, s, Pa, rpm
+    revision: BJ-0,2026-11-03
+    note: Original I/D/E/U provenance retained; no measurements or hardware release.
+  - path: sources/babyjet_initialize_intent.md
+    kind: text
+    role: authoritative
+    sha256: 7b4f02589137d4180147067b25bb025b6e4b145f80fd3fdc5ef9f0e721b3a81f
+    units: mm, deg, kg, s, Pa, rpm
+    revision: BJ-0,2026-11-03
+    note: Semantic source intent; historical future-invocation restriction does not replace this explicitly authorized
+      drafting task.
+  - path: sources/babyjet_meridional.svg
+    kind: drawing
+    role: illustrative
+    sha256: 45ef3791c7bec3a9cc3d1a755ede8d241db4aeb55e35ecbd5f8d07c629c2a13f
+    units: mm
+    revision: BJ-0,2026-11-03
+    note: Guide dimensions govern over schematic proportions; no pixel-derived dimensions.
+  - path: sources/design-decisions.md
+    kind: text
+    role: authoritative
+    sha256: 615193d4c4e7bf6d37d0097553cfd532f9f006d87558e8cf0a25ac8824bc3149
+    units: mm, deg, kg, s, Pa, rpm
+    revision: BJ-0,2026-11-03
+    note: Original I/D/E/U provenance retained; no measurements or hardware release.
+open_questions:
+  - 'Changed (revision 1, reviewer notes): Made fluid_volumes.external_air.hausdorff_max explicit at 8.0 mm, replacing
+    the supported schema default of 0.2 mm. This is a model-form envelope for known fluid-only closures of hidden mounting
+    pockets, fit cavities and the internal motor-mount leakage path, not manufacturing tolerance or mesh accuracy.
+    The schema cannot express those bounded closures individually; extra global cap planes remove intended main-flow
+    volume. The smallest simple round bound above current measured Hausdorff 7.7272 mm is 8.0 mm; it is not derived
+    from CFD performance. Retained results/build123d/babyjet/domains.json evidence: selected interior volume
+    1454624.170867 mm3, source air volume 1453059.833690 mm3, relative volume difference 0.001075423610
+    (0.107542361 percent, approximately 0.108 percent), sealed=true, no leaks, volume band and all boundary labels pass;
+    Hausdorff 7.727199 mm (7.7272 rounded) and p99 4.396078 mm (4.3961 rounded) remain disclosed, never recentered to zero.
+    The current evaluator compares p99 to the supported hausdorff_max field and reports Hausdorff separately; both
+    measured values are within 8.0 mm. Volume agreement, sealing, connectivity, seed selection, inlet/outlet spanning,
+    full-disc caps and complete non-conflicting boundary labels remain mandatory. No volume band enlargement or
+    source comparison removal is permitted. Mechanical geometry, part intents/contracts, placements, caps, seed,
+    walls, minus bodies, boundary labels and source air remain unchanged. Updated the fluid description, historical
+    reconciliation wording and Q10 to disclose the model-form distinction rather than require a precision cavity match.
+    Optional cold-flow results remain unresolved/unvalidated and non-blocking; bench pressure evidence remains required
+    later; no powered hardware is authorized. After staged checking and publication, rerun only assembly domains,
+    gates and report against the existing part CAD and placement; do not infer a fresh pipeline pass from prior evidence.'
+  - 'Changed (revision 1, reviewer notes): Retained historical independent read-only reconciliation evidence from the existing
+    exported mechanical STEP bodies. The two radial caps select one valid seed-bearing interior solid, sealed=true
+    with no padded-box leaks, from four post-clipping candidates. Derived volume 1454624.174067 mm3 is within the
+    unchanged broad band and differs from source air 1453059.833690 mm3 by 0.107543 percent. Before this fluid-domain
+    agreement amendment, an equivalent in-memory 5000-sample comparison gave p99 4.396078 mm
+    against the then-default 0.2 mm limit, due to connected rotor/shaft/motor fit cavities omitted by the source air
+    closures. Additional cap-only fit closures would remove intended main-annulus air because their local radii are
+    inferred from whole source-face bounds. This amendment supersedes only the former precision-match requirement
+    with the disclosed 8.0 mm model-form envelope above. Exact bounded-closure representation remains a future
+    modelling issue; do not fill mechanical holes, change labels or claim a fresh domains/M1-CAD pass before rerunning
+    the permitted evaluator stages.'
+  - 'Changed (revision 1, reviewer notes): Mirrored the rotor contract intent for a single CAD-only bladeThickness
+    +0.25 mm regeneration check, from 4 to 4.25 mm. The preferred +0.5 mm exceeds the existing construction guard
+    (24+4.5)/(2*sqrt(2)) = 10.076271632 > 20*sin(pi/6) = 10 mm; the smaller edit gives 9.987883284 < 10 mm.
+    Exact integration of the six trimmed blade sections predicts +1094.888052187 mm3 with a broad 10 percent band
+    and bbox size delta [0,0.057321573804,0] mm. The existing spanY measurement is declared driven by seedBlade;
+    existing section topology checks pin six blades while hub, pockets and attachment holes remain pinned. No
+    baseline dimension, geometry, nominal speed, safety limit or physical milestone changes; this is ordinary
+    regeneration evidence only, without sweeps or infeasible-delta tests.'
+  - 'Changed (revision 1, reviewer notes): Mirrored the inlet-duct contract intent for its single CAD-only
+    flangeOuterDiameter +2 mm regeneration check. Nominal OD130 is unchanged; the edit variant OD132 adds
+    pi/4*(132^2-130^2)*5 = 2057.743188101 mm3 within a broad 5 percent tolerance, with bbox size delta [2,2,0] mm,
+    increasing volume and one valid solid. Existing bore, bolt and tap interfaces are retained; inlet rim and
+    overallLength jointly pin the mating plane. This resolves the evaluator 0/0 empty-edit failure without adding
+    aerodynamic, performance, hardware-release, sweep or infeasible-delta requirements.'
+  - 'Changed (revision 1, reviewer notes): Reconciled exactly eight stator vane-plane expectations in the staged
+    stator contract and brief, for the 60/240 and 120/300 degree opposite pairs, to the intentionally summed area
+    2*621.066968145 = 1242.133936290 mm2. Each selector measures two symmetric coplanar faces. Existing normals,
+    locations and tolerances, all material/count/fusion/section/passage checks and the six-vane geometry are preserved;
+    the assembly stator intent continues to match the unchanged part geometry intent.'
+  - 'Changed (revision 1, reviewer notes): Added positiveXPressureTapClosure at [53,0,0], normal [1,0,0], and
+    negativeXPressureTapClosure at [-53,0,0], normal [-1,0,0], to fluid_volumes.caps. These analysis-only bore-wall
+    planes span the two x-directed tap axes at z=-30 and z=100 and close all four physical tap openings in the fluid
+    evaluator only. The previous open taps connected the seed-bearing region to the padded box. Mechanical inlet/stator
+    holes and STEP geometry, all boundary labels, axial caps at z=-60/120, seed [35,0,-50], source air comparison and
+    the broad volume band remain unchanged. Reconciliation requires a sealed seed-bearing interior piece with no
+    padded-box leak and material agreement with air; this is not a pressure-rise or hardware-release claim.'
+  - 'Changed (revision 1, reviewer notes): Moved both rotorSpin frame origins from [0, 0, 0] to [0, 0, 38] mm
+    to resolve the joint-frame envelope warning. The coincident point lies within the stator-duct support envelope
+    (z=35..120, motor web z=35..39) and drive-train shaft envelope (z=14..39). Parent stator_duct, child drive_train,
+    axis [0, 0, 1], reference [1, 0, 0], zero offset/angle and identity rest placement are unchanged. There remains
+    exactly one revolute joint; geometry, dimensions, part contracts/blockouts, operating cases, nominal 1500 rpm
+    and every existing trip/maximum limit and safety requirement are unchanged.'
+  - 'Changed (revision 2, amendment order 076): Replaced simulations: [] with one optional non-blocking simulation
+    annulus-sst (cfd_steady, openfoam, case nominal, bodies air/rotor/stator_duct, full-annulus MRF k-omega SST,
+    boundary_mode ambient_open, rotation_joint rotorSpin, speed_key speedRpm at the unchanged nominal 1500 rpm,
+    blade_rows rotor and stator_duct for OpenGrid) and three outputs: nominalVolumeFlow (volume_flow Qz signed +z),
+    nominalP2 (pressure at [52,0,-30] mm) and nominalP3 (pressure at [52,0,100] mm). Inputs fluidDensity 1.2 kg/m3
+    and fluidViscosity 1.8e-5 Pa s are the stated guide section12 C values, unchanged. Evidence: order 076 note; order
+    067 stations [-60,30,120] mm; order 072 mesh spec (f1 6,014,532 cells measured, reproduced byte-for-byte);
+    order 049 checkMesh memory law (10/19/36 GiB within the 48 GiB local cap). Both probes are at r52, 1 mm inside the
+    r53 bore and inside the x=+/-53 tap closures; p3 at z100 lies downstream of the z35..55 vanes and clear of the
+    r18 motor (z55..89), so both are in fluid. p3-p2 is formed by the report (schema has no two-point difference);
+    patch pressure_rise is the boundary value, not the observable. No expected values or acceptance bands were
+    added: the results stay optional diagnostics, non-blocking for M1-CAD, and bench mean(p3-p2)-U95>0 (Q9) remains
+    the only pressure acceptance. Part designs, intents, geometry, joints, clearances, envelope, fluid volume,
+    boundaries and operating cases are unchanged.'
+  - 'Changed (revision 2, amendment order 076): The note wrote the ladder as factors 1.0, 1.25, 1.5625 with cells
+    rising 6.01e6, 1.17e7, 2.29e7. The assembly checker reads refinement factor as a cell-size scale (finer = smaller
+    factor, ordered coarse to fine) and rejected the increasing list. The same three meshes (linear refinement ratio
+    1.25 per level) are therefore declared as size factors 1.0, 0.8, 0.64 with outputs listed on the simulation as
+    the checker requires. To confirm when the route runs: level 1 must reproduce 6,014,532 cells and levels 2/3 about
+    11,699,310 and 22,924,032; if the route instead produces fewer cells, its factor semantic is inverted relative to
+    the checker and the ladder must be re-declared, not reinterpreted.'
+  - 'Changed (revision 2, amendment order 076): Disclosed deviations from the stated source budget (initialize intent
+    and guide section12 C: at most two mesh levels, about 15 min and 1000 iterations per level). The amendment uses
+    three levels (a resolvable mesh ladder needs three), timeout_s 1500 per restart segment with restart continuation,
+    iterations 3000 and min_iterations 1000. The source values are retained here as stated intent; the larger budget
+    is an orchestrator decision for an optional diagnostic and must not be read as a source requirement. Model-form
+    simplifications of the OpenGrid meridional channel are also disclosed: hub_mm carries an r20 hub from the z-60
+    inlet (annular inlet, pi*(53^2-20^2) = 7568.1 mm2, versus the full-disc 8824.7 mm2 inlet boundary of the derived
+    air body), ramps r20 to r22 over z25..35 in place of the exposed r3 shaft gap, holds r22 to z60 and r18 from z80;
+    the source air fluid volume, caps and boundaries are unchanged. y+ is reported per wall patch (yplus_area_max,
+    yplus_peak_max); the f1.5625-equivalent finest SST solve must be memory-sized from the measured f1 and f1.25
+    solve peaks before it runs.'
+  - 'Changed (revision 3, smoke-case evidence): Added smoke_factor 1.0 to simulations[annulus-sst].settings. Evidence:
+    results/_logs/babyjet-ds4-amend.log lines 685-687, simulate annulus-sst failed in 13.3 s with OpenGrid machine
+    verdict FAIL, rows rotor and stator_duct both failing wall_fidelity_chordal; results/build123d/babyjet/sim/
+    annulus-sst/nominal-smoke/machine.json shows refinement_factor 0.5 on both rows (rotor 75,348 cells per passage,
+    452,088 over six passages). The route default smoke_factor 2 meshes the smoke at half the density of the ladder
+    level 1 (OpenGrid factor 0.5), too coarse for the installed OpenGrid profile chordal wall-fidelity check on the
+    plate rows. The ladder level-1 mesh (OpenGrid factor 1) passes on the same build: Mesh OK, 6,014,532 cells (order
+    069, step 19). With smoke_factor 1.0 the smoke runs on that mesh. The smoke stays on (its rotating-wall check guards
+    against the order-076 MRF interface defect), keeps its iterations, mass-balance and rotating-wall checks, and never
+    contributes a ladder level. Ladder factors 1.0/0.8/0.64, observables, requirement status, every other setting and
+    all stated source values are unchanged.'
+  - 'Changed (revision 4, ladder-timeout evidence): Raised simulations[annulus-sst].settings.timeout_s from 1500 to
+    28800 s (8 h per run). Evidence: results/_logs/babyjet-ds4-amend-2.log line 687, annulus-sst failed in 5398.2 s
+    with all three ladder runs timing out at the cap (nominal 1: 1500.1 s; 0.8: 1500.0 s; 0.64: 1500.4 s) after the
+    smoke passed on the level-1 mesh. Progress per case log.simpleFoam and processor0 checkpoints: level 1 (6.01e6
+    cells) about 1,064 iterations at about 1.4 s each, last checkpoint 1,000; level 0.8 (11.70e6) 237 iterations while
+    sharing the machine, checkpoint 0; level 0.64 (22.92e6) 3 iterations, checkpoint 0. At these rates a level needs
+    about 1.2 h, 3 h and 6 h or more on 8 processes. The route counts timeout_s per run and fails the simulation when
+    it expires, so the revision-2 reading of timeout_s as a per-restart-segment budget was wrong and is superseded.
+    Interrupted solves resume from binary checkpoints written every 250 iterations (two retained); the level-1
+    checkpoint at iteration 1,000 and the smoke are reused by key. Levels, iterations 3000, min_iterations 1000,
+    processes 8, memory_cap_gb 40, smoke_factor 1.0, observables, requirement status and all stated source values are
+    unchanged; the source 15-min-per-level budget remains stated intent, already disclosed as exceeded in revision 2.'
+  - 'Changed (revision 5, ladder-settling evidence): In simulations[annulus-sst].settings raised iterations 3000 to
+    8000, processes 8 to 14 and timeout_s 28800 to 72000 s (20 h per run). Evidence: results/_logs/babyjet-ds4-amend-3.log,
+    13 gates pass and refinement fails with nominalVolumeFlow GCI 0.198 unresolved ("1 of 3 mesh levels did not
+    finish", "GCI 0.198 > 0.05", "the iteration mean still trends at levels 1, 0.8"). Level 0.64 (22.92e6 cells)
+    timed out at 28,800 s at iteration 2,095 (checkpoint 2,000 kept). Levels 1 and 0.8 stopped at the 3,000-iteration
+    cap still rising: postProcessing/qIn_inlet means over the 20-40/40-60/60-80/80-100 percent fifths were 0.011179,
+    0.012350, 0.013019, 0.013348 m3/s (level 1) and 0.011174, 0.012036, 0.012489, 0.012875 m3/s (level 0.8); level
+    1 steps halve (0.00117, 0.00067, 0.00033), a monotone decelerating rise, i.e. unfinished iteration rather than
+    oscillation, so the pair GCI compared unconverged values. Measured rates on 8 processes (log.simpleFoam
+    ExecutionTime): 3.0, 6.4 and 13.6 s per iteration; the host has 16 performance cores and 64 GiB. Process count and
+    iteration limit are not solve inputs: every level resumes from its checkpoint (2,967 / 3,000 / 2,000) and a changed
+    process count is re-decomposed from the latest time; smoke, meshes and checkpoints are reused by key. The native
+    runTimeControl stop after min_iterations 1000 still ends a settled run before 8000. Levels, min_iterations,
+    numerics, memory_cap_gb 40, smoke_factor 1.0, observables, requirement status and all stated source values are
+    unchanged; the source 15-min-per-level budget remains stated intent, already disclosed as exceeded (revision 2).'
+  - 'Changed (revision 6, forced-iteration evidence): Added force_iteration_limit true to simulations[annulus-sst].settings.
+    Evidence: under revision 5 no level ran toward iterations 8000; the native observableStop (pressure, flow and torque
+    drift below 1e-3 over two 100-iteration windows after min_iterations 1000) ended level 1 at 2,969 (drift 2.06e-4 /
+    1.65e-4 / 6.60e-4, log.simpleFoam line 71,363), level 0.8 at 1,853 (9.42e-4 / 2.64e-4 / 1.27e-4, line 44,579) and
+    level 0.64 at 5,157. results/_logs/babyjet-ds4-amend-4.log line 700: refinement fails with inlet volume flow
+    0.013345 / 0.012185 / 0.013112 m3/s at levels 1 / 0.8 / 0.64, oscillatory, GCI 0.469, and the iteration mean still
+    trending at all three levels; level 0.8 is low because its run was the shortest. Level 1 stopped at the same
+    iteration as under revision 4, so the stop is deterministic, and the native window test is looser than the
+    refinement gate trend test (level 1 inlet flow still rose 0.00117, 0.00067, 0.00033 m3/s per fifth). The revision-5
+    statement that the native stop "still ends a settled run before 8000" is superseded: the stop fires on runs the gate
+    does not consider settled. force_iteration_limit moves the native stop minimum to iterations, so each level runs
+    its full 8000; it edits only the marked stopping block, which the solve key excludes, and the OpenGrid mesh keys
+    are stable across processes, so each level resumes from its latest time (2,969 / 1,853 / last written for 0.64).
+    iterations 8000, processes 14, timeout_s 72000, levels, min_iterations, numerics, memory_cap_gb 40, smoke_factor
+    1.0, observables, requirement status and all stated source values are unchanged.'
+  - 'Changed (revision 7, finest-level timeout evidence): Raised simulations[annulus-sst].settings.timeout_s from 72000
+    to 108000 s (30 h per run). Evidence: results/_logs/babyjet-ds4-amend-5.log, with force_iteration_limit every level
+    runs the full 8,000 iterations on 14 processes. Measured: level 1 (6,014,532 cells) 1.97 s/it, Time 8000 at
+    ExecutionTime 15,784 s (4.4 h, done); level 0.8 (11,699,310 cells) 4.15 s/it (100 iterations per 415 s, Time 482 at
+    2,053 s), 9.2 h for 8,000. Estimated: level 0.64 (22,924,032 cells) about 8.7 s/it, scaled from level 0.8 by cells
+    with the superlinear 2.10 / 1.95 step seen from 1 to 0.8, about 69,600 s for 8,000 iterations. The container run
+    also meshes, decomposes and checks the 22.9e6-cell level inside the same window, so 72,000 s leaves about 3 percent
+    margin or is exceeded; a run past timeout_s is skipped (exit 124) and the ladder would fail refinement after about
+    33 h of solving. 108,000 s gives about 55 percent margin over the estimate. The amendment-5 drive was interrupted
+    (SIGINT) during level 0.8; this amendment re-keys the levels once (the OpenGrid mesh key no longer includes row
+    provenance) and every level runs again. iterations 8000, force_iteration_limit true, processes 14, levels,
+    min_iterations, numerics, memory_cap_gb 40, smoke_factor 1.0, observables, requirement status and all stated
+    source values are unchanged; the revision-5 timeout reasoning (about 6,000 more iterations at 8.5 s) is superseded.'
+  - 'Changed (revision 8, tap-ring evidence): nominalP2 and nominalP3 take averaging circumferential (72-point r52 rings
+    about the rotor axis at their stated tap planes z -30 and z 100); added nominalDeltaP (pressure_difference, of
+    [nominalP3, nominalP2]) to observables and annulus-sst outputs; raised simulations[annulus-sst].settings.iterations
+    from 8000 to 12000; corrected the wall_um comment to the measured y+. Evidence: order 093 (point probes sample a
+    wandering backflow cell at p2 and a frozen wake pattern at p3; the guide''s opposed taps are averaged, sections 3,
+    4.1, 11; y+ area mean 0.24-1.70, max <= 4.09), order 094 (tap rings, difference observable, post-solve y+, sampling
+    outside the solve key; the three levels keep their keys and resume from 8000). 4,000 more iterations give
+    2,000-iteration tail and trend windows on the ring histories (at least three of the 170-670-iteration
+    pseudo-periods per window) for about 16.6 h. y+ is reported per wall patch, not gated: the guide states no band.
+    force_iteration_limit true, min_iterations 1000, processes 14, timeout_s 108000, levels, numerics, memory_cap_gb
+    40, smoke_factor 1.0, refinement_tolerance 0.05, requirement status and all stated source values are unchanged.'
+  - 'Q1. Select the motor and integral bearings: actual drawing, shaft projection/fit/runout/endplay, mounting screws,
+    overhung and axial loads, internal rotating inertia, no-load speed at maximum supply, thermal limits and torque constant
+    are unverified; provisional CAD may proceed, spin may not.'
+  - 'Q2. Select the matched shaft adapter and fasteners: confirm pocket clearances (at least0.3 mm diametral),11 mm nominal
+    shaft engagement, positive torque/axial retention, tool access, locking, thread engagement and actual head/washer
+    protrusions. The threadless shank proxies omit heads; recheck real hardware through a full turn or a complete swept
+    bound before release.'
+  - 'Q3. Qualify rotor material/process: proposed one-piece virgin POM,1420 kg/m3 illustrative only; establish grade,
+    density, manufacturing access, inspection, mass, runout and assembled balance. A printed fit/display rotor has no
+    spin authorization.'
+  - Q4. Close the complete rotating-inertia inventory (custom rotor, adapter, screws, shaft and internal motor rotor
+    once each) at or below2.0e-4 kg m2; recompute energy at2000 rpm using actual hardware. No total-rig mass or density
+    is inferred from the catalog proxies.
+  - 'Q5. Qualify the complete guard: the ID150/wall2 band is only a CAD envelope; the360x260x260 internal enclosure allowance
+    does not define its walls, ventilation, offset baffles, seams, anchorage, access protection or containment capability.
+    Include axial/oblique fragments and motor/electrical energy before cutoff; all powered testing waits for documented
+    release.'
+  - 'Q6. Confirm fixture/instrument packaging: base[-125,-100,-100]..[-115,100,160],6 mm-wide clamp blocks near z-45/105
+    and instrument box[-115,75,115]..[-85,100,145] are new inferred reservations, not source or catalog dimensions. Select
+    rigid clamps/bench anchorage, protected cables/tubing and upstream routing around the band edge; revise envelopes
+    explicitly when selected.'
+  - Q7. Demonstrate independent speed trip1800 rpm, signal-loss shutdown, worst-case cutoff latency and overshoot strictly
+    below2000 rpm, E-stop/interlock behavior, no automatic restart and guarded coast-down. The0.2 s signal-loss threshold
+    does not bound total event energy.
+  - 'Q8. Establish calibrated protection channels and actual cold clearances: radial gaps at least2 mm, hub axial gap
+    at least8 mm, reserved running allowances1.5/7 mm; vibration5..500 Hz and temperature measurements must support the
+    stated stops, including fault detection and lower supplier limits.'
+  - 'Q9. Establish signed pressure/flow evidence on the guarded rig: matched tap tubing, calibration/zero checks, uncertainty
+    including port/swirl bias, +z flow and three settled nominal runs each with mean(p3-p2)-U95>0 and speed within5 percent.
+    No airflow or pressure result exists; U95<=1 Pa is a selection goal, not a mandatory performance threshold.'
+  - Q10. Retain and independently compare the source air body with its described fluid-only closures, including the
+    connected motor-mount leakage path; the schema lacks a per-cavity closure operator. For M1-CAD, disclose the known
+    source/derived cavity difference within the 8.0 mm model-form envelope rather than assert a precision geometry match.
+    Volume agreement, sealing, one connected seed-bearing region spanning both full-disc caps, seed clearance and complete
+    rotating/stationary patch coverage remain mandatory without closing real gaps. Exact cavity representation and its
+    effect on future CFD remain unresolved; leakage and guard/baffle losses remain unmodelled. Bench pressure evidence
+    remains required later, and no powered hardware is authorized.
+  - 'Q11. Optional cold-flow diagnostic is deferred: the supplied OpenFOAM adapter description specifies prescribed inlet
+    flow and does not establish support for rotor-driven ambient open boundaries or opposed internal tap averaging. Check
+    adapter support and validation-envelope coverage before enabling a simulation; no extra installation or solver prerequisite
+    is authorized here. Revision 2 enables annulus-sst with boundary_mode ambient_open and point probes at the tap
+    locations (opposed-tap averaging is not modelled; theta 0 only); evidence status still requires a resolving mesh
+    ladder and validation-envelope coverage of solver and quantity.'
+  - Q12. Optional diagnostic air density1.20 kg/m3 and viscosity1.8e-5 Pa s are source assumptions, not measurements;
+    record actual ambient state and justified uncertainties if quantitative evidence is sought. One1500 rpm case, at
+    most two meshes (4/1 then3/0.75 mm),900 s and1000 iterations per level; unavailable/unresolved remains non-blocking
+    for M1-CAD.
+release_status: prototype

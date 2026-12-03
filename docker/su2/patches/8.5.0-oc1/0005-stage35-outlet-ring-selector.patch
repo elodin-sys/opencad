@@ -1,0 +1,399 @@
+diff --git a/SU2_CFD/src/interfaces/CInterface.cpp b/SU2_CFD/src/interfaces/CInterface.cpp
+index 2931410..a3a72a6 100644
+--- a/SU2_CFD/src/interfaces/CInterface.cpp
++++ b/SU2_CFD/src/interfaces/CInterface.cpp
+@@ -454,15 +454,15 @@ void CInterface::AllgatherAverage(CSolver *donor_solution, CSolver *target_solut
+   BuffAvgOmegaDonor                   = new su2double[nSpanSize];
+   BuffMarkerDonor                     = new int[size];
+ 
+-  for (iSpan=0;iSpan<nSpanSize;iSpan++){
+-    BuffAvgDensityDonor[iSpan]        = -1.0;
+-    BuffAvgPressureDonor[iSpan]       = -1.0;
+-    BuffAvgNormalVelDonor[iSpan]      = -1.0;
+-    BuffAvgTangVelDonor[iSpan]        = -1.0;
+-    BuffAvg3DVelDonor[iSpan]          = -1.0;
+-    BuffAvgNuDonor[iSpan]             = -1.0;
+-    BuffAvgKineDonor[iSpan]           = -1.0;
+-    BuffAvgOmegaDonor[iSpan]          = -1.0;
++  for (int iEntry = 0; iEntry < nSpanSize; ++iEntry){
++    BuffAvgDensityDonor[iEntry]        = -1.0;
++    BuffAvgPressureDonor[iEntry]       = -1.0;
++    BuffAvgNormalVelDonor[iEntry]      = -1.0;
++    BuffAvgTangVelDonor[iEntry]        = -1.0;
++    BuffAvg3DVelDonor[iEntry]          = -1.0;
++    BuffAvgNuDonor[iEntry]             = -1.0;
++    BuffAvgKineDonor[iEntry]           = -1.0;
++    BuffAvgOmegaDonor[iEntry]          = -1.0;
+   }
+ 
+   for (iSize=0; iSize<size;iSize++){
+diff --git a/SU2_CFD/src/output/CTurboOutput.cpp b/SU2_CFD/src/output/CTurboOutput.cpp
+index 2d7e013..a173f14 100644
+--- a/SU2_CFD/src/output/CTurboOutput.cpp
++++ b/SU2_CFD/src/output/CTurboOutput.cpp
+@@ -84,7 +84,7 @@ void CTurbomachineryState::ComputeState(CFluidModel& fluidModel, const CTurbomac
+   su2double tangVel2 = TangVelocity * TangVelocity;
+   RelVelocity.assign(Velocity.begin(), Velocity.end());
+   RelVelocity[1] -= TangVelocity;
+-  su2double relVel2 = GetRelVelocityValue();
++  su2double relVel2 = GetRelVelocityValue() * GetRelVelocityValue();
+   FlowAngle = atan(RelVelocity[1] / RelVelocity[0]);
+   RelMach.assign(RelVelocity.begin(), RelVelocity.end());
+   std::for_each(RelMach.begin(), RelMach.end(), [&](su2double& el) { el /= soundSpeed; });
+@@ -265,6 +265,8 @@ void CTurbomachineryStagePerformance::ComputeCompressorStagePerformance(const CT
+   fluidModel.SetTDState_Ps(OutState.GetPressure(), InState.GetEntropy());
+   su2double enthalpyOutIs = fluidModel.GetStaticEnergy() + OutState.GetPressure() / fluidModel.GetDensity();
+   su2double totEnthalpyOutIs = enthalpyOutIs + 0.5 * OutState.GetVelocityValue() * OutState.GetVelocityValue();
++  su2double tangVel = OutState.GetTangVelocity();
++  su2double relVelOutIs2 = 2 * (OutState.GetRothalpy() - enthalpyOutIs) + tangVel * tangVel;
+ 
+   /*--- Compute compressor stage performance ---*/
+   NormEntropyGen = (OutState.GetEntropy() - InState.GetEntropy()) / InState.GetEntropy();
+@@ -273,4 +275,7 @@ void CTurbomachineryStagePerformance::ComputeCompressorStagePerformance(const CT
+   TotalTotalEfficiency = (totEnthalpyOutIs - InState.GetTotalEnthalpy()) / EulerianWork;
+   TotalStaticPressureRatio = OutState.GetPressure() / InState.GetTotalPressure();
+   TotalTotalPressureRatio = OutState.GetTotalPressure() / InState.GetTotalPressure();
++  TotalPressureLoss = (InState.GetTotalRelPressure() - OutState.GetTotalRelPressure()) /
++                      (InState.GetTotalRelPressure() - InState.GetPressure());
++  KineticEnergyLoss = 2 * (OutState.GetEnthalpy() - enthalpyOutIs) / relVelOutIs2;
+ }
+\ No newline at end of file
+diff --git a/SU2_CFD/src/solvers/CEulerSolver.cpp b/SU2_CFD/src/solvers/CEulerSolver.cpp
+index c58f96c..e1f6e2d 100644
+--- a/SU2_CFD/src/solvers/CEulerSolver.cpp
++++ b/SU2_CFD/src/solvers/CEulerSolver.cpp
+@@ -37,6 +37,88 @@
+ #include "../../include/numerics_simd/CNumericsSIMD.hpp"
+ #include "../../include/output/CTurboOutput.hpp"
+ 
++#include <cmath>
++#include <limits>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++
++namespace {
++// Scratch Stage 35 ideal-gas ring experiment. The sign is equivalent to the pressure-root discriminant.
++struct Stage35RingMargin {
++  bool assessed = false;
++  double value = 0.0;
++  double tolerance = 0.0;
++};
++Stage35RingMargin stage35RingMargin(double gamma, double m, double j, double t, double r, double e) {
++  if (!(gamma > 1.0 && m > 0.0)) return {};
++  const double cpOverR = gamma / (gamma - 1.0);
++  const double b = cpOverR * (j / m);
++  const double critical = b * b / (4.0 * (cpOverR - 0.5));
++  const double ut = t / m, ur = r / m;
++  const double cross = 0.5 * (ut * ut + ur * ur);
++  const double h = e / m;
++  const double value = critical - h + cross;
++  const double tolerance = 64.0 * std::numeric_limits<double>::epsilon() * (critical + std::abs(h) + cross);
++  if (!(std::isfinite(value) && std::isfinite(tolerance))) return {};
++  return {true, value, tolerance};
++}
++
++struct GilesCall {
++  unsigned long serial = 0, outer = 0, inner = 0;
++  const char* marker = nullptr;
++};
++
++struct GilesObserver {
++  static constexpr unsigned long max_records = 16384;
++  bool enabled = false, opened = false, overflow = false;
++  unsigned long serial = 0, records = 0;
++  std::FILE* file = nullptr;
++
++  GilesObserver() {
++    const char* option = std::getenv("OPENGRID_GILES_TRACE");
++    enabled = option && std::strcmp(option, "1") == 0;
++  }
++  GilesCall begin(const CConfig* config, int rank, const char* marker) {
++    if (!enabled || !marker || config->GetiZone() != 1 || config->GetOuterIter() > 8 ||
++        omp_get_max_threads() != 1) return {};
++    if (!opened) {
++      opened = true;
++      char path[96];
++      std::snprintf(path, sizeof(path), "/capture/giles-trace-rank-%d.tsv", rank);
++      file = std::fopen(path, "wx");
++      if (file) std::fprintf(file, "GILES_TRACE_V1\t%d\n", rank);
++      else std::perror(path);
++    }
++    if (!file) return {};
++    return {++serial, config->GetOuterIter(), config->GetInnerIter(), marker};
++  }
++  template<typename... Values>
++  void emit(const GilesCall& call, int span, const char* event, const Values&... values) {
++    if (!call.serial || overflow) return;
++    if (records == max_records) { overflow = true; return; }
++    ++records;
++    std::fprintf(file, "%lu\t%lu\t%lu\t%s\t%d\t%s", call.serial, call.outer, call.inner, call.marker, span, event);
++    const double data[] = {static_cast<double>(SU2_TYPE::GetValue(values))...};
++    for (double value : data) std::fprintf(file, "\t%.17g", value);
++    std::fputc('\n', file);
++  }
++  ~GilesObserver() {
++    if (file) {
++      std::fprintf(file, "END\t%lu\t%d\n", records, int(overflow));
++      if (std::ferror(file) || std::fflush(file) != 0) std::perror("Giles trace write");
++      std::fclose(file);
++    }
++  }
++};
++
++GilesObserver& gilesObserver() {
++  static GilesObserver observer;
++  return observer;
++}
++bool monitoredRing(unsigned short span) { return span >= 65 && span <= 76; }
++} // namespace
++
+ 
+ CEulerSolver::CEulerSolver(CGeometry *geometry, CConfig *config,
+                            unsigned short iMesh, const bool navier_stokes) :
+@@ -6208,6 +6290,10 @@ void CEulerSolver::BC_Giles(CGeometry *geometry, CSolver **solver_container, CNu
+   unsigned short  iZone     = config->GetiZone();
+   bool implicit             = (config->GetKind_TimeIntScheme() == EULER_IMPLICIT);
+   string Marker_Tag         = config->GetMarker_All_TagBound(val_marker);
++  auto& trace = gilesObserver();
++  const auto call = trace.begin(config, rank, nDim == 3 && Marker_Tag == "outlet" ? "outlet" :
++                                             nDim == 3 && Marker_Tag == "mixin2" ? "mixin2" : nullptr);
++  if (call.serial) trace.emit(call, -1, "BC", val_marker);
+   bool viscous              = config->GetViscous();
+   const bool ideal_gas = config->GetKind_FluidModel() == STANDARD_AIR ||
+                          config->GetKind_FluidModel() == IDEAL_GAS;
+@@ -6274,6 +6360,8 @@ void CEulerSolver::BC_Giles(CGeometry *geometry, CSolver **solver_container, CNu
+   }
+ 
+   for (iSpan= 0; iSpan < nSpanWiseSections ; iSpan++){
++    const bool watched = call.serial && monitoredRing(iSpan);
++    unsigned long sonic = 0, reset = 0;
+     /*--- Compute under relaxation for the Hub and Shroud Avg and Fourier Coefficient---*/
+     if(nDim == 3){
+       if(SpanWiseValues[iSpan] <= SpanWiseValues[0] + deltaSpan){
+@@ -6299,6 +6387,9 @@ void CEulerSolver::BC_Giles(CGeometry *geometry, CSolver **solver_container, CNu
+     GetFluidModel()->SetTDState_Prho(AveragePressure[val_marker][iSpan], AverageDensity[val_marker][iSpan]);
+     AverageSoundSpeed = GetFluidModel()->GetSoundSpeed();
+     AverageTurboMach[0] = AverageTurboVelocity[val_marker][iSpan][0]/AverageSoundSpeed;
++    if (watched)
++      trace.emit(call, iSpan, "RING", SpanWiseValues[iSpan], relfacAvg, relfacFou, AveragePressure[val_marker][iSpan],
++                 AverageDensity[val_marker][iSpan], AverageTurboVelocity[val_marker][iSpan][0], AverageSoundSpeed, AverageTurboMach[0]);
+     AverageTurboMach[1] = AverageTurboVelocity[val_marker][iSpan][1]/AverageSoundSpeed;
+ 
+     if(dynamic_grid){
+@@ -6445,6 +6536,11 @@ void CEulerSolver::BC_Giles(CGeometry *geometry, CSolver **solver_container, CNu
+       GetFluidModel()->SetTDState_Prho(AveragePressure[val_marker][iSpan], AverageDensity[val_marker][iSpan]);
+       AverageSoundSpeed = GetFluidModel()->GetSoundSpeed();
+       conv_numerics->GetCharJump(AverageSoundSpeed, AverageDensity[val_marker][iSpan], deltaprim, c_avg);
++      if (watched) {
++        trace.emit(call, iSpan, "MIX_INPUT", deltaprim[0], deltaprim[1], deltaprim[2], deltaprim[3], deltaprim[4],
++                   AverageTurboVelocity[val_marker][iSpan][1], AverageTurboVelocity[val_marker][iSpan][2]);
++        trace.emit(call, iSpan, "MIX_CHAR", c_avg[0], c_avg[1], c_avg[2], c_avg[3], c_avg[4]);
++      }
+       break;
+ 
+     case MIXING_IN_1D: case MIXING_OUT_1D:
+@@ -6494,6 +6590,7 @@ void CEulerSolver::BC_Giles(CGeometry *geometry, CSolver **solver_container, CNu
+       else
+       {
+         c_avg[4] = -2.0*(AveragePressure[val_marker][nSpanWiseSections]-Pressure_e);
++        if (watched) trace.emit(call, iSpan, "OUT_INPUT", AveragePressure[val_marker][nSpanWiseSections], Pressure_e, c_avg[4]);
+       }
+       break;
+ 
+@@ -6584,6 +6681,8 @@ void CEulerSolver::BC_Giles(CGeometry *geometry, CSolver **solver_container, CNu
+       GetFluidModel()->SetTDState_Prho(AveragePressure[val_marker][iSpan], AverageDensity[val_marker][iSpan]);
+       AverageSoundSpeed = GetFluidModel()->GetSoundSpeed();
+       conv_numerics->GetCharJump(AverageSoundSpeed, AverageDensity[val_marker][iSpan], deltaprim, cj);
++      const bool witness = watched && iVertex == 0;
++      if (witness) trace.emit(call, iSpan, "CJ", geometry->nodes->GetGlobalIndex(iPoint), cj[0], cj[1], cj[2], cj[3], cj[4]);
+ 
+ 
+       pitch      = geometry->GetMaxAngularCoord(val_marker, iSpan) - geometry->GetMinAngularCoord(val_marker,iSpan);
+@@ -6755,11 +6854,13 @@ void CEulerSolver::BC_Giles(CGeometry *geometry, CSolver **solver_container, CNu
+         else{
+           delta_c[3] = cj[3];
+           delta_c[4] = relfacAvg*c_avg[4] + relfacFou*dcjs[4];
++          if (witness) trace.emit(call, iSpan, "OUT_PRE", delta_c[4]);
+         }
+ 
+ 
+         /*--- Automatically impose supersonic autoflow ---*/
+         if (abs(AverageTurboMach[0]) > 1.0000){
++          if (watched) ++sonic;
+           delta_c[0] = 0.0;
+           delta_c[1] = 0.0;
+           delta_c[2] = 0.0;
+@@ -6774,6 +6875,7 @@ void CEulerSolver::BC_Giles(CGeometry *geometry, CSolver **solver_container, CNu
+         break;
+       }
+ 
++      if (witness) trace.emit(call, iSpan, "APPLIED", delta_c[0], delta_c[1], delta_c[2], delta_c[3], delta_c[4]);
+       /*--- Compute primitive jump from characteristic variables  ---*/
+       for (iVar = 0; iVar < nVar; iVar++)
+       {
+@@ -6804,6 +6906,8 @@ void CEulerSolver::BC_Giles(CGeometry *geometry, CSolver **solver_container, CNu
+       }
+ 
+       if(Pressure_b <= 0.0 || Density_b <= 0.0 ){
++        if (watched && ++reset == 1)
++          trace.emit(call, iSpan, "FIRST_RESET", geometry->nodes->GetGlobalIndex(iPoint), Pressure_b, Density_b, Pressure_i, Density_i);
+         Pressure_b = Pressure_i;
+         Density_b = Density_i;
+         Velocity2_b = 0.0;
+@@ -6813,6 +6917,7 @@ void CEulerSolver::BC_Giles(CGeometry *geometry, CSolver **solver_container, CNu
+         }
+       }
+ 
++      if (witness) trace.emit(call, iSpan, "FACE", Pressure_b, Density_b);
+       GetFluidModel()->SetTDState_Prho(Pressure_b, Density_b);
+       Energy_b = GetFluidModel()->GetStaticEnergy() + 0.5*Velocity2_b;
+       Temperature_b= GetFluidModel()->GetTemperature();
+@@ -6917,6 +7022,7 @@ void CEulerSolver::BC_Giles(CGeometry *geometry, CSolver **solver_container, CNu
+ 
+     }
+     END_SU2_OMP_FOR
++    if (watched) trace.emit(call, iSpan, "COUNTS", geometry->GetnVertexSpan(val_marker,iSpan), sonic, reset);
+   }
+ 
+   /*--- Free locally allocated memory ---*/
+@@ -9022,6 +9128,17 @@ void CEulerSolver::TurboAverageProcess(CSolver **solver, CGeometry *geometry, CC
+   const auto average_process = config->GetKind_AverageProcess();
+   const auto performance_average_process = config->GetKind_PerformanceAverageProcess();
+   const auto iZone     = config->GetiZone();
++  auto& trace = gilesObserver();
++  const auto call = trace.begin(config, rank, nDim == 3 ? (marker_flag == OUTFLOW ? "outlet" : "mixin2") : nullptr);
++  if (call.serial) trace.emit(call, -1, "AVG", marker_flag);
++  const char* ringMode = std::getenv("OPENGRID_STAGE35_RING_MODE");
++  const bool localArea = ringMode && std::strcmp(ringMode, "area") == 0;
++  const bool localAudit = ringMode && std::strcmp(ringMode, "audit") == 0;
++  const bool ringExperiment = (localArea || localAudit) && nDim == 3 && iZone == 1 && config->GetnZone() == 2 &&
++                              marker_flag == OUTFLOW && config->GetKind_FluidModel() == IDEAL_GAS &&
++                              config->GetKind_TurboMachinery(iZone) == TURBOMACHINERY_TYPE::AXIAL &&
++                              config->GetKind_GridMovement() == NO_MOVEMENT && !config->GetSpatialFourier() &&
++                              average_process == MIXEDOUT && performance_average_process == MIXEDOUT;
+   const bool turbulent = (config->GetKind_Turb_Model() != TURB_MODEL::NONE);
+   const bool spalart_allmaras = (config->GetKind_Turb_Model() == TURB_MODEL::SA);
+   const bool menter_sst       = (config->GetKind_Turb_Model() == TURB_MODEL::SST);
+@@ -9194,12 +9311,34 @@ void CEulerSolver::TurboAverageProcess(CSolver **solver, CGeometry *geometry, CC
+             /*--- Compute the averaged value for the boundary of interest for the span of interest ---*/
+ 
+             const bool belowMachLimit = (abs(MachTest)< config->GetAverageMachLimit());
++            const bool watched = call.serial && (monitoredRing(iSpan) || iSpan == nSpanWiseSections) &&
++                                 config->GetMarker_All_TagBound(iMarker) == call.marker;
+             su2double avgDensity{0}, avgPressure{0}, avgKine{0}, avgOmega{0}, avgNu{0}, avgVelocity[MAXNDIM] = {0};
+             for (auto iVar = 0u; iVar<nVar; iVar++){
+               AverageFlux[iMarker][iSpan][iVar]   = TotalFluxes[iVar]/TotalArea;
+               SpanTotalFlux[iMarker][iSpan][iVar] = TotalFluxes[iVar];
+             }
+ 
++            bool useRingArea = false;
++            if (ringExperiment && iSpan < nSpanWiseSections && config->GetMarker_All_Giles(iMarker) &&
++                config->GetMarker_All_TagBound(iMarker) == "outlet" && config->GetKind_Data_Giles("outlet") == STATIC_PRESSURE_1D) {
++              const auto* flux = AverageFlux[iMarker][iSpan];
++              Stage35RingMargin head;
++              if (!belowMachLimit) {
++                head = stage35RingMargin(SU2_TYPE::GetValue(Gamma), SU2_TYPE::GetValue(flux[0]), SU2_TYPE::GetValue(flux[1]),
++                                         SU2_TYPE::GetValue(flux[2]), SU2_TYPE::GetValue(flux[3]), SU2_TYPE::GetValue(flux[4]));
++              }
++              useRingArea = localArea && head.assessed && head.value < -head.tolerance;
++              if (call.serial)
++                trace.emit(call, iSpan, "SELECTOR", flux[0], flux[1], flux[2], flux[3], flux[4], belowMachLimit,
++                           head.assessed, head.value, head.tolerance, localArea, useRingArea);
++            }
++            if (watched) {
++              trace.emit(call, iSpan, "OLD", iMarker, TotalArea, MachTest, belowMachLimit,
++                         OldAveragePressure[iMarker][iSpan], OldAverageDensity[iMarker][iSpan], OldAverageTurboVelocity[iMarker][iSpan][0]);
++              const auto* flux = AverageFlux[iMarker][iSpan];
++              trace.emit(call, iSpan, "FLUX", flux[0], flux[1], flux[2], flux[3], flux[4]);
++            }
+             switch (average_process)
+             {
+             case ALGEBRAIC:
+@@ -9250,7 +9389,8 @@ void CEulerSolver::TurboAverageProcess(CSolver **solver, CGeometry *geometry, CC
+               /*--- compute mixed-out average ---*/
+               avgDensity = TotalAreaDensity / TotalArea;
+               avgPressure = TotalAreaPressure / TotalArea;
+-              if (belowMachLimit) {
++              if (watched) trace.emit(call, iSpan, "AREA", avgPressure, avgDensity);
++              if (belowMachLimit || useRingArea) {
+                 for (auto iDim = 0u; iDim < nDim; iDim++)
+                   avgVelocity[iDim] = TotalAreaVelocity[iDim] / TotalArea;
+                 if (turbulent) {
+@@ -9262,6 +9402,7 @@ void CEulerSolver::TurboAverageProcess(CSolver **solver, CGeometry *geometry, CC
+                 auto val_init_pressure = OldAveragePressure[iMarker][iSpan];
+                 MixedOut_Average (config, val_init_pressure, AverageFlux[iMarker][iSpan], AverageTurboNormal, avgPressure, avgDensity);
+                 avgVelocity[0]         = ( AverageFlux[iMarker][iSpan][1] - avgPressure) / AverageFlux[iMarker][iSpan][0];
++                if (watched) trace.emit(call, iSpan, "ROOT", val_init_pressure, avgPressure, avgDensity);
+                 for (auto iDim = 2; iDim < nDim +1;iDim++)
+                   avgVelocity[iDim-1]  = AverageFlux[iMarker][iSpan][iDim] / AverageFlux[iMarker][iSpan][0];
+ 
+@@ -9269,6 +9410,7 @@ void CEulerSolver::TurboAverageProcess(CSolver **solver, CGeometry *geometry, CC
+                   val_init_pressure = TotalAreaPressure / TotalArea;
+                   MixedOut_Average (config, val_init_pressure, AverageFlux[iMarker][iSpan], AverageTurboNormal, avgPressure, avgDensity);
+                   avgVelocity[0]          = ( AverageFlux[iMarker][iSpan][1] - avgPressure) / AverageFlux[iMarker][iSpan][0];
++                  if (watched) trace.emit(call, iSpan, "RETRY", val_init_pressure, avgPressure, avgDensity);
+                   for (auto iDim = 2; iDim < nDim +1;iDim++)
+                     avgVelocity[iDim-1]   = AverageFlux[iMarker][iSpan][iDim] / AverageFlux[iMarker][iSpan][0];
+                 }
+@@ -9290,7 +9432,7 @@ void CEulerSolver::TurboAverageProcess(CSolver **solver, CGeometry *geometry, CC
+             }
+             AverageDensity[iMarker][iSpan] = avgDensity;
+             AveragePressure[iMarker][iSpan] = avgPressure;
+-            if ((average_process == MIXEDOUT) && !belowMachLimit) {
++            if ((average_process == MIXEDOUT) && !belowMachLimit && !useRingArea) {
+               for (auto iDim = 0u; iDim < nDim; iDim++) AverageTurboVelocity[iMarker][iSpan][iDim] = avgVelocity[iDim];
+             } else {
+               ComputeTurboVelocity(avgVelocity, AverageTurboNormal , AverageTurboVelocity[iMarker][iSpan], marker_flag, config->GetKind_TurboMachinery(iZone));
+@@ -9305,6 +9447,7 @@ void CEulerSolver::TurboAverageProcess(CSolver **solver, CGeometry *geometry, CC
+             const bool nanSolution = (std::isnan(AverageDensity[iMarker][iSpan]) || std::isnan(AveragePressure[iMarker][iSpan]));
+             const bool negSolution = (AverageDensity[iMarker][iSpan] < 0.0 || AveragePressure[iMarker][iSpan] < 0.0);
+             if (nanSolution || negSolution){
++              if (watched) trace.emit(call, iSpan, "RESTORE", nanSolution, negSolution);
+               if (nanSolution)
+                 cout<<"nan in mixing process routine for iSpan: " << iSpan<< " in marker " << config->GetMarker_All_TagBound(iMarker)<< endl;
+               else
+@@ -9323,9 +9466,13 @@ void CEulerSolver::TurboAverageProcess(CSolver **solver, CGeometry *geometry, CC
+ 
+             /*--- to avoid back flow ---*/
+             if (AverageTurboVelocity[iMarker][iSpan][0] < 0.0){
++              if (watched) trace.emit(call, iSpan, "REVERSE", AverageTurboVelocity[iMarker][iSpan][0]);
+               AverageTurboVelocity[iMarker][iSpan][0]       = soundSpeed*config->GetAverageMachLimit();
+             }
+ 
++            if (watched)
++              trace.emit(call, iSpan, "FINAL", AveragePressure[iMarker][iSpan], AverageDensity[iMarker][iSpan],
++                         OldAverageTurboVelocity[iMarker][iSpan][0], AverageTurboVelocity[iMarker][iSpan][0]);
+             /*--- compute cartesian average Velocity ---*/
+             ComputeBackVelocity(AverageTurboVelocity[iMarker][iSpan], AverageTurboNormal , AverageVelocity[iMarker][iSpan], marker_flag, config->GetKind_TurboMachinery(iZone));
+ 
+@@ -9346,11 +9493,16 @@ void CEulerSolver::TurboAverageProcess(CSolver **solver, CGeometry *geometry, CC
+ 
+             auto TurboVel = (marker_flag == INFLOW) ? TurboVelocityIn[iMarkerTP - 1][iSpan] : TurboVelocityOut[iMarkerTP - 1][iSpan];
+ 
+-            if (performance_average_process == MIXEDOUT) {
++            if (performance_average_process == MIXEDOUT && !useRingArea) {
+               for (auto iDim = 0u; iDim < nDim; iDim++) TurboVel[iDim] = avgVelocity[iDim];
+             } else {
+               ComputeTurboVelocity(avgVelocity, AverageTurboNormal , TurboVel, marker_flag, config->GetKind_TurboMachinery(iZone));
+             }
++            if (useRingArea && call.serial)
++              trace.emit(call, iSpan, "AREA_RESULT", avgPressure, avgDensity, avgVelocity[0], avgVelocity[1], avgVelocity[2],
++                         AverageTurboNormal[0], AverageTurboNormal[1], AverageTurboVelocity[iMarker][iSpan][0],
++                         AverageTurboVelocity[iMarker][iSpan][1], AverageTurboVelocity[iMarker][iSpan][2],
++                         TurboVel[0], TurboVel[1], TurboVel[2]);
+           }
+         }
+       } // iMarkerTP
+@@ -9565,9 +9717,8 @@ void CEulerSolver::GatherInOutAverageValues(CConfig *config, CGeometry *geometry
+     SU2_MPI::Gather(TurbPerfIn, n1, MPI_DOUBLE, TotTurbPerfIn, n1, MPI_DOUBLE, MASTER_NODE, SU2_MPI::GetComm());
+     SU2_MPI::Gather(TurbPerfOut, n2, MPI_DOUBLE,TotTurbPerfOut, n2, MPI_DOUBLE, MASTER_NODE, SU2_MPI::GetComm());
+     SU2_MPI::Gather(&markerTP, 1, MPI_INT,TotMarkerTP, 1, MPI_INT, MASTER_NODE, SU2_MPI::GetComm());
+-    if (rank == MASTER_NODE){
+-      delete [] TurbPerfIn, delete [] TurbPerfOut;
+-    }
++    delete [] TurbPerfIn;
++    delete [] TurbPerfOut;
+ 
+     if (rank == MASTER_NODE){
+       for (int i=0;i<size;i++){

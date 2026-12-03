@@ -1,0 +1,242 @@
+schema_version: 1
+kind: assembly
+name: ls-89
+intent: >-
+  Analyse the VKI LS89 nozzle guide vane cascade from its supplied CAD. Place the vane as supplied (mm, x axial, y pitchwise, z spanwise, the leading edge at the origin) on a fixed joint. Build the fluid body of one periodic passage of the 57.5 mm pitch cascade around it, between an inlet plane upstream at the free-stream measurement station and an outlet plane downstream of the trailing edge, and name the inlet, the outlet, the two periodic sides and the vane surface as boundaries. Declare the three operating conditions of the packet (MUR43, MUR47, MUR235) with their inlet total pressure and temperature, exit static pressure, turbulence intensity and, for MUR235, the wall temperature; air as an ideal gas. Predict the blade isentropic Mach number distributions at MUR43 and MUR47 and the heat-transfer coefficient distribution at MUR235 as series against the signed surface distance from the leading edge, with a steady compressible RANS analysis (SU2) of one periodic passage on a three-level mesh ladder.
+units: {length: mm, angle: deg}
+release_status: reconstruction
+frame:
+  origin: Supplied vane leading-edge datum at (0, 0, 0); passage uses this same untransformed CAD frame.
+  axes:
+    x: Axial, positive downstream along the inlet flow.
+    y: Pitchwise, with adjacent vanes separated by a positive 57.5 mm translation.
+    z: Spanwise, along the supplied extrusion from 0 to 100 mm; right-handed with x and y.
+  datums:
+    - {name: leadingEdge, description: "Supplied leading-edge line x = y = 0; z = 0..100 mm, mid-span z = 50 mm."}
+    - {name: inletStation, description: "Free-stream measurement plane x = -55 mm."}
+    - {name: outletStation, description: "Exit pressure measurement plane x = 53 mm, nominally 16 mm aft of the trailing-edge plane."}
+envelope: {min: [-55.0, -78.0, 0.0], max: [53.0, 87.5, 100.0], tolerance: 0.05}
+datum_part: passage
+parts:
+  - name: passage
+    kind: derived
+    role: fluid
+    material: air, ideal gas
+    description: >-
+      Build the closed oblique prism -55 <= x <= 53, -25 <= x+y <= 32.5, 0 <= z <= 100 mm,
+      then subtract the unchanged supplied vane exactly once. Periodic sides map by (0, 57.5, 0) mm.
+      The 45 deg cut is computational, not a vane rotation or inlet-flow angle. This derived body
+      is built in the assembly source; its own frame equals the source CAD frame and fixes vaneFixed.
+  - name: vane
+    kind: purchased
+    role: solid
+    catalog:
+      name: suppliedLS89Vane
+      kind: step
+      path: sources/ls89-vane.step
+      scale: 1.0
+      translate: [0.0, 0.0, 0.0]
+      min: [-0.004811297, -52.344081153, 0.0]
+      max: [36.985153182, 9.938003092, 100.0]
+      description: >-
+        Supplied physical vane imported in mm without refit, rescale, rotation or recentering.
+        Purchased denotes direct catalog STEP import, not a new part design. Preserve its complete
+        manufacturing profile and extrusion z = 0..100 mm, including source rounding differences.
+    description: >-
+      Fixed no-slip physical vane in the supplied frame. Solid material and density are unspecified
+      and unnecessary for this fluid-only analysis; impose adiabatic or isothermal wall conditions
+      without solving solid heat conduction. The authoritative STEP is never reconstructed from CSV.
+parameters:
+  - {name: pitch, tolerance: 0.01, value: 57.5, unit: mm, provenance: stated, source: "sources/ls89-packet.md, The vane and the cascade", description: Exact pitch used by geometry and SU2.}
+  - {name: chord, tolerance: 0.001, value: 67.647, unit: mm, provenance: stated, source: "sources/ls89-packet.md, The vane and the cascade"}
+  - {name: axialChord, tolerance: 0.01, value: 36.99, unit: mm, provenance: stated, source: "sources/ls89-packet.md, The vane and the cascade", description: Rounded descriptor; do not stretch the STEP.}
+  - {name: stagger, tolerance: 0.01, value: 55.0, unit: deg, provenance: stated, source: "sources/ls89-packet.md, The vane and the cascade", description: Already embodied in the STEP; do not apply another rotation.}
+  - {name: span, tolerance: 0.01, value: 100.0, unit: mm, provenance: stated, source: "sources/ls89-packet.md, The vane and the cascade"}
+  - {name: pitchChordRatio, tolerance: 0.0005, value: 0.850, unit: "", provenance: stated, source: "sources/ls89-packet.md, The vane and the cascade", description: Rounded descriptor; the explicit 57.5 mm pitch governs.}
+  - {name: throatChordRatio, tolerance: 5e-05, value: 0.2207, unit: "", provenance: stated, source: "sources/ls89-packet.md, The vane and the cascade"}
+  - {name: trailingEdgeRadiusChordRatio, tolerance: 5e-05, value: 0.0105, unit: "", provenance: stated, source: "sources/ls89-packet.md, The vane and the cascade"}
+  - {name: trailingEdgeRadius, tolerance: 0.001, value: 0.7102935, unit: mm, provenance: derived, formula: "0.0105 * 67.647", source: "sources/ls89-packet.md, The vane and the cascade", description: Nominal descriptor; preserve the supplied trailing edge.}
+  - {name: inletX, tolerance: 0.01, value: -55.0, unit: mm, provenance: stated, source: "sources/ls89-packet.md, Measurement stations"}
+  - {name: outletX, tolerance: 0.01, value: 53.0, unit: mm, provenance: stated, source: "sources/ls89-packet.md, Measurement stations"}
+  - {name: outletOffsetFromTrailingEdgePlane, tolerance: 0.01, value: 16.0, unit: mm, provenance: stated, source: "sources/ls89-packet.md, Measurement stations", description: Explicit x = 53 mm governs over the approximate trailing-edge point.}
+  - {name: periodicPlaneSlope, tolerance: 1e-09, value: -1.0, unit: "", provenance: inferred, rationale: "Choose planes y = -x + b so the unchanged 62.2821 mm wide vane fits within one 57.5 mm translation period."}
+  - {name: periodicLowIntercept, tolerance: 0.01, value: -25.0, unit: mm, provenance: inferred, rationale: "Places x+y below the source minimum -16.3738004 mm with over 6 mm normal clearance."}
+  - {name: periodicHighIntercept, tolerance: 0.01, value: 32.5, unit: mm, provenance: derived, formula: "periodicLowIntercept + pitch", source: "Packet pitch and the computational lower cut."}
+joints:
+  - name: vaneFixed
+    kind: rigid
+    parent: passage
+    child: vane
+    parent_frame: {origin: [0.0, 0.0, 0.0], axis: [0.0, 0.0, 1.0], ref: [1.0, 0.0, 0.0]}
+    child_frame: {origin: [0.0, 0.0, 0.0], axis: [0.0, 0.0, 1.0], ref: [1.0, 0.0, 0.0]}
+    offset: 0.0
+    angle: 0.0
+    position_tolerance: 0.01
+    angle_tolerance_deg: 0.01
+    description: Identity placement; fully fixed with no drive or motion range.
+transmissions: []
+fluid_volumes:
+  - name: passageAir
+    body: passage
+    walls: [vane]
+    minus: []
+    caps:
+      - {name: inletCap, point: [-55.0, 58.75, 50.0], normal: [-1.0, 0.0, 0.0]}
+      - {name: outletCap, point: [53.0, -49.25, 50.0], normal: [1.0, 0.0, 0.0]}
+      - {name: periodicLowCap, point: [0.0, -25.0, 50.0], normal: [-0.7071067811865476, -0.7071067811865476, 0.0]}
+      - {name: periodicHighCap, point: [0.0, 32.5, 50.0], normal: [0.7071067811865476, 0.7071067811865476, 0.0]}
+      - {name: spanLowCap, point: [0.0, 3.75, 0.0], normal: [0.0, 0.0, -1.0]}
+      - {name: spanHighCap, point: [0.0, 3.75, 100.0], normal: [0.0, 0.0, 1.0]}
+    seed: [-30.0, 30.0, 50.0]
+    volume:
+      expected: 576740.999097682
+      tolerance_rel: 0.0001
+      provenance: derived
+      note: "(53 - (-55)) * 57.5 * 100 - 44259.000902318 mm3; vane volume measured by OpenCascade from sources/ls89-vane.step."
+    hausdorff_max: 0.1
+    description: >-
+      External passage closed by six mathematical caps; vane is the only physical wall, subtracted
+      once, with no invented casing or additional internal body. The seed's nearest cap is
+      17.6776695 mm away and its distance to the supplied vane is 40.4103568 mm. Both periodic
+      faces are identical under a (0, 57.5, 0) mm translation.
+boundaries:
+  - {name: inlet, role: inlet, body: passage, select: plane, point: [-55.0, 58.75, 50.0], normal: [-1.0, 0.0, 0.0], tolerance: 0.01, description: "Uniform case total pressure, total temperature, turbulence and axial flow at x = -55 mm."}
+  - {name: outlet, role: outlet, body: passage, select: plane, point: [53.0, -49.25, 50.0], normal: [1.0, 0.0, 0.0], tolerance: 0.01, description: "Case exit static pressure at x = 53 mm."}
+  - {name: periodicLow, role: periodic, body: passage, select: plane, point: [0.0, -25.0, 50.0], normal: [-0.7071067811865476, -0.7071067811865476, 0.0], tolerance: 0.01, description: "x+y = -25 mm; maps to periodicHigh by translation (0, 57.5, 0) mm."}
+  - {name: periodicHigh, role: periodic, body: passage, select: plane, point: [0.0, 32.5, 50.0], normal: [0.7071067811865476, 0.7071067811865476, 0.0], tolerance: 0.01, description: "x+y = 32.5 mm; maps to periodicLow by translation (0, -57.5, 0) mm."}
+  - {name: spanLow, role: symmetry, body: passage, select: plane, point: [0.0, 3.75, 0.0], normal: [0.0, 0.0, -1.0], tolerance: 0.01, description: "Span cap z = 0 mm; symmetry for the mid-span 2-D approximation."}
+  - {name: spanHigh, role: symmetry, body: passage, select: plane, point: [0.0, 3.75, 100.0], normal: [0.0, 0.0, 1.0], tolerance: 0.01, description: "Span cap z = 100 mm; no physical endwall model."}
+  - {name: vaneSurface, role: wall, body: passage, select: touching, touching: vane, tolerance: 0.01, description: "Entire wetted vane surface, no slip; adiabatic for MUR43/MUR47, isothermal 301.15 K for MUR235."}
+operating_cases:
+  - id: MUR43
+    values: {inletTotalPressurePa: 143500.0, inletTotalTemperatureK: 420.0, outletStaticPressurePa: 90400.0, inletTurbulencePct: 1.0, inletFlowAngleDeg: 0.0, exitIsentropicMach: 0.840, exitReynolds: 1000000.0}
+    units: {inletTotalPressurePa: Pa, inletTotalTemperatureK: K, outletStaticPressurePa: Pa, inletTurbulencePct: "%", inletFlowAngleDeg: deg, exitIsentropicMach: "-", exitReynolds: "-"}
+    source: "sources/ls89-packet.md, Operating conditions (air), MUR43; The vane and the cascade, inlet angle."
+    description: >-
+      Stated packet inputs; pressures converted by 1 bar = 100000 Pa. Adiabatic wall:
+      wallTemperatureK is absent. Nominal exit Mach and Reynolds are condition metadata,
+      not extra solver constraints or measured blade distributions.
+  - id: MUR47
+    values: {inletTotalPressurePa: 159600.0, inletTotalTemperatureK: 420.0, outletStaticPressurePa: 82360.0, inletTurbulencePct: 1.0, inletFlowAngleDeg: 0.0, exitIsentropicMach: 1.020, exitReynolds: 1000000.0}
+    units: {inletTotalPressurePa: Pa, inletTotalTemperatureK: K, outletStaticPressurePa: Pa, inletTurbulencePct: "%", inletFlowAngleDeg: deg, exitIsentropicMach: "-", exitReynolds: "-"}
+    source: "sources/ls89-packet.md, Operating conditions (air), MUR47; The vane and the cascade, inlet angle."
+    description: >-
+      Stated packet inputs; pressures converted by 1 bar = 100000 Pa. Adiabatic wall:
+      wallTemperatureK is absent. Use the absolute exit pressure; rounded pressure ratio,
+      exit Mach and Reynolds are documentation, not additional targets.
+  - id: MUR235
+    values: {inletTotalPressurePa: 182800.0, inletTotalTemperatureK: 413.3, outletStaticPressurePa: 104900.0, inletTurbulencePct: 6.0, inletFlowAngleDeg: 0.0, wallTemperatureK: 301.15, exitIsentropicMach: 0.927, exitReynolds: 1150000.0}
+    units: {inletTotalPressurePa: Pa, inletTotalTemperatureK: K, outletStaticPressurePa: Pa, inletTurbulencePct: "%", inletFlowAngleDeg: deg, wallTemperatureK: K, exitIsentropicMach: "-", exitReynolds: "-"}
+    source: "sources/ls89-packet.md, Operating conditions (air), MUR235; The vane and the cascade, inlet angle."
+    description: >-
+      Stated packet inputs, including its measured exit static pressure; bar converted to Pa
+      by 100000. Isothermal vane at 301.15 K; T01 - Tw = 112.15 K. Nominal exit Mach and Reynolds
+      are condition metadata, not measured blade heat-transfer results.
+observables:
+  - id: isentropicMachMUR43
+    quantity: isentropic_mach
+    unit: "-"
+    simulation: cascadeRans
+    case: MUR43
+    body: vane
+    location: [0.0, 0.0, 50.0]
+    averaging: steady
+    description: >-
+      Full vane-surface series at mid-span z = 50 mm, not one sample. Abscissa is signed surface
+      distance S in mm from the supplied leading edge, positive suction side and negative pressure
+      side, with side identity from sources/ls89-profile.csv. M_is = sqrt(2/(gamma-1)*
+      ((p01/p)^((gamma-1)/gamma)-1)), gamma = 1.4, using local wall static p and case inlet total p01.
+  - id: isentropicMachMUR47
+    quantity: isentropic_mach
+    unit: "-"
+    simulation: cascadeRans
+    case: MUR47
+    body: vane
+    location: [0.0, 0.0, 50.0]
+    averaging: steady
+    description: >-
+      Full vane-surface series at mid-span z = 50 mm against signed S in mm from the supplied
+      leading edge, positive suction side and negative pressure side. M_is = sqrt(2/(gamma-1)*
+      ((p01/p)^((gamma-1)/gamma)-1)), gamma = 1.4, using local wall static p and case inlet total p01.
+      Do not substitute local velocity Mach or normalize S by chord.
+  - id: heatTransferMUR235
+    quantity: heat_transfer_coefficient
+    unit: W/m2/K
+    simulation: cascadeRans
+    case: MUR235
+    body: vane
+    location: [0.0, 0.0, 50.0]
+    averaging: steady
+    description: >-
+      Full vane-surface series at mid-span z = 50 mm against signed S in mm from the supplied
+      leading edge, positive suction side and negative pressure side. h = q_w/(T01-Tw) =
+      q_w/112.15 K, q_w positive from hot gas into cold wall, T01 = 413.3 K and Tw = 301.15 K.
+      Use free-stream total temperature in the denominator.
+simulations:
+  - id: cascadeRans
+    physics: cfd_compressible
+    solver: su2
+    cases: [MUR43, MUR47, MUR235]
+    bodies: [passage, vane]
+    inputs:
+      gamma: {value: 1.4, unit: "-", provenance: stated, source: "sources/ls89-packet.md, Measurement stations, isentropic Mach definition."}
+      gasConstant: {value: 287.058, unit: J/kg/K, provenance: defaulted, rationale: "Ideal-gas air constant from the supplied SU2 adapter specification; packet gives no composition. Provisional standard uncertainty is 0.1 percent, not measured.", uncertainty: 0.287058}
+      muRef: {value: 1.716e-5, unit: Pa s, provenance: defaulted, rationale: "SU2 adapter air reference viscosity, absent from packet. Provisional standard uncertainty is 2 percent, not measured.", uncertainty: 3.432e-7}
+      tRef: {value: 273.15, unit: K, provenance: defaulted, rationale: "SU2 adapter Sutherland reference-temperature convention paired with muRef. Zero uncertainty applies to this defined normalization temperature, not to gas temperature.", uncertainty: 0.0}
+      sutherlandConstant: {value: 110.4, unit: K, provenance: defaulted, rationale: "SU2 adapter air Sutherland constant, absent from packet. Provisional standard uncertainty is 5 percent, not measured.", uncertainty: 5.52}
+      prandtl: {value: 0.72, unit: "-", provenance: defaulted, rationale: "SU2 adapter constant molecular Prandtl number for air, absent from packet. Provisional standard uncertainty 0.02 is not measured.", uncertainty: 0.02}
+    settings:
+      passage: cascade
+      blade_body: vane
+      pitch_mm: 57.5
+      pitch_axis: y
+      span_axis: z
+      machine: turbine
+      p0_key: inletTotalPressurePa
+      t0_key: inletTotalTemperatureK
+      outlet_key: outletStaticPressurePa
+      wall_temperature_key: wallTemperatureK
+      wall_um: 2.0
+      hmax_mm: 1.0
+      growth: 1.18
+      le_mm: 0.05
+      inlet_mm: 2.0
+      iterations: 8000
+      min_iterations: 1500
+      cauchy_window: 1000
+      cauchy_eps: 1.0e-7
+      limiter_freeze: 2000
+      cfl: 10.0
+      cfl_max: 20.0
+    refinement: [1.0, 0.7, 0.5]
+    outputs: [isentropicMachMUR43, isentropicMachMUR47, heatTransferMUR235]
+    description: >-
+      SU2 v8 steady compressible RANS, k-omega SST, ideal-gas air with Sutherland viscosity,
+      no-slip vane resolved toward y+ about 1. The adapter generates a 2-D structured passage
+      from the placed vane at z = 50 mm and the named inlet/outlet planes with 57.5 mm translation
+      periodicity; it does not mesh the fluid body. The fluid defines the intended bounded passage.
+      wallTemperatureK makes only MUR235 isothermal. All spacings refine on factors 1.0/0.7/0.5,
+      with the finest prediction and three levels for GCI. Numerical settings are explicit adapter
+      defaults, not source measurements. Convergence, y+ and validation coverage require execution.
+acceptance:
+  bbox_tolerance: 0.05
+  solid_count: 2
+  agreement_volume_rel: 0.00001
+  agreement_hausdorff: 0.05
+  clearances: []
+  motions: []
+references:
+  - {path: sources/ls89-packet.md, kind: text, role: authoritative, sha256: 338114005ee047aa64da09c0aa9e43da4f7e72720749e03332cef5f48ac01650, note: "Supplied TN 174 / ASME 90-GT-358 geometry and condition packet; no measured distributions."}
+  - {path: sources/ls89-profile.csv, kind: table, role: authoritative, sha256: e01492c2ad4b46a39468afbdb02cd35800e30925d4f8952aa265ea0e1416214d, units: mm, note: "Manufacturing profile with side-specific cumulative polygon distance S; positive suction / negative pressure for predictions. Do not refit the STEP."}
+  - {path: sources/ls89-vane.step, kind: cad, role: authoritative, sha256: 20aa8af197a211780ee68682f5089af41d5f1250b3cecf260f4991c20919c05e, units: mm, note: "Authoritative physical vane, 100 mm span, in the supplied axial/pitchwise/spanwise frame."}
+open_questions:
+  - "The packet does not specify air composition or gasConstant. Use the adapter default 287.058 J/kg/K with provisional standard uncertainty 0.287058 J/kg/K; this uncertainty is assumed, not measured."
+  - "The packet does not specify muRef. Use the adapter default 1.716e-5 Pa s with provisional standard uncertainty 3.432e-7 Pa s; transport-property uncertainty remains unvalidated."
+  - "The packet does not specify the viscosity reference-temperature convention. Use tRef = 273.15 K paired with muRef, with zero uncertainty for this defined normalization temperature."
+  - "The packet does not specify sutherlandConstant. Use the adapter default 110.4 K with provisional standard uncertainty 5.52 K; confirm the transport law if additional source data become available."
+  - "The packet does not specify prandtl. Use the adapter default 0.72 with provisional standard uncertainty 0.02; the heat-transfer sensitivity is unverified."
+  - "The packet does not specify periodic-cut shape. Use the documented oblique planes x+y = -25 and 32.5 mm; this computational choice preserves the unchanged vane and exact 57.5 mm pitch."
+  - "Turbulence length scale or viscosity ratio, wall roughness and transition data are not supplied. Use the adapter's standard k-omega SST treatment; its model-form effect on MUR235 heat transfer is not established by this draft."
+  - "The CSV S coordinate is cumulative polygon distance, whereas a solver may integrate its discretized CAD section. Verify the leading-edge zero, pressure/suction signs and distance mapping without refitting, shifting or rescaling the supplied vane."
+  - "The full-span passage uses symmetry caps to represent the source's two-dimensional mid-span flow; physical endwall and finite five-vane effects are outside this requested one-periodic-passage model."
+  - "The proposed numerical defaults and three-level ladder have not run. Achieved wall y+, iterative convergence, conservation, grid-convergence uncertainty and solver/quantity validation-envelope coverage remain to be verified before predictions are evidence."

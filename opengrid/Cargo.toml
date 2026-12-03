@@ -1,0 +1,105 @@
+[workspace]
+resolver = "2"
+members = [
+  "crates/opengrid-geom",
+  "crates/opengrid-topo",
+  "crates/opengrid-grid",
+  "crates/opengrid-quality",
+  "crates/opengrid-io",
+  "crates/opengrid-py",
+  "crates/opengrid-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+license = "Apache-2.0"
+repository = "https://github.com/elodin-sys/opengrid"
+
+[workspace.dependencies]
+# Every dependency has its own one-line justification above it (NFR-11); crates take them from here.
+
+# Derive (de)serialization of every spec, record, manifest and report.
+serde = { version = "1.0", features = ["derive"] }
+# Floats parse exactly (`float_roundtrip`, D39): serde_json's default parse returns some decimals
+# one ulp off, and every case seal and mesh hash is computed from parsed values, so it must read the
+# f64 that wrote the text (the one Python's `json` reads), whatever features other crates unify in.
+# JSON for every record, manifest and the Python boundary, parsed exactly (above).
+serde_json = { version = "1.0", features = ["float_roundtrip"] }
+# The JSON schemas in `schemas/`, generated from the Rust types, never hand-written.
+schemars = "1.0"
+# The CLI's TOML inputs: development sets, the bench suite and the ledger's milestones.
+toml = "0.8"
+
+# Typed errors across the Rust, CLI and PyO3 boundaries.
+thiserror = "2.0"
+
+# Stage-granularity performance telemetry spans (the version Elodin uses).
+tracing = "0.1"
+# The CLI's telemetry subscriber and `RUST_LOG` filter (the library never installs one).
+tracing-subscriber = { version = "0.3", features = ["std", "env-filter", "fmt"] }
+# Process memory statistics and inheritance of the benchmark runner's advisory locks.
+libc = "0.2"
+
+# The stable `opengrid` command line.
+clap = { version = "4.4.18", features = ["derive"] }
+# SHA-256 of seals, semantic mesh hashes, failed sets and written files.
+sha2 = "0.10"
+# Hex text of those hashes.
+hex = "0.4"
+# OpenFOAM header keys in the polyMesh reader, and the native oracles' transcript lines.
+regex = "1.11"
+# Wall-clock bound on native oracle runs (container `checkMesh`, SU2 dry run).
+wait-timeout = "0.2"
+
+# Sparse direct LU for the elliptic grid solve (D33): pure Rust, fill-reducing COLAMD ordering
+# with the symbolic factorization reused across Picard steps, partial pivoting, run sequentially
+# (rayon off) so the solve is deterministic (NFR-1) and each linear system is solved to roundoff.
+# The elliptic solve's sparse LU (above).
+faer = { version = "0.24.4", default-features = false, features = ["std", "sparse-linalg"] }
+
+# CGNS in Rust (D2): maintained HDF5 bindings whose `static` feature compiles HDF5 from source
+# (cmake) into every binary and the wheel, so no system HDF5 or cgnslib is needed.
+# The CGNS writer's HDF5 (above).
+hdf5 = { package = "hdf5-metno", version = "0.15.1", features = ["static"] }
+
+# The Python extension (Elodin-standard PyO3 surface).
+pyo3 = "0.23.0"
+# NumPy arrays borrowed and returned without a copy.
+numpy = "0.23"
+# The array views behind those NumPy arrays.
+ndarray = "0.16.1"
+
+# Test-only tolerance assertions.
+approx = "0.5"
+# Isolated temporary roots: test cases, and the bench's scratch output.
+tempfile = "3.10"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+
+# The test suite runs the elliptic section solve (parity, analytic and determinism tests); the grid
+# kernels, faer's sparse LU instantiated in them and the dense f64 kernels it calls are ~10x slower
+# unoptimized. Optimization does not change results (no fast-math).
+[profile.dev.package.opengrid-grid]
+opt-level = 3
+
+# `opengrid_geom::sin_cos` must be the optimized, fused `sincos` in every profile so test builds
+# reproduce release coordinates bit for bit (the 3-D golden hashes).
+[profile.dev.package.opengrid-geom]
+opt-level = 3
+
+[profile.dev.package.faer]
+opt-level = 3
+
+[profile.dev.package.gemm-f64]
+opt-level = 3
+
+[profile.dev.package.nano-gemm-f64]
+opt-level = 3
+
+[profile.release-with-debug]
+inherits = "release"
+debug = true

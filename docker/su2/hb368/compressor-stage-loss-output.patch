@@ -1,0 +1,29 @@
+--- a/SU2_CFD/src/output/CTurboOutput.cpp
++++ b/SU2_CFD/src/output/CTurboOutput.cpp
+@@ -84,7 +84,7 @@
+   su2double tangVel2 = TangVelocity * TangVelocity;
+   RelVelocity.assign(Velocity.begin(), Velocity.end());
+   RelVelocity[1] -= TangVelocity;
+-  su2double relVel2 = GetRelVelocityValue();
++  su2double relVel2 = GetRelVelocityValue() * GetRelVelocityValue();
+   FlowAngle = atan(RelVelocity[1] / RelVelocity[0]);
+   RelMach.assign(RelVelocity.begin(), RelVelocity.end());
+   std::for_each(RelMach.begin(), RelMach.end(), [&](su2double& el) { el /= soundSpeed; });
+@@ -265,6 +265,8 @@
+   fluidModel.SetTDState_Ps(OutState.GetPressure(), InState.GetEntropy());
+   su2double enthalpyOutIs = fluidModel.GetStaticEnergy() + OutState.GetPressure() / fluidModel.GetDensity();
+   su2double totEnthalpyOutIs = enthalpyOutIs + 0.5 * OutState.GetVelocityValue() * OutState.GetVelocityValue();
++  su2double tangVel = OutState.GetTangVelocity();
++  su2double relVelOutIs2 = 2 * (OutState.GetRothalpy() - enthalpyOutIs) + tangVel * tangVel;
+ 
+   /*--- Compute compressor stage performance ---*/
+   NormEntropyGen = (OutState.GetEntropy() - InState.GetEntropy()) / InState.GetEntropy();
+@@ -273,4 +275,7 @@
+   TotalTotalEfficiency = (totEnthalpyOutIs - InState.GetTotalEnthalpy()) / EulerianWork;
+   TotalStaticPressureRatio = OutState.GetPressure() / InState.GetTotalPressure();
+   TotalTotalPressureRatio = OutState.GetTotalPressure() / InState.GetTotalPressure();
++  TotalPressureLoss = (InState.GetTotalRelPressure() - OutState.GetTotalRelPressure()) /
++                      (InState.GetTotalRelPressure() - InState.GetPressure());
++  KineticEnergyLoss = 2 * (OutState.GetEnthalpy() - enthalpyOutIs) / relVelOutIs2;
+ }
+\ No newline at end of file

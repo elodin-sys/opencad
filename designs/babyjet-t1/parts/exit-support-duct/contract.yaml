@@ -1,0 +1,1669 @@
+# Dimensional prototype contract only. No CAD, aerodynamic or hardware qualification is claimed.
+# center_of_mass formula: [0,0,(80*W*86 + 4*E*48 + 20*A*60)/(80*W+4*E+20*A)]; W,E,A are defined in acceptance.volume.note.
+schema_version: 1
+name: babyjet-t1-exit-support-duct
+intent: Own frame equals the assembly frame (origin on axis at rotor-front z=0, +z downstream, +x zero-clock
+  radial datum, +y right hand). One connected fixed custom solid. Bore 106, OD 114, duct z=46..126; downstream
+  half of paired OD 130/bore 106 flange z=46..50, mating upstream face z=46. Together the two parts give
+  duct z=-64..126 (190 long), paired flange z=42..50 (8 total) split 46. OUT at z=126 is an open ambient
+  interface, never a physical end plate. Exactly four structural radial supports at 0,90,180,270 deg,
+  z=50..70 (20 axial chord), 2 mm tangential thickness, nominal radial span r=20..53. They are structural
+  only, with no credited aerodynamic work or swirl recovery. Use provisional 0.5 mm overlaps into the
+  outer wall and central carrier (r=53.5 and 19.5) for one valid solid. Integrate a simple open carrier
+  ring OD 40/ID 36, z=50..70, as a declared provisional choice to connect the support roots and locate
+  the purchased load_machine envelope, OD 36 x50, front z=54 and rear 104. The nominal cylindrical seat
+  contacts the load_machine from z=54..70; its fit, axial retention and fastener pattern are unqualified.
+  Keep the bore open around the diameter 6 shaft, with no invented center plug, generator housing fusion,
+  bearing internals or flow seal. The source's diameter 20 sleeve and diameter 34 rotating adapter flange
+  remain separate rotating-interface reservations, not part of this fixed carrier. No separate custom
+  generator-carrier is needed for the current simple envelope. Preserve inspection access to support roots,
+  row gap, shaft and load_machine interface; guard/vent/cable details require later review. Plane S3 at
+  40 is upstream of this part and S9 at 116 downstream of the generator envelope.
+units:
+  length: mm
+  angle: deg
+release_status: prototype
+frame:
+  origin: Assembly-frame rotor-front origin on the common shaft/duct axis at z=0. The upstream material
+    face of this part is at z=46, not at its origin.
+  axes:
+    x: Zero-clock radial datum through the first structural support; +x is theta=0 degrees.
+    y: Radial datum at theta=90 degrees, right-handed with +x and +z; positive theta runs from +x toward
+      +y.
+    z: Common shaft and duct axis, positive downstream toward open ambient OUT at z=126.
+  datums:
+  - name: axisZ
+    description: Common coaxial duct, flange, carrier and purchased-envelope axis x=y=0.
+  - name: rotorFront
+    description: Virtual assembly datum plane z=0; origin lies upstream of this part.
+  - name: ductSplit
+    description: Upstream annular mating face z=46, outward normal -z; joint origin [0,0,46], joint axis
+      +z.
+  - name: zeroClock
+    description: Plane y=0 and +x ray identify the zero-degree support; x=0 is the orthogonal mirror plane.
+  - name: loadMount
+    description: Virtual joint datum [0,0,54], axis +z; purchased machine front, not a physical carrier
+      shoulder.
+  - name: S3
+    description: Virtual report plane z=40, normal +z, 6 mm upstream of this part; never a solid face.
+  - name: S9
+    description: Virtual report plane z=116, normal +z, 12 mm downstream of purchased load-machine rear
+      z=104; no plate.
+  - name: OUT
+    description: Ambient interface plane z=126, normal +z; the only solid face here is the annular duct
+      rim.
+envelope:
+  min:
+  - -65
+  - -65
+  - 46
+  max:
+  - 65
+  - 65
+  - 126
+  tolerance: 0.05
+parameters:
+- name: ductBoreDiameter
+  value: 106
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  source: Task intent; system-definition.md, frozen bore; trade-calculations.json geometry.A.bore_diameter_m
+    * 1000.
+- name: ductOuterDiameter
+  value: 114
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  source: Task intent; system-definition.md, frozen duct OD; meridional drawing OD114 callout.
+- name: ductFrontZ
+  value: 46
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  source: Task intent, verbatim in contract.intent; provisional where explicitly identified.
+  description: Assembly-frame split face; do not rebase the part to its upstream end.
+- name: ductRearZ
+  value: 126
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  source: Task intent; operators-v1.json station OUT z_m * 1000.
+  description: Open ambient interface, not a closure plate.
+- name: flangeOuterDiameter
+  value: 130
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  source: Task intent; system-definition.md paired flange dimensions.
+- name: flangeRearZ
+  value: 50
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  source: Task intent, verbatim in contract.intent; provisional where explicitly identified.
+  description: Downstream flange face; upstream half z42..46 belongs to another part.
+- name: supportCount
+  value: 4
+  unit: ''
+  provenance: stated
+  tolerance: 0.001
+  source: Task intent; trade-calculations.json geometry.A.support_count; meridional callout 4 structural
+    supports.
+- name: supportClockDeg
+  value: 0
+  unit: deg
+  provenance: stated
+  tolerance: 0.01
+  source: Task intent, verbatim in contract.intent; provisional where explicitly identified.
+  description: First support lies along +x; subsequent supports rotate toward +y.
+- name: supportFrontZ
+  value: 50
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  source: Task intent; trade-calculations.json geometry.A.support_axial_envelope_m[0] * 1000.
+- name: supportRearZ
+  value: 70
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  source: Task intent; trade-calculations.json geometry.A.support_axial_envelope_m[1] * 1000.
+- name: supportTangentialThickness
+  value: 2
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  source: Task intent; trade-calculations.json geometry.A.support_thickness_m * 1000.
+  description: Uniform straight rectangular structural plate; no camber or aerodynamic recovery credit.
+  edit_test:
+    delta: 0.2
+    expect:
+      volume_delta: 528.27508173
+      direction: increase
+      bbox_delta:
+      - 0
+      - 0
+      - 0
+      tolerance_rel: 0.02
+    sweep:
+      values:
+      - 2
+      - 2.2
+      - 2.4
+    infeasible_deltas:
+    - -2
+- name: wallOverlap
+  value: 0.5
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  source: Task intent, verbatim in contract.intent; provisional where explicitly identified.
+  description: Explicitly provisional positive attachment overlap into the outer annular wall; not a qualified
+    joint allowance.
+- name: carrierOverlap
+  value: 0.5
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  source: Task intent, verbatim in contract.intent; provisional where explicitly identified.
+  description: Explicitly provisional positive attachment overlap into the outer surface of the carrier.
+- name: carrierOuterDiameter
+  value: 40
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  source: Task intent, verbatim in contract.intent; provisional where explicitly identified.
+  description: Explicitly provisional open carrier ring; source analytical centerbody is not a physical
+    plug.
+  edit_test:
+    delta: 0.5
+    expect:
+      volume_delta: 592.22904231
+      direction: increase
+      bbox_delta:
+      - 0
+      - 0
+      - 0
+      tolerance_rel: 0.02
+    sweep:
+      values:
+      - 40
+      - 40.5
+      - 41
+    infeasible_deltas:
+    - -4
+- name: carrierInnerDiameter
+  value: 36
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  source: Task intent, verbatim in contract.intent; provisional where explicitly identified.
+  description: Nominal cylindrical contact seat; manufacturing fit and retention unqualified.
+- name: loadMachineDiameter
+  value: 36
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  source: Task intent; system-definition.md purchased envelope; meridional drawing diameter 36 callout.
+  description: Evaluator hardware envelope only; never fuse this purchased body to the custom solid.
+- name: loadMachineLength
+  value: 50
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  source: Task intent; meridional drawing diameter 36 x50 envelope; system-definition.md.
+- name: loadMachineFrontZ
+  value: 54
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  source: Task intent, verbatim in contract.intent; provisional where explicitly identified.
+  description: Own-frame loadMount joint origin [0,0,54], axis +z; no physical shoulder is implied.
+- name: shaftDiameter
+  value: 6
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  source: Task intent; system-definition.md shaft interface; meridional diameter 6 shaft callout.
+  description: Separate rotating interface; only a part-spanning clearance corridor is reserved here.
+- name: sleeveReservationDiameter
+  value: 20
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  source: Task intent; system-definition.md provisional adapter sleeve envelope.
+  description: Separate rotating sleeve reservation; its axial installation is unresolved.
+- name: adapterFlangeReservationDiameter
+  value: 34
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  source: Task intent; system-definition.md rotating adapter flange envelope.
+  description: Separate rotating flange reservation, not a fixed carrier boss.
+- name: stationS3Z
+  value: 40
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  source: Task intent; operators-v1.json station S3 z_m * 1000.
+  description: Virtual reporting plane upstream of this part; no modeled face.
+- name: stationS9Z
+  value: 116
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  source: Task intent; operators-v1.json station S9 z_m * 1000.
+  description: Virtual reporting plane downstream of the load envelope; no modeled plate.
+- name: ductLength
+  value: 80
+  unit: mm
+  provenance: derived
+  tolerance: 0.01
+  formula: ductRearZ - ductFrontZ
+- name: flangeThickness
+  value: 4
+  unit: mm
+  provenance: derived
+  tolerance: 0.01
+  formula: flangeRearZ - ductFrontZ
+- name: ductWallThickness
+  value: 4
+  unit: mm
+  provenance: derived
+  tolerance: 0.01
+  formula: (ductOuterDiameter - ductBoreDiameter) / 2
+- name: supportChord
+  value: 20
+  unit: mm
+  provenance: derived
+  tolerance: 0.01
+  formula: supportRearZ - supportFrontZ
+- name: supportClockStep
+  value: 90
+  unit: deg
+  provenance: derived
+  tolerance: 0.01
+  formula: 360 / supportCount
+- name: supportNominalInnerRadius
+  value: 20
+  unit: mm
+  provenance: derived
+  tolerance: 0.01
+  formula: carrierOuterDiameter / 2
+  description: Nominal exposed radial root at the carrier OD; nominal user requirement r20.
+- name: supportNominalOuterRadius
+  value: 53
+  unit: mm
+  provenance: derived
+  tolerance: 0.01
+  formula: ductBoreDiameter / 2
+  description: Nominal radial wall interface; nominal user requirement r53.
+- name: supportInnerExtent
+  value: 19.5
+  unit: mm
+  provenance: derived
+  tolerance: 0.01
+  formula: supportNominalInnerRadius - carrierOverlap
+  description: Raw rectangular plate radial coordinate; ring union hides this edge.
+- name: supportOuterExtent
+  value: 53.5
+  unit: mm
+  provenance: derived
+  tolerance: 0.01
+  formula: supportNominalOuterRadius + wallOverlap
+  description: Raw rectangular plate radial coordinate; wall union hides this edge.
+- name: carrierWallThickness
+  value: 2
+  unit: mm
+  provenance: derived
+  tolerance: 0.01
+  formula: (carrierOuterDiameter - carrierInnerDiameter) / 2
+- name: loadMachineRearZ
+  value: 104
+  unit: mm
+  provenance: derived
+  tolerance: 0.01
+  formula: loadMachineFrontZ + loadMachineLength
+- name: loadSeatLength
+  value: 16
+  unit: mm
+  provenance: derived
+  tolerance: 0.01
+  formula: min(supportRearZ, loadMachineRearZ) - max(supportFrontZ, loadMachineFrontZ)
+  description: Nominal contact over z54..70; no axial retention feature.
+features:
+- id: openDuctWall
+  kind: extrude
+  description: Straight open annular duct, diameter 114 outside /106 inside, z46..126. Its bore is never
+    filled as finished geometry.
+  parameters:
+  - ductBoreDiameter
+  - ductOuterDiameter
+  - ductFrontZ
+  - ductRearZ
+  - ductLength
+  - ductWallThickness
+  verify:
+  - method: bbox
+  - method: cylinder
+    cylinder: ductBore
+  - method: cylinder
+    cylinder: ductOutside
+  - method: section
+    section: afterSupport
+  - method: solid
+    points:
+    - - 55
+      - 0
+      - 90
+- id: downstreamSplitFlange
+  kind: extrude
+  description: Diameter 130 /106 annular downstream flange half, z46..50, fused to duct. No unspecified
+    bolt holes or gasket.
+  parameters:
+  - flangeOuterDiameter
+  - ductBoreDiameter
+  - ductFrontZ
+  - flangeRearZ
+  - flangeThickness
+  verify:
+  - method: face
+    face: splitMating
+  - method: face
+    face: flangeBack
+  - method: cylinder
+    cylinder: splitFlangeOutside
+  - method: dimension
+    dimension: flangeHalfThickness
+  - method: section
+    section: splitInterior
+- id: fourStructuralSupports
+  kind: extrude
+  description: Exactly four identical rectangular radial plates at 0/90/180/270 deg, z50..70, tangential
+    thickness 2, nominal r20..53. Raw extents r19.5..53.5 overlap carrier/wall by 0.5 mm. Fuse all; no
+    twist, camber, fifth member, aerodynamic work or credited swirl recovery.
+  parameters:
+  - supportCount
+  - supportClockDeg
+  - supportClockStep
+  - supportFrontZ
+  - supportRearZ
+  - supportChord
+  - supportTangentialThickness
+  - supportNominalInnerRadius
+  - supportNominalOuterRadius
+  - supportInnerExtent
+  - supportOuterExtent
+  - wallOverlap
+  - carrierOverlap
+  count: 4
+  verify:
+  - method: section
+    section: supportMid
+  - method: solid
+    points:
+    - - 35
+      - 0
+      - 60
+    - - 0
+      - 35
+      - 60
+    - - -35
+      - 0
+      - 60
+    - - 0
+      - -35
+      - 60
+  - method: count
+    section: supportPlusX
+    count: 3
+    note: Two duct strips and one support in this longitudinal cut; combine four cuts with five holes
+      in supportMid to verify four members.
+  - method: count
+    section: supportMinusX
+    count: 3
+    note: Two duct strips and one support in this longitudinal cut; combine four cuts with five holes
+      in supportMid to verify four members.
+  - method: count
+    section: supportPlusY
+    count: 3
+    note: Two duct strips and one support in this longitudinal cut; combine four cuts with five holes
+      in supportMid to verify four members.
+  - method: count
+    section: supportMinusY
+    count: 3
+    note: Two duct strips and one support in this longitudinal cut; combine four cuts with five holes
+      in supportMid to verify four members.
+  - method: dimension
+    dimension: plusXThickness
+  - method: dimension
+    dimension: minusXThickness
+  - method: dimension
+    dimension: plusYThickness
+  - method: dimension
+    dimension: minusYThickness
+- id: provisionalOpenCarrier
+  kind: extrude
+  description: Simple open diameter 40/36 ring z50..70, integrated with support roots in one fixed solid;
+    no separate generator-carrier. Purchased load front z54 gives 16 mm nominal seat contact. No axial
+    shoulder or qualified retention is implied.
+  parameters:
+  - carrierOuterDiameter
+  - carrierInnerDiameter
+  - carrierWallThickness
+  - supportFrontZ
+  - supportRearZ
+  - loadMachineDiameter
+  - loadMachineLength
+  - loadMachineFrontZ
+  - loadMachineRearZ
+  - loadSeatLength
+  verify:
+  - method: cylinder
+    cylinder: carrierSeat
+  - method: cylinder
+    cylinder: carrierOutside
+  - method: face
+    face: supportLeadingFaces
+  - method: face
+    face: supportTrailingFaces
+  - method: dimension
+    dimension: supportAxialChord
+  - method: void
+    points:
+    - - 0
+      - 0
+      - 60
+    - - 15
+      - 0
+      - 60
+    - - 0
+      - 0
+      - 80
+- id: openInterfacesAndReservations
+  kind: other
+  description: OUT is only an annular rim and open ambient interface. S3 and S9 are virtual reporting
+    planes. Preserve central shaft and rotating adapter reservations and side access to roots; never fuse
+    hardware or add a center plug, endplate, bearing internal or seal.
+  parameters:
+  - ductRearZ
+  - stationS3Z
+  - stationS9Z
+  - shaftDiameter
+  - sleeveReservationDiameter
+  - adapterFlangeReservationDiameter
+  verify:
+  - method: face
+    face: outletRim
+  - method: section
+    section: stationS9
+  - method: section
+    section: outletInterior
+  - method: void
+    points:
+    - - 0
+      - 0
+      - 40
+    - - 0
+      - 0
+      - 116
+    - - 0
+      - 0
+      - 124
+    - - 0
+      - 0
+      - 128
+    - - 24
+      - 5
+      - 60
+    - - 48
+      - 5
+      - 60
+interfaces:
+- name: ductSplit
+  description: Rigid assembly joint at own-frame [0,0,46], axis [0,0,1]. Upstream-facing annulus normal
+    -z mates to the other duct half. Preserve bore, flange, clock datums and 4 mm half thickness.
+  must_not_change: true
+  checks:
+  - splitMating
+  - splitFlangeOutside
+  - ductBore
+  - flangeHalfThickness
+  - mirrorX
+  - mirrorY
+- name: loadMount
+  description: Rigid purchased load_machine joint at own-frame [0,0,54], axis [0,0,1]. The carrierSeat
+    axis uses that reference point and t_range [-4,16], pinning its z50..70 extent. Hardware envelope
+    z54..104 remains separate. No physical z54 shoulder is created.
+  must_not_change: true
+  checks:
+  - carrierSeat
+  - supportAxialChord
+  - mirrorX
+  - mirrorY
+- name: ambientOutlet
+  description: Open OUT plane z126; only the diameter 114/106 annular rim is solid. Guarding and cable
+    details await review.
+  must_not_change: true
+  checks:
+  - outletRim
+  - ductBore
+  - bodyLength
+  - outletInterior
+  - stationS9
+- name: cardinalClockDatums
+  description: The x=0 and y=0 mirror planes and +x zero-clock witness fix the cardinal support arrangement.
+    Four longitudinal sections and supportMid enforce count/placement without pinning editable plate thickness
+    or carrier OD.
+  must_not_change: true
+  checks:
+  - mirrorX
+  - mirrorY
+acceptance:
+  bbox_tolerance: 0.05
+  volume:
+    expected: 132904.89062169
+    tolerance_rel: 0.002
+    provenance: derived
+    note: W=pi*(57^2-53^2), E=pi*(65^2-57^2), J(q,t)=(t/2)*sqrt(q^2-(t/2)^2)+q^2*asin(t/(2*q)); A=pi*(20^2-18^2)+4*(J(53,2)-J(20,2)).
+      V=80*W+4*E+20*A. Overlaps are unioned, never double counted; full parameterized formulas in brief
+      section 5.
+  surface_area:
+    expected: 75133.32570921
+    tolerance_rel: 0.005
+    provenance: derived
+    note: Stepped annular duct boundary plus two exposed carrier/spoke ends, inner/outer carrier arcs
+      and eight plate sides, minus four interrupted duct-bore arcs. Exact closed form in brief section
+      5; no hidden overlap faces counted.
+  center_of_mass:
+    expected:
+    - 0
+    - 0
+    - 80.52601865
+    tolerance: 0.05
+    provenance: derived
+  solid_count: 1
+  sections:
+  - id: splitInterior
+    plane: z
+    at: 48
+    expect:
+      area: 4448.49519748
+      area_tolerance_rel: 0.002
+      loops: 1
+      holes: 1
+    description: 'Only the downstream split flange: one annulus, bore diameter 106.'
+  - id: supportFrontInterior
+    plane: z
+    at: 52
+    expect:
+      area: 1885.10334237
+      area_tolerance_rel: 0.002
+      loops: 1
+      holes: 5
+    description: 'One connected wall/ring/four-spoke section: four flow windows plus the central diameter
+      36 opening; five holes, not four solid islands.'
+  - id: supportMid
+    plane: z
+    at: 60
+    expect:
+      area: 1885.10334237
+      area_tolerance_rel: 0.002
+      loops: 1
+      holes: 5
+    description: 'One connected wall/ring/four-spoke section: four flow windows plus the central diameter
+      36 opening; five holes, not four solid islands.'
+  - id: supportRearInterior
+    plane: z
+    at: 68
+    expect:
+      area: 1885.10334237
+      area_tolerance_rel: 0.002
+      loops: 1
+      holes: 5
+    description: 'One connected wall/ring/four-spoke section: four flow windows plus the central diameter
+      36 opening; five holes, not four solid islands.'
+  - id: afterSupport
+    plane: z
+    at: 72
+    expect:
+      area: 1382.30076758
+      area_tolerance_rel: 0.002
+      loops: 1
+      holes: 1
+    description: Wall-only annulus; no fixed generator housing, continuation of the carrier, internal
+      seal or outlet cap.
+  - id: loadRearClear
+    plane: z
+    at: 102
+    expect:
+      area: 1382.30076758
+      area_tolerance_rel: 0.002
+      loops: 1
+      holes: 1
+    description: Wall-only annulus; no fixed generator housing, continuation of the carrier, internal
+      seal or outlet cap.
+  - id: stationS9
+    plane: z
+    at: 116
+    expect:
+      area: 1382.30076758
+      area_tolerance_rel: 0.002
+      loops: 1
+      holes: 1
+    description: Wall-only annulus; no fixed generator housing, continuation of the carrier, internal
+      seal or outlet cap.
+  - id: outletInterior
+    plane: z
+    at: 124
+    expect:
+      area: 1382.30076758
+      area_tolerance_rel: 0.002
+      loops: 1
+      holes: 1
+    description: Wall-only annulus; no fixed generator housing, continuation of the carrier, internal
+      seal or outlet cap.
+  - id: supportPlusX
+    plane: x
+    at: 35
+    expect:
+      area: 948.56935108
+      area_tolerance_rel: 0.002
+      loops: 3
+      holes: 0
+    description: Two longitudinal duct-wall strips plus exactly one separate support rectangle in this
+      cut; the carrier lies outside the plane.
+  - id: supportMinusX
+    plane: x
+    at: -35
+    expect:
+      area: 948.56935108
+      area_tolerance_rel: 0.002
+      loops: 3
+      holes: 0
+    description: Two longitudinal duct-wall strips plus exactly one separate support rectangle in this
+      cut; the carrier lies outside the plane.
+  - id: supportPlusY
+    plane: y
+    at: 35
+    expect:
+      area: 948.56935108
+      area_tolerance_rel: 0.002
+      loops: 3
+      holes: 0
+    description: Two longitudinal duct-wall strips plus exactly one separate support rectangle in this
+      cut; the carrier lies outside the plane.
+  - id: supportMinusY
+    plane: y
+    at: -35
+    expect:
+      area: 948.56935108
+      area_tolerance_rel: 0.002
+      loops: 3
+      holes: 0
+    description: Two longitudinal duct-wall strips plus exactly one separate support rectangle in this
+      cut; the carrier lies outside the plane.
+  faces:
+  - name: splitMating
+    plane: z
+    at: 46
+    normal: '-'
+    area: 4448.49519748
+    area_tolerance_rel: 0.002
+    tolerance: 0.05
+    center:
+    - 0
+    - 0
+    mode: one
+  - name: flangeBack
+    plane: z
+    at: 50
+    normal: +
+    area: 3066.1944299
+    area_tolerance_rel: 0.002
+    tolerance: 0.05
+    center:
+    - 0
+    - 0
+    mode: one
+  - name: supportLeadingFaces
+    plane: z
+    at: 50
+    normal: '-'
+    area: 502.80257479
+    area_tolerance_rel: 0.002
+    tolerance: 0.05
+    center:
+    - 0
+    - 0
+    mode: sum
+  - name: supportTrailingFaces
+    plane: z
+    at: 70
+    normal: +
+    area: 502.80257479
+    area_tolerance_rel: 0.002
+    tolerance: 0.05
+    center:
+    - 0
+    - 0
+    mode: sum
+  - name: outletRim
+    plane: z
+    at: 126
+    normal: +
+    area: 1382.30076758
+    area_tolerance_rel: 0.002
+    tolerance: 0.05
+    center:
+    - 0
+    - 0
+    mode: one
+  - name: plusXSideMinus
+    plane: y
+    at: -1
+    normal: '-'
+    area: 660.31161685
+    area_tolerance_rel: 0.002
+    tolerance: 0.05
+    center:
+    - 36.48277478
+    - 60
+    mode: one
+  - name: plusXSidePlus
+    plane: y
+    at: 1
+    normal: +
+    area: 660.31161685
+    area_tolerance_rel: 0.002
+    tolerance: 0.05
+    center:
+    - 36.48277478
+    - 60
+    mode: one
+  - name: minusXSideMinus
+    plane: y
+    at: -1
+    normal: '-'
+    area: 660.31161685
+    area_tolerance_rel: 0.002
+    tolerance: 0.05
+    center:
+    - -36.48277478
+    - 60
+    mode: one
+  - name: minusXSidePlus
+    plane: y
+    at: 1
+    normal: +
+    area: 660.31161685
+    area_tolerance_rel: 0.002
+    tolerance: 0.05
+    center:
+    - -36.48277478
+    - 60
+    mode: one
+  - name: plusYSideMinus
+    plane: x
+    at: -1
+    normal: '-'
+    area: 660.31161685
+    area_tolerance_rel: 0.002
+    tolerance: 0.05
+    center:
+    - 36.48277478
+    - 60
+    mode: one
+  - name: plusYSidePlus
+    plane: x
+    at: 1
+    normal: +
+    area: 660.31161685
+    area_tolerance_rel: 0.002
+    tolerance: 0.05
+    center:
+    - 36.48277478
+    - 60
+    mode: one
+  - name: minusYSideMinus
+    plane: x
+    at: -1
+    normal: '-'
+    area: 660.31161685
+    area_tolerance_rel: 0.002
+    tolerance: 0.05
+    center:
+    - -36.48277478
+    - 60
+    mode: one
+  - name: minusYSidePlus
+    plane: x
+    at: 1
+    normal: +
+    area: 660.31161685
+    area_tolerance_rel: 0.002
+    tolerance: 0.05
+    center:
+    - -36.48277478
+    - 60
+    mode: one
+  cylinders:
+  - name: ductBore
+    point:
+    - 0
+    - 0
+    - 46
+    direction:
+    - 0
+    - 0
+    - 1
+    kind: any
+    diameter: 106
+    radius_tolerance: 0.02
+    axis_tolerance: 0.02
+    length: 80
+    length_tolerance: 0.05
+    t_range:
+    - 0
+    - 80
+    description: Diameter 106 casing cylindrical boundary over z46..126, interrupted by four support contacts
+      over z50..70. kind:any checks this surface without falsely requiring its entire cylindrical interior
+      to be void. Annular and five-hole sections, explicit solid/void witnesses and passages enforce the
+      actual bore geometry; this is not a uniform empty drilled hole.
+  - name: ductOutside
+    point:
+    - 0
+    - 0
+    - 50
+    direction:
+    - 0
+    - 0
+    - 1
+    kind: pin
+    diameter: 114
+    radius_tolerance: 0.02
+    axis_tolerance: 0.02
+    length: 76
+    length_tolerance: 0.05
+    t_range:
+    - 0
+    - 76
+    description: Exposed outside wall downstream of the larger flange; z50..126.
+  - name: splitFlangeOutside
+    point:
+    - 0
+    - 0
+    - 46
+    direction:
+    - 0
+    - 0
+    - 1
+    kind: pin
+    diameter: 130
+    radius_tolerance: 0.02
+    axis_tolerance: 0.02
+    length: 4
+    length_tolerance: 0.05
+    t_range:
+    - 0
+    - 4
+    description: Outside of the downstream flange half only.
+  - name: carrierSeat
+    point:
+    - 0
+    - 0
+    - 54
+    direction:
+    - 0
+    - 0
+    - 1
+    kind: hole
+    diameter: 36
+    radius_tolerance: 0.02
+    axis_tolerance: 0.02
+    length: 20
+    length_tolerance: 0.05
+    t_range:
+    - -4
+    - 16
+    description: Open carrier ID, z50..70. Axis reference at loadMount z54; the purchased envelope contacts
+      only z54..70. This is not a fabricated diameter 6 bearing bore.
+  - name: carrierOutside
+    point:
+    - 0
+    - 0
+    - 50
+    direction:
+    - 0
+    - 0
+    - 1
+    kind: pin
+    diameter: 40
+    radius_tolerance: 0.02
+    axis_tolerance: 0.02
+    length: 20
+    length_tolerance: 0.05
+    t_range:
+    - 0
+    - 20
+    description: Four interrupted coaxial outer ring arcs between supports. This entry locates the common
+      nominal cylinder; it does not require a full 360-degree face.
+  dimensions:
+  - name: overallX
+    axis: x
+    expected: 130
+    tolerance: 0.05
+    description: Flange controls the x span.
+  - name: overallY
+    axis: y
+    expected: 130
+    tolerance: 0.05
+    description: Flange controls the y span.
+  - name: bodyLength
+    axis: z
+    expected: 80
+    tolerance: 0.05
+    description: Own-frame z46..126; no upstream rebasing.
+    between:
+    - splitMating
+    - outletRim
+  - name: flangeHalfThickness
+    axis: z
+    expected: 4
+    tolerance: 0.05
+    description: Assembly paired flange is 8 mm; this body supplies the downstream 4 mm.
+    between:
+    - splitMating
+    - flangeBack
+  - name: supportAxialChord
+    axis: z
+    expected: 20
+    tolerance: 0.05
+    description: Both carrier and the four structural supports occupy z50..70.
+    between:
+    - supportLeadingFaces
+    - supportTrailingFaces
+  - name: plusXThickness
+    axis: y
+    expected: 2
+    tolerance: 0.02
+    description: Uniform tangential support thickness; repeated coplanar sides are selected by their centroids.
+    between:
+    - plusXSideMinus
+    - plusXSidePlus
+  - name: minusXThickness
+    axis: y
+    expected: 2
+    tolerance: 0.02
+    description: Uniform tangential support thickness; repeated coplanar sides are selected by their centroids.
+    between:
+    - minusXSideMinus
+    - minusXSidePlus
+  - name: plusYThickness
+    axis: x
+    expected: 2
+    tolerance: 0.02
+    description: Uniform tangential support thickness; repeated coplanar sides are selected by their centroids.
+    between:
+    - plusYSideMinus
+    - plusYSidePlus
+  - name: minusYThickness
+    axis: x
+    expected: 2
+    tolerance: 0.02
+    description: Uniform tangential support thickness; repeated coplanar sides are selected by their centroids.
+    between:
+    - minusYSideMinus
+    - minusYSidePlus
+  solids:
+  - name: fixedBody
+    contains_point:
+    - 55
+    - 0
+    - 90
+    description: The sole connected custom fixed solid, including duct, half-flange, four supports and
+      open carrier; purchased/rotating bodies are excluded.
+  hardware:
+  - name: loadMachine
+    kind: cylinder
+    point:
+    - 0
+    - 0
+    - 54
+    direction:
+    - 0
+    - 0
+    - 1
+    radius: 18
+    length: 50
+    description: Purchased load_machine envelope exactly diameter 36 x50, z54..104. Hardware is an evaluator
+      keep-out, not custom material; zero nominal radial seat clearance over z54..70 does not qualify
+      the fit.
+  - name: shaftReservation
+    kind: cylinder
+    point:
+    - 0
+    - 0
+    - 46
+    direction:
+    - 0
+    - 0
+    - 1
+    radius: 3
+    length: 80
+    description: Separate diameter 6 shaft. Diameter-only corridor swept through this part z46..126 to
+      prohibit invented fixed plugs or bosses. This 80 mm checking extent is the part envelope, not an
+      invented physical shaft/adapter length or installed axial position.
+  - name: sleeveReservation
+    kind: cylinder
+    point:
+    - 0
+    - 0
+    - 46
+    direction:
+    - 0
+    - 0
+    - 1
+    radius: 10
+    length: 80
+    description: Separate diameter 20 rotating sleeve. Diameter-only corridor swept through this part
+      z46..126 to prohibit invented fixed plugs or bosses. This 80 mm checking extent is the part envelope,
+      not an invented physical shaft/adapter length or installed axial position.
+  - name: adapterFlangeReservation
+    kind: cylinder
+    point:
+    - 0
+    - 0
+    - 46
+    direction:
+    - 0
+    - 0
+    - 1
+    radius: 17
+    length: 80
+    description: Separate diameter 34 rotating adapter flange. Diameter-only corridor swept through this
+      part z46..126 to prohibit invented fixed plugs or bosses. This 80 mm checking extent is the part
+      envelope, not an invented physical shaft/adapter length or installed axial position.
+  clearances:
+  - name: nominalLoadSeatContact
+    a: fixedBody
+    b: loadMachine
+    min_gap: 0
+    max_gap: 0.05
+    interference_tolerance: 0.001
+    description: Nominal tangency of diameter 36 hardware and carrier bore; diameter and axial ranges
+      give 16 mm seat engagement. No press fit or retaining feature is assumed.
+  - name: shaftFreedom
+    a: fixedBody
+    b: shaftReservation
+    min_gap: 15
+    interference_tolerance: 0.001
+    description: Derived minimum radial separation at the diameter 36 carrier bore. Nominal digital reservation
+      only; running tolerances and actual adapter axial placement remain open.
+  - name: sleeveFreedom
+    a: fixedBody
+    b: sleeveReservation
+    min_gap: 8
+    interference_tolerance: 0.001
+    description: Derived minimum radial separation at the diameter 36 carrier bore. Nominal digital reservation
+      only; running tolerances and actual adapter axial placement remain open.
+  - name: adapterFlangeFreedom
+    a: fixedBody
+    b: adapterFlangeReservation
+    min_gap: 1
+    interference_tolerance: 0.001
+    description: Derived minimum radial separation at the diameter 36 carrier bore. Nominal digital reservation
+      only; running tolerances and actual adapter axial placement remain open.
+  passages:
+  - name: quadrantOne
+    point_a:
+    - 30
+    - 30
+    - 48
+    point_b:
+    - 30
+    - 30
+    - 124
+    pitch: 1
+    plugs:
+    - - - -66
+        - -66
+        - 44
+      - - 66
+        - 66
+        - 46
+    - - - -66
+        - -66
+        - 126
+      - - 66
+        - 66
+        - 128
+    expect_connected: true
+    description: Part-only void connectivity with evaluator-only closure boxes over both open mouths;
+      the boxes are never physical caps. Open support quadrant connects the split-face cavity to OUT;
+      hardware radius 18 does not intersect these endpoints. All five endpoint pairs occupy the same connected
+      part-only cavity around both ends of the support row; volume band is +/-5% of pi*53^2*80 - 20*A
+      = 695922.64961899 mm^3, A=502.80257479 mm^2. Hardware is absent from this part-only air-volume calculation.
+    volume_min: 661126.517
+    volume_max: 730718.782
+  - name: quadrantTwo
+    point_a:
+    - -30
+    - 30
+    - 48
+    point_b:
+    - -30
+    - 30
+    - 124
+    pitch: 1
+    plugs:
+    - - - -66
+        - -66
+        - 44
+      - - 66
+        - 66
+        - 46
+    - - - -66
+        - -66
+        - 126
+      - - 66
+        - 66
+        - 128
+    expect_connected: true
+    description: Part-only void connectivity with evaluator-only closure boxes over both open mouths;
+      the boxes are never physical caps. Open support quadrant connects the split-face cavity to OUT;
+      hardware radius 18 does not intersect these endpoints. All five endpoint pairs occupy the same connected
+      part-only cavity around both ends of the support row; volume band is +/-5% of pi*53^2*80 - 20*A
+      = 695922.64961899 mm^3, A=502.80257479 mm^2. Hardware is absent from this part-only air-volume calculation.
+    volume_min: 661126.517
+    volume_max: 730718.782
+  - name: quadrantThree
+    point_a:
+    - -30
+    - -30
+    - 48
+    point_b:
+    - -30
+    - -30
+    - 124
+    pitch: 1
+    plugs:
+    - - - -66
+        - -66
+        - 44
+      - - 66
+        - 66
+        - 46
+    - - - -66
+        - -66
+        - 126
+      - - 66
+        - 66
+        - 128
+    expect_connected: true
+    description: Part-only void connectivity with evaluator-only closure boxes over both open mouths;
+      the boxes are never physical caps. Open support quadrant connects the split-face cavity to OUT;
+      hardware radius 18 does not intersect these endpoints. All five endpoint pairs occupy the same connected
+      part-only cavity around both ends of the support row; volume band is +/-5% of pi*53^2*80 - 20*A
+      = 695922.64961899 mm^3, A=502.80257479 mm^2. Hardware is absent from this part-only air-volume calculation.
+    volume_min: 661126.517
+    volume_max: 730718.782
+  - name: quadrantFour
+    point_a:
+    - 30
+    - -30
+    - 48
+    point_b:
+    - 30
+    - -30
+    - 124
+    pitch: 1
+    plugs:
+    - - - -66
+        - -66
+        - 44
+      - - 66
+        - 66
+        - 46
+    - - - -66
+        - -66
+        - 126
+      - - 66
+        - 66
+        - 128
+    expect_connected: true
+    description: Part-only void connectivity with evaluator-only closure boxes over both open mouths;
+      the boxes are never physical caps. Open support quadrant connects the split-face cavity to OUT;
+      hardware radius 18 does not intersect these endpoints. All five endpoint pairs occupy the same connected
+      part-only cavity around both ends of the support row; volume band is +/-5% of pi*53^2*80 - 20*A
+      = 695922.64961899 mm^3, A=502.80257479 mm^2. Hardware is absent from this part-only air-volume calculation.
+    volume_min: 661126.517
+    volume_max: 730718.782
+  - name: centralInspection
+    point_a:
+    - 0
+    - 0
+    - 48
+    point_b:
+    - 0
+    - 0
+    - 124
+    pitch: 1
+    plugs:
+    - - - -66
+        - -66
+        - 44
+      - - 66
+        - 66
+        - 46
+    - - - -66
+        - -66
+        - 126
+      - - 66
+        - 66
+        - 128
+    expect_connected: true
+    description: Part-only void connectivity with evaluator-only closure boxes over both open mouths;
+      the boxes are never physical caps. Central shaft/inspection corridor; purchased load hardware is
+      absent in this part-only check, so this is not an installed central airflow claim. All five endpoint
+      pairs occupy the same connected part-only cavity around both ends of the support row; volume band
+      is +/-5% of pi*53^2*80 - 20*A = 695922.64961899 mm^3, A=502.80257479 mm^2. Hardware is absent from
+      this part-only air-volume calculation.
+    volume_min: 661126.517
+    volume_max: 730718.782
+  thickness:
+  - name: ductWallFloor
+    min: 3.95
+    stat: p05
+    samples: 512
+    region:
+    - - -58
+      - -58
+      - 76
+    - - 58
+      - 58
+      - 122
+    description: Nominal 4 mm wall minus 0.05 mm digital allowance, sampled downstream of all supports.
+  - name: supportAndCarrierFloor
+    min: 1.95
+    stat: p05
+    samples: 1024
+    region:
+    - - -52
+      - -52
+      - 52
+    - - 52
+      - 52
+      - 68
+    description: Nominal 2 mm supports and carrier wall minus 0.05 mm digital allowance; strength/manufacturing
+      capability is unqualified.
+  probes:
+  - name: wallAndFlangeMaterial
+    state: solid
+    points:
+    - - 55
+      - 0
+      - 90
+    - - 0
+      - 55
+      - 90
+    - - -55
+      - 0
+      - 90
+    - - 0
+      - -55
+      - 90
+    - - 61
+      - 0
+      - 48
+    - - 0
+      - 61
+      - 48
+    description: Wall and flange material, away from all boundary surfaces.
+  - name: fourCardinalSupports
+    state: solid
+    points:
+    - - 35
+      - 0
+      - 60
+    - - 0
+      - 35
+      - 60
+    - - -35
+      - 0
+      - 60
+    - - 0
+      - -35
+      - 60
+    description: One solid witness in each of exactly four cardinal members; section topology excludes
+      extra members.
+  - name: supportRootConnections
+    state: solid
+    points:
+    - - 19.75
+      - 0
+      - 60
+    - - 0
+      - 19.75
+      - 60
+    - - -19.75
+      - 0
+      - 60
+    - - 0
+      - -19.75
+      - 60
+    - - 53.25
+      - 0
+      - 60
+    - - 0
+      - 53.25
+      - 60
+    - - -53.25
+      - 0
+      - 60
+    - - 0
+      - -53.25
+      - 60
+    description: Interior witnesses in each prescribed 0.5 mm union overlap. Solid-count and union sections
+      establish connectedness; these are not void probes.
+  - name: carrierMaterial
+    state: solid
+    points:
+    - - 13.43502884
+      - 13.43502884
+      - 60
+    - - -13.43502884
+      - 13.43502884
+      - 60
+    - - -13.43502884
+      - -13.43502884
+      - 60
+    - - 13.43502884
+      - -13.43502884
+      - 60
+    description: Carrier witnesses at radius 19, halfway through the nominal 2 mm wall and away from supports.
+  - name: fourOpenWindows
+    state: void
+    points:
+    - - 30
+      - 30
+      - 52
+    - - -30
+      - 30
+      - 52
+    - - -30
+      - -30
+      - 52
+    - - 30
+      - -30
+      - 52
+    - - 30
+      - 30
+      - 60
+    - - -30
+      - 30
+      - 60
+    - - -30
+      - -30
+      - 60
+    - - 30
+      - -30
+      - 60
+    - - 30
+      - 30
+      - 68
+    - - -30
+      - 30
+      - 68
+    - - -30
+      - -30
+      - 68
+    - - 30
+      - -30
+      - 68
+    description: All four support quadrants remain open, including near both axial ends; each point is
+      at least 1 mm from any declared surface.
+  - name: noCenterPlugOrMachineFusion
+    state: void
+    points:
+    - - 0
+      - 0
+      - 48
+    - - 0
+      - 0
+      - 52
+    - - 0
+      - 0
+      - 60
+    - - 15
+      - 0
+      - 60
+    - - 0
+      - 15
+      - 60
+    - - 0
+      - 0
+      - 80
+    - - 15
+      - 0
+      - 80
+    - - 0
+      - 0
+      - 102
+    description: The central bore is empty in this custom part, including the purchased load-machine envelope.
+      No bearing internals, fused generator housing, center plug or flow seal.
+  - name: rootInspectionSpace
+    state: void
+    points:
+    - - 24
+      - 5
+      - 60
+    - - 48
+      - 5
+      - 60
+    - - -24
+      - 5
+      - 60
+    - - -48
+      - 5
+      - 60
+    - - 5
+      - 24
+      - 60
+    - - 5
+      - 48
+      - 60
+    - - 5
+      - -24
+      - 60
+    - - 5
+      - -48
+      - 60
+    description: Accessible void beside carrier and wall attachments; this does not qualify tool/guard
+      access.
+  - name: upstreamS3Clear
+    state: void
+    points:
+    - - 0
+      - 0
+      - 40
+    - - 35
+      - 0
+      - 40
+    - - 0
+      - 35
+      - 40
+    - - -35
+      - 0
+      - 40
+    - - 0
+      - -35
+      - 40
+    description: S3 z40 is upstream of the part and remains unobstructed by it. Rotor row gap belongs
+      to assembly review.
+  - name: s9AndOpenOutlet
+    state: void
+    points:
+    - - 0
+      - 0
+      - 116
+    - - 35
+      - 0
+      - 116
+    - - 0
+      - 35
+      - 116
+    - - 0
+      - 0
+      - 124
+    - - 35
+      - 0
+      - 124
+    - - 0
+      - 35
+      - 124
+    - - -35
+      - 0
+      - 124
+    - - 0
+      - -35
+      - 124
+    - - 0
+      - 0
+      - 128
+    - - 35
+      - 0
+      - 128
+    - - 0
+      - 35
+      - 128
+    description: No fixed centerbody at S9; OUT is open on both sides, with witnesses 2 mm inside/outside
+      the rim plane, never on a skin.
+  cylinder_counts:
+  - name: singleCarrierBore
+    diameter: 36
+    radius_tolerance: 0.02
+    kind: hole
+    direction:
+    - 0
+    - 0
+    - 1
+    expected: 1
+    description: One open carrier ID cylinder, not a manufactured shaft bearing or collection of blind
+      seats.
+  symmetry:
+  - name: mirrorX
+    plane: x
+    at: 0
+    max_deviation: 0.1
+    p95_deviation: 0.05
+    source: 'Task intent: concentric cylindrical bodies and exactly four identical supports at 0,90,180,270
+      deg; reflection across x=0.'
+  - name: mirrorY
+    plane: y
+    at: 0
+    max_deviation: 0.1
+    p95_deviation: 0.05
+    source: 'Task intent: concentric cylindrical bodies and exactly four identical supports at 0,90,180,270
+      deg; reflection across y=0.'
+  blockout:
+    volume_min: 787000
+    volume_max: 871000
+  export_volume_tolerance_rel: 0.002
+references:
+- path: sources/babyjet-t1-impulse-meridional.svg
+  kind: drawing
+  role: authoritative
+  sha256: e77bf9a89c5728e52392ba8bd197e3415de8344a00f75f1acbeb9b122d162a26
+  units: mm, deg
+  revision: T1-PRE-1
+  note: Dimensioned projection and callouts; envelopes, not manufactured solids. User intent explicitly
+    adds provisional carrier and overlap choices.
+- path: sources/babyjet-t1-impulse-velocity-triangles.svg
+  kind: drawing
+  role: illustrative
+  sha256: 388bafbb6633a83e523221f449da4c169553c3c679c3cd31a582f2b556bf45dd
+  units: m/s; mm radial labels; deg
+  revision: T1-PRE-1
+  note: Velocity-vector context only; no fixed-support camber or aerodynamic work is derived from these
+    rotor triangles.
+- path: sources/babyjet-t1-system-and-test-requirements.md
+  kind: text
+  role: authoritative
+  sha256: 968cc7ab31668c70e4e8d65de358e277da72cc482ea6f5d96e5e4977c1986621
+  units: mm, deg; SI operating quantities
+  revision: T1-PRE-1
+  note: Open outlet, fixed/purchased body separation and later guarding/inspection requirements.
+- path: sources/babyjet_t1_evolution_plan.md
+  kind: text
+  role: authoritative
+  sha256: 666332a3e758526073630655cedb469ede28e0e1b2b9b9a687c76af9d2f2e914
+  units: mm, deg; SI operating quantities
+  revision: Review draft 2026-11-05
+  note: Phase gates and simple assembly scope; the supplied Phase 3 decision authorizes only contracts/blockouts
+    now.
+- path: sources/common-fidelity-trade.md
+  kind: text
+  role: authoritative
+  sha256: 9d5f160ffc0ff409146f0dbfae288b298e27314e23c140b11b17ec7438009f43
+  units: mm, deg; SI operating quantities
+  revision: T1-PRE-1
+  note: Candidate A selected; supports are structural and earn no work/recovery credit.
+- path: sources/operators-v1.json
+  kind: table
+  role: authoritative
+  sha256: eb93f12affa654f2e112015fdf61f16081f6aa2e90399c6f58d7799a03ef7367
+  units: m, rad; SI
+  revision: T1-PRE-1 / 1.0.0
+  note: Exact assembly axes and S3=0.040 m, S9=0.116 m, OUT=0.126 m; multiply length by 1000.
+- path: sources/phase3-qualification-decision.md
+  kind: text
+  role: authoritative
+  sha256: 8b80b5902a7e3694ef297b31ea038670ce603f89e993b0c939492ab67b16c002
+  units: SI
+  revision: Supplied Phase 3 decision, 2026-11-05
+  note: 'Conditional GO for contract drafting and dimensional blockouts; aerodynamic HOLD; assembly simulations:
+    [].'
+- path: sources/system-definition.md
+  kind: text
+  role: authoritative
+  sha256: 4a5e52dbbfa7a28554dcccb0709040cea58bf2d1d896872c889c09e6206b8c7e
+  units: mm, deg; SI operating quantities
+  revision: T1-PRE-1
+  note: Frozen part-scale dimensions, placements, provisional purchased interfaces and source provenance
+    limits.
+- path: sources/tooling-qualification.md
+  kind: text
+  role: authoritative
+  sha256: c67de911a1fccc39ae6bf9d1893c76624a14070d968454c90bf309fc11c1d837
+  units: SI
+  revision: Development status 2026-11-05
+  note: Software evidence only; no production T1 simulation enabled and no aerodynamic/hardware qualification.
+- path: sources/trade-calculations.json
+  kind: table
+  role: authoritative
+  sha256: 906848250935e11593f1fa2f641aa64a3f298b77718f7012c36f9061d47ee956
+  units: m, rad; SI
+  revision: T1-PRE-1 / 1.0.0
+  note: geometry.A numeric source, metadata and provisional-interface provenance; analytical values are
+    not measurements.
+open_questions:
+- Which material, density, manufacturing process and physical tolerances will qualify the 4 mm duct wall
+  and 2 mm supports/carrier? Digital acceptance tolerances are not fabrication or strength allowables.
+- Which purchased load_machine is selected, and what diameter 36 seat fit, axial retention and fastener
+  pattern qualify the nominal 16 mm contact over z54..70?
+- What fastening and sealing, if any, is required at the diameter 130 split flange? No bolt pattern, holes
+  or gasket has been invented.
+- What are the actual axial placement, engagement, runout and running-clearance budgets of the separate
+  diameter 6 shaft, diameter 20 sleeve and diameter 34 rotating adapter flange? The part-spanning cylinders
+  are checking reservations only.
+- How will guards, vent/cable/sensor routes and access preserve inspection of support roots, row gap,
+  shaft and load_machine interface while satisfying the later fixture review?
+- Are the provisional diameter 40/36 carrier and 0.5 mm wall/carrier overlaps acceptable after structural,
+  thermal and manufacturing review? No separate custom generator-carrier is included.
+- 'When will reviewed CAD-derived qualification replace the failed Phase 3N screen? Aerodynamic qualification
+  remains HOLD and the assembly must retain simulations: [].'
+- No solid or STEP exists in this drafting task. Analytic volume/area/centroid, cylindrical face topology,
+  connected passages and edit-test behavior remain to be verified independently by the backend and OpenCascade
+  at the authorized CAD stages.

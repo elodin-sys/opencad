@@ -1,0 +1,68 @@
+version: 1
+policy: >-
+  Priors are physical input evidence fixed before a campaign. They may not be
+  fitted, truncated, or reweighted using a truth-case residual.
+
+cases:
+  stage-35:
+    hub_leakage:
+      source:
+        citation: >-
+          No Stage 35 seal-flow measurement was supplied. The upper endpoint is
+          the 0.25% same-facility Rotor 37 modeling analogy already recorded in
+          the Stage 35 contract; zero leakage is retained because the supplied
+          Stage 35 CAD closes the cavity and no Stage 35 source establishes a
+          nonzero flow.
+        supporting: >-
+          Shabbir et al., ASME 97-GT-346; Van Zante et al. 2000,
+          NTRS 20000121217; Hah 2009, NTRS 20090038700. These support the
+          analogy and boundary form, not a measured Stage 35 leakage rate.
+      inputs:
+        mass_fraction_of_design_flow:
+          distribution: uniform
+          bounds: [0.0, 0.0025]
+          unit: "1"
+          transform: "hub_leakage.mass_flow_kgs = value * 20.19 kg/s"
+      fixed:
+        gap_mm: 0.75
+        density_kgm3: 1.02
+        swirl: 1.0
+        radial_angle_deg: 90.0
+      notes:
+        - The prior centre is 0.0252375 kg/s; the endpoints are off and 0.050475 kg/s.
+        - This is a model-form envelope fixed before the operating-point audit, not a fit to Stage 35 performance.
+        - The off arm removes the hub-leak boundary because the adapter requires positive prescribed inlet flow.
+
+  rotor-37:
+    hub_leakage:
+      source:
+        citation: >-
+          Seshadri, Parks and Shahpar, Leakage Uncertainties in Compressors:
+          The Case of Rotor 37, Journal of Propulsion and Power 30(3), 2014,
+          doi:10.2514/1.B35039; bounds follow its Table 4 and Shabbir et al.
+        supporting: >-
+          Li et al., Physics of Fluids 35, 126121 (2023),
+          doi:10.1063/5.0175834: 0.25% mainstream leakage, zero axial velocity,
+          and absolute tangential velocity 0 or 0.5 wheel speed.
+      inputs:
+        mass_fraction_of_choke:
+          distribution: uniform
+          bounds: [0.001, 0.00333]
+          unit: "1"
+        whirl_angular_velocity:
+          distribution: uniform
+          bounds: [600.0, 1200.0]
+          unit: rad/s
+          transform: "hub_leakage.swirl = whirl_angular_velocity / rotor_angular_velocity"
+        meridional_angle_from_downstream_axis:
+          distribution: uniform
+          bounds: [25.0, 90.0]
+          unit: deg
+          transform: hub_leakage.radial_angle_deg
+      fixed:
+        gap_mm: 0.75
+        density_kgm3: 1.02
+      notes:
+        - A 90 degree meridional angle is purely outward-radial injection.
+        - The boundary preserves the requested radial-normal mass flow; a lower angle adds downstream axial velocity.
+        - The distribution is an uncertainty envelope, never a menu from which to select the closest score.

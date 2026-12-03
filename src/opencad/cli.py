@@ -208,7 +208,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p.add_argument("order", help="the order directory (NEXT.order) or its dispatch.json")
     p.add_argument("--agent-id", required=True)
-    p.add_argument("--model", default=None, help="explicit model override; default inherit")
+    p.add_argument("--model", help="model the worker ran on; a finish stamp keeps the recorded model")
     p.add_argument("--finished", action="store_true", help="stamp the finish time (after the Task returned)")
     p.add_argument(
         "--prism-usage",

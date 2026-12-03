@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import numpy as np
 from OCP.BRep import BRep_Builder
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder
@@ -11,6 +12,7 @@ from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
 from OCP.TopoDS import TopoDS_Compound
 
 from opencad.geomcheck import assembly
+from opencad.geomcheck import brep
 from opencad.truth.mutants import write_stl
 
 
@@ -54,7 +56,128 @@ def test_clearance_gap_and_interference():
     assert not r["ok"] and abs(r["interference_volume"] - 50) < 1e-6
 
 
-def test_mesh_distance_sees_face_interiors():
+def test_min_distance_routes_complex_pairs_to_bounded_mesh(monkeypatch):
+    a = BRepPrimAPI_MakeBox(10, 10, 10).Shape()
+    b = BRepPrimAPI_MakeBox(gp_Pnt(11.5, 0, 0), gp_Pnt(20, 10, 10)).Shape()
+    monkeypatch.setattr(assembly, "EXACT_DISTANCE_FACES", 1)
+    monkeypatch.setattr(assembly, "mesh_distance", lambda *args: 1.5)
+    assert assembly.min_distance(a, b) == 1.5
+
+
+def test_min_distance_routes_freeform_pairs_to_bounded_mesh(monkeypatch):
+    a = BRepPrimAPI_MakeBox(10, 10, 10).Shape()
+    b = BRepPrimAPI_MakeBox(gp_Pnt(11.5, 0, 0), gp_Pnt(20, 10, 10)).Shape()
+    monkeypatch.setattr(assembly, "_distance_complexity", lambda shape: (6, shape is a))
+    monkeypatch.setattr(assembly, "mesh_distance", lambda *args: 1.5)
+    assert assembly.min_distance(a, b) == 1.5
+
+
+def test_complex_clearance_uses_bounded_mesh_boolean(monkeypatch):
+    a = BRepPrimAPI_MakeBox(10, 10, 10).Shape()
+    b = BRepPrimAPI_MakeBox(gp_Pnt(11.5, 0, 0), gp_Pnt(20, 10, 10)).Shape()
+    monkeypatch.setattr(assembly, "EXACT_DISTANCE_FACES", 1)
+    separated = assembly.clearance(a, b, min_gap=1.0)
+    assert separated["ok"] and abs(separated["gap"] - 1.5) < 0.01
+    c = BRepPrimAPI_MakeBox(gp_Pnt(9.5, 0, 0), gp_Pnt(20, 10, 10)).Shape()
+    overlapping = assembly.clearance(a, c)
+    assert not overlapping["ok"] and abs(overlapping["interference_volume"] - 50) < 0.1
+    touching = BRepPrimAPI_MakeBox(gp_Pnt(10, 0, 0), gp_Pnt(20, 10, 10)).Shape()
+    contact = assembly.clearance(a, touching, max_gap=0.05)
+    assert contact["ok"] and contact["interference_volume"] < 1e-3 and contact["gap"] < 0.01
+
+
+def test_cylindrical_gap_uses_exact_step_radii():
+    pin = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)), 10.0, 20.0).Shape()
+    outer = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)), 12.0, 20.0).Shape()
+    bore = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)), 10.21, 20.0).Shape()
+    shroud = BRepAlgoAPI_Cut(outer, bore).Shape()
+    gaps = assembly._cylindrical_gaps(pin, shroud)
+    assert any(abs(gap - 0.21) < 1e-9 for gap in gaps)
+
+
+def test_mass_props_match_full_properties():
+    shape = BRepPrimAPI_MakeBox(10, 20, 30).Shape()
+    fast = brep.mass_props(shape)
+    full = brep.volume_props(shape)
+    assert abs(fast["volume"] - full["volume"]) < 1e-9
+    assert abs(fast["volume"] - 6000) < 1e-9
+    assert all(abs(a - b) < 1e-12 for a, b in zip(fast["center_of_mass"], full["center_of_mass"]))
+    assert all(abs(a - b) < 1e-12 for a, b in zip(fast["center_of_mass"], [5.0, 10.0, 15.0]))
+
+
+def test_agreement_volumes_are_gauss_kronrod_to_1e7_or_a_twentieth_of_the_limit(monkeypatch):
+    from opencad.assembly.verify import _agreement_volumes
+
+    expected, measured = object(), object()
+    precise_calls = []
+
+    def precise(shape, tolerance):
+        precise_calls.append((shape, tolerance))
+        return (100.0 if shape is expected else 100.005), 1e-8
+
+    monkeypatch.setattr(brep, "precise_volume", precise)
+    result = _agreement_volumes(expected, measured, 1e-4)
+    assert result["method"] == "gauss-kronrod" and result["estimated_errors"] == [1e-8, 1e-8]
+    assert abs(result["relative"] - 5e-5) < 1e-12
+    assert precise_calls == [(expected, 1e-7), (measured, 1e-7)]
+    precise_calls.clear()
+    _agreement_volumes(expected, measured, 1e-7)
+    assert [t for _, t in precise_calls] == [5e-9, 5e-9]
+
+
+def _periodic_bspline_prism(height=100.0):
+    """A prism over one closed periodic B-spline outline, the LS89 vane's topology (one free-form side face, two planar caps), with
+    its reference volume and centroid x from the outline's dense polygon."""
+    import math
+
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeWire
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakePrism
+    from OCP.GeomAPI import GeomAPI_Interpolate
+    from OCP.gp import gp_Vec
+    from OCP.TColgp import TColgp_HArray1OfPnt
+
+    n = 40
+    pts = TColgp_HArray1OfPnt(1, n)
+    for i in range(n):
+        t = 2 * math.pi * i / n
+        pts.SetValue(i + 1, gp_Pnt(30 * math.cos(t), 6 * math.sin(t) + 3 * math.sin(2 * t), 0))
+    interp = GeomAPI_Interpolate(pts, True, 1e-7)
+    interp.Perform()
+    curve = interp.Curve()
+    face = BRepBuilderAPI_MakeFace(BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(curve).Edge()).Wire()).Face()
+    xy = np.array([[curve.Value(u).X(), curve.Value(u).Y()] for u in np.linspace(curve.FirstParameter(), curve.LastParameter(), 20001)])
+    cross = xy[:-1, 0] * xy[1:, 1] - xy[1:, 0] * xy[:-1, 1]
+    signed = 0.5 * float(np.sum(cross))
+    centroid_x = float(np.sum((xy[:-1, 0] + xy[1:, 0]) * cross)) / (6 * signed)
+    return BRepPrimAPI_MakePrism(face, gp_Vec(0, 0, height)).Shape(), abs(signed) * height, centroid_x
+
+
+def test_volume_is_bounded_on_a_bspline_prism():
+    """ls-89: fixed-order Gauss read the vane 27 % low and the derived passage 2.7 % high, outside the contract's 1e-4 band; the
+    adaptive rule reads this prism 19 % low, its centroid 3.9 mm off, while reporting a 1e-16 error. Gauss-Kronrod over the knot
+    spans is bounded."""
+    from OCP.BRepGProp import BRepGProp
+    from OCP.GProp import GProp_GProps
+
+    prism, reference, centroid_x = _periodic_bspline_prism()
+    fixed = GProp_GProps()
+    BRepGProp.VolumeProperties_s(prism, fixed, True, False, False)
+    assert abs(fixed.Mass() - reference) > 5e-3 * reference
+    assert abs(brep.volume(prism) - reference) < 1e-6 * reference
+    props = brep.mass_props(prism)
+    assert abs(props["volume"] - reference) < 1e-6 * reference
+    assert np.allclose(props["center_of_mass"], [centroid_x, 0.0, 50.0], atol=1e-4)
+    assert np.isfinite(props["inertia_about_com"]).all()
+
+
+def test_mesh_distance_sees_face_interiors(monkeypatch):
+    import trimesh
+
+    def fail_unbounded(*args, **kwargs):
+        raise AssertionError("unbounded full-mesh R-tree")
+
+    monkeypatch.setattr(trimesh.proximity, "closest_point", fail_unbounded)
+
     def cyl(r, z, h):
         return BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0, 0, z), gp_Dir(0, 0, 1)), r, h).Shape()
 
@@ -62,6 +185,27 @@ def test_mesh_distance_sees_face_interiors():
     tube = BRepAlgoAPI_Cut(cyl(12, 0, 40), cyl(10.25, 0, 40)).Shape()
     pin = BRepAlgoAPI_Fuse(BRepAlgoAPI_Fuse(cyl(9, 5, 37), cyl(10, 15, 10)).Shape(), cyl(11.5, 41, 1)).Shape()
     assert abs(assembly.mesh_distance(pin, tube, 0.0003) - 0.25) < 0.01
+
+
+def test_dense_surface_sampling_does_not_build_all_vertex_normals(monkeypatch):
+    import numpy as np
+    import trimesh
+
+    class DenseMesh:
+        vertices = np.zeros((11, 3))
+        face_normals = np.ones((1, 3))
+
+        @property
+        def vertex_normals(self):
+            raise AssertionError("unbounded dense vertex-normal calculation")
+
+    monkeypatch.setattr(
+        trimesh.sample,
+        "sample_surface",
+        lambda mesh, count, seed: (np.zeros((count, 3)), np.zeros(count, dtype=int)),
+    )
+    points, normals = assembly._surface_points(DenseMesh(), 10, 0)
+    assert points.shape == normals.shape == (10, 3)
 
 
 def test_select_solid_by_point():

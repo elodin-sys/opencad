@@ -1,0 +1,238 @@
+{
+  "schema": 1,
+  "case": "stage-35",
+  "arm": "supplied-cad",
+  "backend": "build123d",
+  "legacy_verdict": "INCOMPLETE",
+  "policy": {
+    "id": "cfd-evidence-v1",
+    "version": 1,
+    "status": "shadow",
+    "sha256": "0e35ffdf322ddc08da4ef2a646c6cb0a8c8de041fa37ee9f08ba998015714998"
+  },
+  "shadow_decision": "HOLD",
+  "performance": [
+    {
+      "id": "massFlowChoke",
+      "quantity": "mass_flow",
+      "required": true,
+      "legacy": null,
+      "decision": "HOLD",
+      "reason": "not resolved by its mesh ladder: 1 of 3 mesh levels did not finish"
+    },
+    {
+      "id": "pressureRatioPeak",
+      "quantity": "total_pressure_ratio",
+      "required": true,
+      "legacy": null,
+      "decision": "HOLD",
+      "reason": "not resolved by its mesh ladder: 1 of 3 mesh levels did not finish"
+    },
+    {
+      "id": "temperatureRatioPeak",
+      "quantity": "total_temperature_ratio",
+      "required": true,
+      "legacy": null,
+      "decision": "HOLD",
+      "reason": "not resolved by its mesh ladder: 1 of 3 mesh levels did not finish"
+    },
+    {
+      "id": "efficiencyPeak",
+      "quantity": "isentropic_efficiency",
+      "required": true,
+      "legacy": null,
+      "decision": "HOLD",
+      "reason": "not resolved by its mesh ladder: 1 of 3 mesh levels did not finish"
+    },
+    {
+      "id": "pressureRatioStall",
+      "quantity": "total_pressure_ratio",
+      "required": true,
+      "legacy": false,
+      "decision": "HOLD",
+      "reason": "unavailable"
+    },
+    {
+      "id": "temperatureRatioStall",
+      "quantity": "total_temperature_ratio",
+      "required": true,
+      "legacy": false,
+      "decision": "HOLD",
+      "reason": "unavailable"
+    },
+    {
+      "id": "efficiencyStall",
+      "quantity": "isentropic_efficiency",
+      "required": true,
+      "legacy": false,
+      "decision": "HOLD",
+      "reason": "unavailable"
+    },
+    {
+      "id": "pressureRatioSpanPeak",
+      "quantity": "total_pressure_ratio",
+      "required": false,
+      "legacy": null,
+      "decision": "NOT_REQUIRED",
+      "reason": "optional output does not decide the case"
+    }
+  ],
+  "confidence_release": {
+    "ok": false,
+    "blockers": [
+      "policy_status",
+      "every_required_prediction_resolved",
+      "exact_measurement_operator",
+      "independent_solver_converged",
+      "method_freeze_hash",
+      "untouched_benchmark_after_freeze"
+    ]
+  },
+  "official": false,
+  "note": "shadow output never overwrites or changes the legacy scorecard",
+  "evidence": {
+    "schema": 1,
+    "keys": {
+      "every_required_prediction_resolved": {
+        "value": false,
+        "producer": "scorecard performance rows (status, resolved)",
+        "reason": "unresolved",
+        "detail": [
+          "massFlowChoke: unresolved",
+          "pressureRatioPeak: unresolved",
+          "temperatureRatioPeak: unresolved",
+          "efficiencyPeak: unresolved",
+          "pressureRatioStall: no-prediction",
+          "temperatureRatioStall: no-prediction",
+          "efficiencyStall: no-prediction"
+        ]
+      },
+      "exact_measurement_operator": {
+        "value": false,
+        "producer": "opencad.sim.measurement audit records (results/<backend>/<design>/measurement)",
+        "reason": "operator_not_exact",
+        "detail": [
+          "nasa-stage35-9x9-two-probe-rake: incomplete (TP-1338 does not numerically tabulate the two probes' circumferential offsets or raw station-3 samples)",
+          "nasa-stage35-9x9-two-probe-rake: 16 bound solution file(s) changed since the reduction"
+        ]
+      },
+      "independent_solver_converged": {
+        "value": false,
+        "producer": null,
+        "reason": "no_producer",
+        "detail": "opencad records no converged solve by a second, independent solver"
+      },
+      "independent_native_mesh": {
+        "value": true,
+        "producer": "opencad.truth.native_mesh (D59 writer and the scorer's rerun)",
+        "reason": null,
+        "detail": [
+          "sim/stageRans/level-0.64/peak",
+          "sim/stageRans/level-0.8/peak",
+          "sim/stageRans/level-1/peak"
+        ]
+      },
+      "method_freeze_hash": {
+        "value": false,
+        "producer": "cfd/method-freeze.json (frozen, file hashes and freeze_sha256 recomputed)",
+        "reason": "not_frozen",
+        "detail": [
+          "policy_adopted",
+          "all_required_resolved",
+          "independent_solver_converged",
+          "stage_conservation_below_0_1pct",
+          "all_measurement_operators_complete"
+        ]
+      },
+      "untouched_benchmark_after_freeze": {
+        "value": false,
+        "producer": "cfd/holdout-registry.yaml against cfd/method-freeze.json",
+        "reason": "no_released_benchmark (not_frozen)",
+        "detail": {
+          "rotor-67": "quarantined"
+        }
+      }
+    },
+    "native_mesh": [
+      {
+        "solve_dir": "/Users/stdio/dev/opencad/results/build123d/stage-35/sim/stageRans/level-0.64/peak",
+        "solver": "su2",
+        "independent_native_mesh": true,
+        "clauses": {
+          "opengrid": true,
+          "native": true,
+          "hash": true,
+          "rerun": true,
+          "profile": true
+        },
+        "reasons": [],
+        "files": {
+          "mesh.su2": "48287a042712b6e014f7ab4945a68ce4456129a0fd1feb4eb084e343611f8dee"
+        },
+        "generator": "opengrid",
+        "rerun": {
+          "status": "done",
+          "location": "local",
+          "image_digest": "sha256:9de8dcae94d05e70aa3046fd43d9fedccb763b86bda699a2a36746f182b5d826",
+          "passed": true,
+          "exit_status": 0,
+          "seconds": 272.38,
+          "transcript_sha256": "9e46b04441bf22171ac0ca15fdbc7796542dadc1a1cf60de8121737d2e9f837c"
+        }
+      },
+      {
+        "solve_dir": "/Users/stdio/dev/opencad/results/build123d/stage-35/sim/stageRans/level-0.8/peak",
+        "solver": "su2",
+        "independent_native_mesh": true,
+        "clauses": {
+          "opengrid": true,
+          "native": true,
+          "hash": true,
+          "rerun": true,
+          "profile": true
+        },
+        "reasons": [],
+        "files": {
+          "mesh.su2": "d51d44107fd0b53e4e5d2e7fc674201a04e9151de4bdaa5095b042244a936202"
+        },
+        "generator": "opengrid",
+        "rerun": {
+          "status": "done",
+          "location": "local",
+          "image_digest": "sha256:9de8dcae94d05e70aa3046fd43d9fedccb763b86bda699a2a36746f182b5d826",
+          "passed": true,
+          "exit_status": 0,
+          "seconds": 129.9,
+          "transcript_sha256": "df5f8ff4735e5fa7f003d81b45c5074b53d755e64b066133eae970fd03dcce12"
+        }
+      },
+      {
+        "solve_dir": "/Users/stdio/dev/opencad/results/build123d/stage-35/sim/stageRans/level-1/peak",
+        "solver": "su2",
+        "independent_native_mesh": true,
+        "clauses": {
+          "opengrid": true,
+          "native": true,
+          "hash": true,
+          "rerun": true,
+          "profile": true
+        },
+        "reasons": [],
+        "files": {
+          "mesh.su2": "b645120e8be18c899e34880c10786ca7685bbd1fbecdffc4bf84e39f604907b8"
+        },
+        "generator": "opengrid",
+        "rerun": {
+          "status": "done",
+          "location": "local",
+          "image_digest": "sha256:9de8dcae94d05e70aa3046fd43d9fedccb763b86bda699a2a36746f182b5d826",
+          "passed": true,
+          "exit_status": 0,
+          "seconds": 65.23,
+          "transcript_sha256": "1f4ec796b23e31e48528e1ad0af0c887bc28e8d51229e046829508bf2a5f21f1"
+        }
+      }
+    ],
+    "evidence": "/Users/stdio/dev/opencad/results/build123d/stage-35/evidence/native-mesh/evidence.json"
+  }
+}

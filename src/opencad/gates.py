@@ -93,20 +93,23 @@ def evaluate(ctx: Ctx) -> dict[str, Any]:
     # older inspect.json without the key is not a failure (fixtures); a present table is gated
     sym_tbl = ins.get("symmetry")
     sym_fail = [k for k, v in (sym_tbl or {}).items() if not v.get("ok")] if sym_tbl is not None else []
+    worker_incomplete = bool(mdl.get("self_reported_incomplete"))
     ev4 = [f"{R}/inspect.json features: {len(feats) - len(req_fail) - len(opt_fail)}/{len(feats)} ok; failed required {req_fail}; failed optional {opt_fail}; unverified {unverified}",
            f"sections failed {sec_fail}; faces failed {face_fail}; cylinders failed {cyl_fail}; planes failed {plane_fail}; dimensions failed {dim_fail}",
            "multi-body/interior failed: " + ", ".join(f"{k} {v}" for k, v in multi_fail.items() if v) if any(multi_fail.values()) else "multi-body/interior checks: all ok or none declared"]
+    if worker_incomplete:
+        ev4.append(f"{R}/model.json self_reported_incomplete = true; native witnesses do not qualify the unfinished feature geometry")
     if sym_tbl is not None:
         ev4 += [symmetry_line(n, sym_tbl[n]) for n in (sym_fail or sym_tbl)]
     ref_sil = ((ver.get("snapshots") or {}).get("reference_silhouette")) if isinstance(ver.get("snapshots"), dict) else None
     if ref_sil:  # evidence only: input render vs part silhouette per view, framing-normalized
         ev4.append(f"{R}/verify.json snapshots.reference_silhouette (IoU vs input renders, evidence) = {ref_sil}; sheet snapshots/view-compare.png")
-    gates.append(_g("features", "A", "Every required feature, section, named face, cylinder axis, plane, dimension, body, clearance, passage, wall, gear and symmetry check verified on the STEP", (not req_fail and not geo_fail and not sym_fail) if ins else None,
+    gates.append(_g("features", "A", "Every required feature, section, named face, cylinder axis, plane, dimension, body, clearance, passage, wall, gear and symmetry check verified on the STEP", (not req_fail and not geo_fail and not sym_fail and not worker_incomplete) if ins else None,
                     ev4,
                     "a hole, wall, cavity, channel, face or declared mirror is missing or in the wrong place", "worker correction naming the failed feature and its probe evidence",
                     {"failed_required": req_fail, "failed_optional": opt_fail, "unverified": unverified, "sections_failed": sec_fail, "faces_failed": face_fail,
                      "cylinders_failed": cyl_fail, "planes_failed": plane_fail, "dimensions_failed": dim_fail, "multibody_failed": multi_fail,
-                     "symmetry_failed": sym_fail,
+                     "symmetry_failed": sym_fail, "worker_incomplete": worker_incomplete,
                      "cylinders": {k: {kk: v.get(kk) for kk in ("found", "axis_offset", "axis_tolerance", "radius_error", "ok")} for k, v in (ins.get("cylinders") or {}).items()},
                      "interfaces": ins.get("interfaces")}))
 

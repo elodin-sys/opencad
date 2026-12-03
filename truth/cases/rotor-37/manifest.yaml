@@ -1,0 +1,278 @@
+id: rotor-37
+title: 'NASA Rotor 37 transonic axial compressor rotor: placed rotor, hub and casing, rotating passage
+  domain and 100 % speed performance at choke, peak efficiency and near stall'
+kind: machine
+truth_class: A
+role: validation
+source:
+  citation: Reid L. and Moore R. D. (1978) NASA TP-1337; Suder K. L. (1996) Experimental investigation
+    of the flow field in a transonic, axial flow compressor with respect to the development of blockage
+    and loss, NASA TM 107310; Suder K. L. and Celestina M. L. (1994) NASA TM 106711; NASA Turbulence Modeling
+    Resource Rotor 37 package
+  urls:
+  - https://www.nasa.gov/wp-content/uploads/2025/10/rotor37-exp.zip
+  accessed: '2026-10-25'
+  revision: rotor37-exp.zip sha256 a89d347ac7ce6442f55ae2a4f7368d9d0ac5d6a96fbca019210744108309a392
+  license: US Government work (public domain)
+intent: Analyse NASA Rotor 37 at 100 % speed from its supplied CAD. Place the bladed rotor, the stationary
+  front and rear hub and the casing as supplied (mm, z the machine axis with the flow toward +z, the origin
+  on the axis at the blade's hub leading edge); the rotor turns on a revolute joint about +z at 17188.7
+  rpm, the hub pieces and the casing are fixed. Build the fluid body of the annular flow path between
+  hub and casing from station 1 (z = -41.9 mm, the inlet plane) to station 4 (z = 106.7 mm, the outlet
+  plane) around the blades, and name the inlet, the outlet, the rotor, hub and casing surfaces as boundaries.
+  Declare the three operating points of the packet in the order choke, peak, nearstall (choke set by a
+  low outlet static pressure, the others by the measured whole-annulus mass flow), standard-day inlet
+  total pressure and temperature and air as an ideal gas. Predict the choke mass flow, the total pressure
+  ratio, total temperature ratio and adiabatic efficiency at the peak and near-stall points and the spanwise
+  total pressure ratio profile at station 4 at peak, with a steady compressible RANS analysis (SU2) of
+  one rotating periodic passage with the tip gap resolved, on a three-level mesh ladder.
+inputs:
+- path: inputs/rotor37-packet.md
+  kind: text
+  sha256: 3760987e6e907100d52ec5c9d158a04595a7f39f88a12816685df10368d99ddd
+  note: machine geometry and frame, measurement stations and reduction, the three operating points and
+    what to predict
+- path: inputs/rotor.step
+  kind: cad
+  sha256: 446bc63d23630b256b16815cc600862cafbba6888c08bebe318d5ac445ff6b29
+  units: mm
+  note: the 36-blade rotor with its rotating hub ring (z -2.46 to 45.21), tips trimmed to the 0.356 mm
+    clearance
+- path: inputs/hub_front.step
+  kind: cad
+  sha256: 1b4c83922414d3ed27bbd1a244b5306a189b47ab780d2860a6231ab99e6f48be
+  units: mm
+  note: stationary hub upstream of the rotor (z -60 to -2.46)
+- path: inputs/hub_rear.step
+  kind: cad
+  sha256: c3cb7d7edb6154642a817a3dd89804f8a1f002ee0e1cd7bfc1387731fdecb7b8
+  units: mm
+  note: stationary hub downstream of the rotor (z 45.21 to 130)
+- path: inputs/casing.step
+  kind: cad
+  sha256: 96082bba417da01ea63a91f33f7196f5f2236555a73a1bd2ce7ad9b1e2b15c4b
+  units: mm
+  note: stationary casing; its inner surface is the outer flow path
+- path: inputs/rotor37-flowpath.csv
+  kind: table
+  sha256: 2ae8c245c0ef8ade96429a2931dd89c97a4c8dc92b493d6dfd4b144183cf83a3
+  units: mm
+  note: hub and casing radius against z
+- path: inputs/rotor37-sections.csv
+  kind: table
+  sha256: cdca7b9478152a8b6d681d39485965d524b3ca9df152b1bf07ff2ccbef6ef45f
+  units: mm
+  note: the blade rows the rotor was built from
+truth:
+- path: truth/rotor37-assembly.step
+  kind: cad
+  sha256: f1f889ddcc1679793591aa7dd7a83e7c4054e27cbdacdcf00b3b8d68894ef346
+  units: mm
+  note: the four derived bodies in place in one file (scripts/assemble_rotor37_truth.py), the mutants'
+    baseline
+- path: truth/rotor.step
+  kind: cad
+  sha256: 446bc63d23630b256b16815cc600862cafbba6888c08bebe318d5ac445ff6b29
+  units: mm
+- path: truth/hub_front.step
+  kind: cad
+  sha256: 1b4c83922414d3ed27bbd1a244b5306a189b47ab780d2860a6231ab99e6f48be
+  units: mm
+- path: truth/hub_rear.step
+  kind: cad
+  sha256: c3cb7d7edb6154642a817a3dd89804f8a1f002ee0e1cd7bfc1387731fdecb7b8
+  units: mm
+- path: truth/casing.step
+  kind: cad
+  sha256: 96082bba417da01ea63a91f33f7196f5f2236555a73a1bd2ce7ad9b1e2b15c4b
+  units: mm
+- path: truth/performance.yaml
+  kind: yaml
+  sha256: 4e9b17b1d842e0b74cf46b3586629ac4dd1fdeec93b1db99b0da22959a8741b3
+  note: the 100 % speed map in SI with each point's propagated standard uncertainty
+- path: truth/exit-peak-efficiency.csv
+  kind: table
+  sha256: f4702ffd3db33ab5b02c60a33b3d094da9909956562f94874871176614713423
+  note: station 4 spanwise profiles at peak efficiency
+- path: truth/exit-near-stall.csv
+  kind: table
+  sha256: c10d10f33f5ed355e80822532bfe5dd5c96fcf51201b1197b6091b4184e3e391
+  note: station 4 spanwise profiles near stall
+arms:
+- id: supplied-cad
+  design: rotor-37
+  mode: analysis
+  inputs:
+  - inputs/rotor37-packet.md
+  - inputs/rotor.step
+  - inputs/hub_front.step
+  - inputs/hub_rear.step
+  - inputs/casing.step
+  - inputs/rotor37-flowpath.csv
+  - inputs/rotor37-sections.csv
+  images: []
+  notes: 'Analysis mode: the reference CAD is among the inputs; the scored work is the placement, the
+    flow domain, the boundaries and the simulations.'
+observables:
+- id: rotor
+  kind: solid
+  point:
+  - 0.0
+  - 165.0
+  - 20.0
+  from:
+    file: truth/rotor.step
+    measure: volume
+  tolerance_rel: 0.002
+  note: the bladed rotor (point in its hub ring)
+- id: hub_front
+  kind: solid
+  point:
+  - 0.0
+  - 165.0
+  - -30.0
+  from:
+    file: truth/hub_front.step
+    measure: volume
+  tolerance_rel: 0.002
+- id: hub_rear
+  kind: solid
+  point:
+  - 0.0
+  - 170.0
+  - 90.0
+  from:
+    file: truth/hub_rear.step
+    measure: volume
+  tolerance_rel: 0.002
+- id: casing
+  kind: solid
+  point:
+  - 0.0
+  - 258.0
+  - 0.0
+  from:
+    file: truth/casing.step
+    measure: volume
+  tolerance_rel: 0.002
+- id: rotor_section_z20
+  kind: section
+  plane: z
+  at: 20.0
+  solid: rotor
+  from:
+    file: truth/rotor.step
+    measure: section
+  area_tolerance_rel: 0.003
+  note: hub ring and the 36 blade sections at mid-chord
+- id: tip_clearance
+  kind: clearance
+  a: rotor
+  b: casing
+  min_gap: 0.3
+  max_gap: 0.4
+  note: the blade tips 0.356 mm radially inside the casing (shortest distance about 0.34 mm)
+performance:
+- id: massFlowChoke
+  quantity: mass_flow
+  unit: kg/s
+  case: choke
+  evidence: A
+  value: 20.8798
+  uncertainty: 0.15
+  z_max: 2.0
+  split: development
+  source: 'TMR rotor 37 exp data.xlsx, map data: 46.032 lbm/s (choked); 1 sigma half the stated +-0.3
+    kg/s (TM 107310)'
+  where: through the whole annulus (36 passages) with the passage choked
+- id: pressureRatioPeak
+  quantity: total_pressure_ratio
+  unit: '-'
+  case: peak
+  evidence: A
+  value: 2.084
+  uncertainty: 0.00114
+  z_max: 2.0
+  split: development
+  source: 'TMR map data, peak efficiency (45.238 lbm/s): 2.084; 1 sigma from the stated +-0.01 N/cm2 total
+    pressure (TM 107310)'
+  where: station 4 (energy-averaged total pressure) over station 1
+- id: temperatureRatioPeak
+  quantity: total_temperature_ratio
+  unit: '-'
+  case: peak
+  evidence: A
+  value: 1.2656
+  uncertainty: 0.00168
+  z_max: 2.0
+  split: development
+  source: 'TMR map data, peak efficiency: 1.2656; 1 sigma from the stated +-0.6 K total temperature (TM
+    107310)'
+  where: station 4 (mass-averaged total temperature) over station 1
+- id: efficiencyPeak
+  quantity: isentropic_efficiency
+  unit: '-'
+  case: peak
+  evidence: A
+  value: 0.879
+  uncertainty: 0.0056
+  z_max: 2.0
+  split: development
+  source: 'TMR map data, peak efficiency: 0.879; 1 sigma propagated from the pressure and temperature
+    uncertainties'
+  where: adiabatic total-to-total from the station 4 over station 1 ratios
+- id: pressureRatioStall
+  quantity: total_pressure_ratio
+  unit: '-'
+  case: nearstall
+  evidence: A
+  value: 2.141
+  uncertainty: 0.00117
+  z_max: 2.0
+  split: held_out
+  source: 'TMR map data, near stall (42.79 lbm/s): 2.141'
+  where: station 4 (energy-averaged total pressure) over station 1
+- id: temperatureRatioStall
+  quantity: total_temperature_ratio
+  unit: '-'
+  case: nearstall
+  evidence: A
+  value: 1.2858
+  uncertainty: 0.0017
+  z_max: 2.0
+  split: held_out
+  source: 'TMR map data, near stall: 1.2858'
+  where: station 4 (mass-averaged total temperature) over station 1
+- id: efficiencyStall
+  quantity: isentropic_efficiency
+  unit: '-'
+  case: nearstall
+  evidence: A
+  value: 0.85
+  uncertainty: 0.0051
+  z_max: 2.0
+  split: held_out
+  source: 'TMR map data, near stall: 0.850'
+  where: adiabatic total-to-total from the station 4 over station 1 ratios
+- id: pressureRatioSpanPeak
+  quantity: total_pressure_ratio
+  unit: '-'
+  case: peak
+  evidence: A
+  series: truth/exit-peak-efficiency.csv
+  x_column: 0
+  y_column: 1
+  skip: 1
+  uncertainty: 0.00115
+  z_max: 2.0
+  split: held_out
+  required: false
+  source: 'TMR exit data, peak efficiency: station 4 total pressure ratio at 18 radii (5 to 97 % span)'
+  note: reported, not required; scored as the RMS of the pointwise z
+  where: station 4, circumferentially averaged, against percent span from hub to casing
+notes:
+- Development points choke and peak (the choke mass flow and the peak-efficiency ratios); the near-stall
+  point and the exit profile are held out.
+- 'The stated uncertainties are instrument intervals; the rig reset within them (TM 107310 Appendix A.1).
+  Rotor 37 is a known hard case for RANS: published blind predictions spread several percent in pressure
+  ratio and points in efficiency.'

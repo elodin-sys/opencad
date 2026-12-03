@@ -1,0 +1,1200 @@
+{
+  "$defs": {
+    "AmiPair": {
+      "description": "One OpenFOAM interface pair (`cyclicAMI noOrdering`) as DS-4's `openfoam_sliding` checks\nread it.",
+      "properties": {
+        "area_relative_difference": {
+          "format": "double",
+          "type": "number"
+        },
+        "coplanarity_m": {
+          "description": "Largest `|z − z_m|` of either side's nodes.",
+          "format": "double",
+          "type": "number"
+        },
+        "covered": {
+          "description": "Every face of both sides inside the weight band.",
+          "type": "boolean"
+        },
+        "patches": {
+          "description": "The upstream side's patch, then the downstream side's; each is the other's\n`neighbourPatch`.",
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "radial_extent_difference_m": {
+          "description": "Largest difference of the sides' hub radii and of their casing radii.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "radial_extents_m": {
+          "description": "Each side's `[r_min, r_max]` (upstream, downstream).",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "station": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "weight_sum_range": {
+          "description": "Each side's AMI weight-sum `[min, max]` (upstream, downstream).",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "z_m": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "station",
+        "z_m",
+        "patches",
+        "coplanarity_m",
+        "radial_extents_m",
+        "radial_extent_difference_m",
+        "weight_sum_range",
+        "area_relative_difference",
+        "covered"
+      ],
+      "type": "object"
+    },
+    "ArcRecord": {
+      "description": "Where two rows' arcs start at an interface of a sector.",
+      "properties": {
+        "downstream_arc_start_rad": {
+          "format": "double",
+          "type": "number"
+        },
+        "downstream_start_spread_over_levels_rad": {
+          "format": "double",
+          "type": "number"
+        },
+        "start_mismatch_rad": {
+          "format": "double",
+          "type": "number"
+        },
+        "station": {
+          "description": "The station's index in `stations_m`.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "upstream_arc_start_rad": {
+          "format": "double",
+          "type": "number"
+        },
+        "upstream_start_spread_over_levels_rad": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "station",
+        "upstream_arc_start_rad",
+        "downstream_arc_start_rad",
+        "start_mismatch_rad",
+        "upstream_start_spread_over_levels_rad",
+        "downstream_start_spread_over_levels_rad"
+      ],
+      "type": "object"
+    },
+    "BuildInfo": {
+      "properties": {
+        "features": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "profile": {
+          "type": "string"
+        },
+        "rustc": {
+          "type": "string"
+        },
+        "source_hash": {
+          "type": "string"
+        },
+        "threads": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "version",
+        "source_hash",
+        "rustc",
+        "profile",
+        "features",
+        "threads"
+      ],
+      "type": "object"
+    },
+    "ComposedAudit": {
+      "description": "The audit of a replicated zone (SU2), of the composed region (OpenFOAM), or of one zone of a\nstreamed OpenFOAM region with the region's summary (`zone: None`).",
+      "properties": {
+        "cells": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "faces": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "failed_gates": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "interface_components": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "regions": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "verdict": {
+          "$ref": "#/$defs/QualityVerdict"
+        },
+        "zone": {
+          "description": "The zone (1-based), or `None` for the OpenFOAM region.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "verdict",
+        "failed_gates",
+        "cells",
+        "faces",
+        "regions",
+        "interface_components"
+      ],
+      "type": "object"
+    },
+    "DatumSource": {
+      "description": "How a station's datum was chosen.",
+      "oneOf": [
+        {
+          "const": "given",
+          "description": "From the specification.",
+          "type": "string"
+        },
+        {
+          "const": "minimal_shift",
+          "description": "The interface angle that minimizes the largest shift of both rows' own station nodes.",
+          "type": "string"
+        },
+        {
+          "const": "midrange",
+          "description": "The midrange of the end row's own angles at its probe spans.",
+          "type": "string"
+        }
+      ]
+    },
+    "ExportUnit": {
+      "description": "Length unit of every coordinate a writer emits; OpenGrid meshes are in\nmetres and a writer records the scale it applied.",
+      "enum": [
+        "m",
+        "mm"
+      ],
+      "type": "string"
+    },
+    "InputCounts": {
+      "properties": {
+        "blocks": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "cells": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "faces": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "fixture_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "passages": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "points": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "refinement_millionths": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "span_planes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "blocks",
+        "points",
+        "cells",
+        "faces",
+        "span_planes",
+        "refinement_millionths",
+        "passages"
+      ],
+      "type": "object"
+    },
+    "InterfaceRecord": {
+      "description": "One inner station's patch pair.",
+      "properties": {
+        "arc": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ArcRecord"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "area_per_radian_m2": {
+          "description": "Area per radian of annulus (the measure of a pitch-changing pair).",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "downstream": {
+          "$ref": "#/$defs/InterfaceSide"
+        },
+        "radial_extent_difference_m": {
+          "description": "Largest difference of the two sides' hub radius and of their casing radius.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "station": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "upstream": {
+          "$ref": "#/$defs/InterfaceSide"
+        },
+        "weights": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/InterfaceWeights"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "z_m": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "station",
+        "z_m",
+        "upstream",
+        "downstream",
+        "radial_extent_difference_m",
+        "area_per_radian_m2"
+      ],
+      "type": "object"
+    },
+    "InterfaceSide": {
+      "description": "One side of an interface pair.",
+      "properties": {
+        "angle_rad": {
+          "description": "The side's angle of annulus (`passages × 2π/N`).",
+          "format": "double",
+          "type": "number"
+        },
+        "patch": {
+          "type": "string"
+        },
+        "row": {
+          "type": "string"
+        },
+        "side": {
+          "$ref": "#/$defs/SideMetrics"
+        }
+      },
+      "required": [
+        "row",
+        "patch",
+        "side",
+        "angle_rad"
+      ],
+      "type": "object"
+    },
+    "InterfaceWeights": {
+      "description": "AMI weight sums of an interface's two sides (a common sector or the full annulus).",
+      "properties": {
+        "area_relative_difference": {
+          "format": "double",
+          "type": "number"
+        },
+        "covered": {
+          "type": "boolean"
+        },
+        "downstream": {
+          "$ref": "#/$defs/WeightSummary"
+        },
+        "overlap_relative_difference": {
+          "description": "The overlap area seen from either side, relative (the instrument conserves area).",
+          "format": "double",
+          "type": "number"
+        },
+        "upstream": {
+          "$ref": "#/$defs/WeightSummary"
+        }
+      },
+      "required": [
+        "upstream",
+        "downstream",
+        "overlap_relative_difference",
+        "area_relative_difference",
+        "covered"
+      ],
+      "type": "object"
+    },
+    "MachineInfo": {
+      "properties": {
+        "architecture": {
+          "type": "string"
+        },
+        "cpu_model": {
+          "type": "string"
+        },
+        "machine_class": {
+          "type": "string"
+        },
+        "memory_bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "os_family": {
+          "type": "string"
+        },
+        "os_release": {
+          "type": "string"
+        },
+        "physical_cores": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "cpu_model",
+        "physical_cores",
+        "os_family",
+        "os_release",
+        "architecture",
+        "machine_class"
+      ],
+      "type": "object"
+    },
+    "MachineKind": {
+      "description": "How the rows of a machine share the annulus.",
+      "oneOf": [
+        {
+          "description": "One passage per row with unequal pitches: circumferentially averaged interfaces (SU2's\nmixing plane).",
+          "properties": {
+            "kind": {
+              "const": "pitch_changing",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Every row covers the same angle `Φ < 2π`; interface arcs coincide.",
+          "properties": {
+            "angle_rad": {
+              "format": "double",
+              "type": "number"
+            },
+            "kind": {
+              "const": "sector",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "angle_rad"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Every row covers the annulus; the periodic faces disappear.",
+          "properties": {
+            "kind": {
+              "const": "full_annulus",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "MachineRowRecord": {
+      "description": "One row of a machine as built.",
+      "properties": {
+        "blade_count": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "case_semantic_sha256": {
+          "type": "string"
+        },
+        "cells": {
+          "description": "Passage cells, node levels and blade spans of the row.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "failed_gates": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "id": {
+          "type": "string"
+        },
+        "levels": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "mesh_semantic_sha256": {
+          "type": "string"
+        },
+        "notes": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "omega_rad_s": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "own_stations": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OwnStations"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Where the periodic line meets each station when nothing fixes it (sectors)."
+        },
+        "points_raw_sha256": {
+          "type": "string"
+        },
+        "refinement_factor": {
+          "format": "double",
+          "type": "number"
+        },
+        "replicate": {
+          "$ref": "#/$defs/ReplicateRecord"
+        },
+        "rotating": {
+          "type": "boolean"
+        },
+        "row_name": {
+          "type": "string"
+        },
+        "spans": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "spec_semantic_sha256": {
+          "type": "string"
+        },
+        "station_theta_rad": {
+          "description": "The periodic line's angle fixed at each station (a sector's).",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "stations_m": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "unconverged_spans": {
+          "description": "Spans whose 2-D solve ended unconverged (after order 066's re-solve).",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "verdict": {
+          "$ref": "#/$defs/QualityVerdict"
+        }
+      },
+      "required": [
+        "id",
+        "row_name",
+        "blade_count",
+        "rotating",
+        "case_semantic_sha256",
+        "spec_semantic_sha256",
+        "mesh_semantic_sha256",
+        "points_raw_sha256",
+        "refinement_factor",
+        "stations_m",
+        "station_theta_rad",
+        "cells",
+        "levels",
+        "spans",
+        "unconverged_spans",
+        "verdict",
+        "failed_gates",
+        "notes",
+        "replicate"
+      ],
+      "type": "object"
+    },
+    "OwnStations": {
+      "description": "A row's own station nodes (where its periodic line meets each station when nothing fixes it)\nat its probe spans, and at mid-span, which picks each datum's representative.",
+      "properties": {
+        "inlet": {
+          "items": {
+            "$ref": "#/$defs/StationNode"
+          },
+          "type": "array"
+        },
+        "mid_span": {
+          "items": {
+            "$ref": "#/$defs/StationNode"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "outlet": {
+          "items": {
+            "$ref": "#/$defs/StationNode"
+          },
+          "type": "array"
+        },
+        "probe_etas": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "probe_etas",
+        "inlet",
+        "outlet",
+        "mid_span"
+      ],
+      "type": "object"
+    },
+    "PerfRecord": {
+      "properties": {
+        "budget_exhausted": {
+          "type": "boolean"
+        },
+        "budget_wall_s": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "build": {
+          "$ref": "#/$defs/BuildInfo"
+        },
+        "input": {
+          "$ref": "#/$defs/InputCounts"
+        },
+        "machine": {
+          "$ref": "#/$defs/MachineInfo"
+        },
+        "process_id": {
+          "description": "Fresh child process that produced this judged sample.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "stages": {
+          "items": {
+            "$ref": "#/$defs/StagePerf"
+          },
+          "type": "array"
+        },
+        "total_wall_s": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "process_id",
+        "machine",
+        "build",
+        "input",
+        "stages",
+        "total_wall_s",
+        "budget_exhausted"
+      ],
+      "type": "object"
+    },
+    "QualityProfile": {
+      "description": "Consuming solver whose hard gates judge a mesh (GUIDE §5.3, D31). The\ngate and threshold constant sets live in `opengrid-quality`.",
+      "oneOf": [
+        {
+          "const": "openfoam",
+          "description": "OpenFOAM v2412: every solver threshold and literal `Mesh OK`.",
+          "type": "string"
+        },
+        {
+          "const": "su2",
+          "description": "SU2 8.5: positive, convex (2-D) or undistorted (3-D) elements; the\nOpenFOAM metrics are reported, not gated.",
+          "type": "string"
+        }
+      ]
+    },
+    "QualityVerdict": {
+      "enum": [
+        "PASS",
+        "PASS_WITH_NOTES",
+        "FAIL"
+      ],
+      "type": "string"
+    },
+    "ReplicateRecord": {
+      "description": "One row's composition record.",
+      "properties": {
+        "cells": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "full_annulus": {
+          "type": "boolean"
+        },
+        "passages": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "passages_per_s": {
+          "format": "double",
+          "type": "number"
+        },
+        "points": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "seam_mismatch_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "sector_side_mismatch_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "snap_max_abs_dz_m": {
+          "description": "Largest `|z − z_s|` the station snap moved (inlet, outlet).",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "start_copy": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "wall_s": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "passages",
+        "start_copy",
+        "full_annulus",
+        "points",
+        "cells",
+        "wall_s",
+        "passages_per_s",
+        "seam_mismatch_m",
+        "sector_side_mismatch_m",
+        "snap_max_abs_dz_m"
+      ],
+      "type": "object"
+    },
+    "SideMetrics": {
+      "description": "One side of an interface on its station plane.",
+      "properties": {
+        "area_m2": {
+          "format": "double",
+          "type": "number"
+        },
+        "faces": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_abs_dz_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "nodes": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "r_max_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "r_min_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "radial_levels": {
+          "description": "Distinct node radii (1e-12 relative).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "faces",
+        "nodes",
+        "max_abs_dz_m",
+        "r_min_m",
+        "r_max_m",
+        "area_m2",
+        "radial_levels"
+      ],
+      "type": "object"
+    },
+    "StagePerf": {
+      "properties": {
+        "allocations": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "iterations": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "peak_rss_mib": {
+          "description": "Process-lifetime RSS high-water observed when this stage closed.",
+          "format": "double",
+          "type": "number"
+        },
+        "rates": {
+          "additionalProperties": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "object"
+        },
+        "residual_history_hash": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "wall_s": {
+          "format": "double",
+          "type": "number"
+        },
+        "work": {
+          "additionalProperties": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "name",
+        "wall_s",
+        "peak_rss_mib",
+        "work",
+        "rates"
+      ],
+      "type": "object"
+    },
+    "StationDatum": {
+      "description": "The angle at which every row's periodic line meets a sector's station (modulo its pitch).",
+      "properties": {
+        "datum_theta_rad": {
+          "format": "double",
+          "type": "number"
+        },
+        "source": {
+          "$ref": "#/$defs/DatumSource"
+        },
+        "station": {
+          "description": "Index in `stations_m`.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "z_m": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "station",
+        "z_m",
+        "datum_theta_rad",
+        "source"
+      ],
+      "type": "object"
+    },
+    "StationNode": {
+      "description": "Where a periodic line meets a station.",
+      "properties": {
+        "r_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "theta_rad": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "theta_rad",
+        "r_m"
+      ],
+      "type": "object"
+    },
+    "WeightSummary": {
+      "description": "The coverage of one side of an AMI pair: its weight sums against the band.",
+      "properties": {
+        "faces": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max": {
+          "format": "double",
+          "type": "number"
+        },
+        "mean": {
+          "format": "double",
+          "type": "number"
+        },
+        "min": {
+          "format": "double",
+          "type": "number"
+        },
+        "non_finite": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "off_by_more_than_1e9": {
+          "description": "Faces off 1 by more than 1e-9 (the hub and casing rings, whose chords differ).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "outside_band": {
+          "description": "Faces whose sum lies outside [`AMI_WEIGHT_BAND`] (a non-finite sum included).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "uncovered": {
+          "description": "Faces no face of the other side overlaps.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "faces",
+        "min",
+        "max",
+        "mean",
+        "outside_band",
+        "uncovered",
+        "off_by_more_than_1e9",
+        "non_finite"
+      ],
+      "type": "object"
+    },
+    "WriteRecord": {
+      "description": "One writer's output: format, length unit, and the SHA-256 and size of\nevery file it wrote.",
+      "properties": {
+        "bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "file_bytes": {
+          "additionalProperties": {
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "description": "File name → size in bytes.",
+          "type": "object"
+        },
+        "files": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "File name → SHA-256 of its bytes.",
+          "type": "object"
+        },
+        "format": {
+          "type": "string"
+        },
+        "length_unit": {
+          "$ref": "#/$defs/ExportUnit"
+        }
+      },
+      "required": [
+        "format",
+        "length_unit",
+        "files",
+        "file_bytes",
+        "bytes"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A machine as built: its datums, rows, interfaces, the composed audits, the files and the run's\ntelemetry.",
+  "properties": {
+    "ami_pairs": {
+      "description": "Every OpenFOAM interface pair.",
+      "items": {
+        "$ref": "#/$defs/AmiPair"
+      },
+      "type": "array"
+    },
+    "cells": {
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "composed": {
+      "items": {
+        "$ref": "#/$defs/ComposedAudit"
+      },
+      "type": "array"
+    },
+    "datums": {
+      "items": {
+        "$ref": "#/$defs/StationDatum"
+      },
+      "type": "array"
+    },
+    "interfaces": {
+      "items": {
+        "$ref": "#/$defs/InterfaceRecord"
+      },
+      "type": "array"
+    },
+    "kind": {
+      "$ref": "#/$defs/MachineKind"
+    },
+    "name": {
+      "type": "string"
+    },
+    "perf": {
+      "$ref": "#/$defs/PerfRecord"
+    },
+    "points": {
+      "format": "uint",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "profile": {
+      "$ref": "#/$defs/QualityProfile"
+    },
+    "rows": {
+      "items": {
+        "$ref": "#/$defs/MachineRowRecord"
+      },
+      "type": "array"
+    },
+    "schema_version": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "spec_sha256": {
+      "description": "SHA-256 of the specification's canonical JSON (factor applied).",
+      "type": "string"
+    },
+    "stations_m": {
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    },
+    "streamed": {
+      "description": "The OpenFOAM region was written zone by zone: `composed` holds each zone's audit and the\nregion's summary (gates `ami_coverage` from the interface weights, `connected_regions` from\nthe pairs).",
+      "type": "boolean"
+    },
+    "verdict": {
+      "$ref": "#/$defs/QualityVerdict",
+      "description": "The worst of every row's verdict and every composed audit's."
+    },
+    "writer": {
+      "description": "`su2_multizone` (one zone per row; a single row writes OpenGrid's single-zone file) or\n`openfoam_region`.",
+      "type": "string"
+    },
+    "writes": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/WriteRecord"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "schema_version",
+    "name",
+    "spec_sha256",
+    "kind",
+    "profile",
+    "writer",
+    "stations_m",
+    "datums",
+    "rows",
+    "interfaces",
+    "composed",
+    "verdict",
+    "cells",
+    "points",
+    "perf"
+  ],
+  "title": "MachineRecord",
+  "type": "object"
+}

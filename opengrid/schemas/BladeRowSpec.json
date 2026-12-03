@@ -1,0 +1,533 @@
+{
+  "$defs": {
+    "AngleUnit": {
+      "enum": [
+        "rad"
+      ],
+      "type": "string"
+    },
+    "AngularVelocityUnit": {
+      "enum": [
+        "rad_s"
+      ],
+      "type": "string"
+    },
+    "Axis": {
+      "properties": {
+        "origin_m": {
+          "$ref": "#/$defs/Point3"
+        },
+        "unit": {
+          "$ref": "#/$defs/Point3"
+        }
+      },
+      "required": [
+        "origin_m",
+        "unit"
+      ],
+      "type": "object"
+    },
+    "BladeSection": {
+      "description": "One fixed-identity blade section. `u=0` and `u=1` are the two TE anchors;\n`u=0.5` is the LE anchor.",
+      "properties": {
+        "leading_edge_index": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "points_m": {
+          "items": {
+            "$ref": "#/$defs/Point3"
+          },
+          "type": "array"
+        },
+        "span_fraction": {
+          "format": "double",
+          "type": "number"
+        },
+        "trailing_edge_indices": {
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "u": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "span_fraction",
+        "u",
+        "points_m",
+        "leading_edge_index",
+        "trailing_edge_indices"
+      ],
+      "type": "object"
+    },
+    "BladeSurface": {
+      "properties": {
+        "representation": {
+          "$ref": "#/$defs/BladeSurfaceRepresentation"
+        },
+        "sections": {
+          "items": {
+            "$ref": "#/$defs/BladeSection"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "representation",
+        "sections"
+      ],
+      "type": "object"
+    },
+    "BladeSurfaceRepresentation": {
+      "oneOf": [
+        {
+          "properties": {
+            "kind": {
+              "const": "sampled_cubic_loft",
+              "type": "string"
+            },
+            "span_interpolation": {
+              "$ref": "#/$defs/SpanInterpolation"
+            },
+            "u_interpolation": {
+              "$ref": "#/$defs/SectionInterpolation"
+            }
+          },
+          "required": [
+            "kind",
+            "u_interpolation",
+            "span_interpolation"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Piecewise tensor-product loft.  Each interval stores power-basis\ncoefficients in normalized span `t` at the common section `u` knots.\nCoefficient triples are `(axial_m, radius_m, theta_rad)` in the row\naxis frame.  Authority sections remain sparse and explicit.",
+          "properties": {
+            "cylindrical_coefficients": {
+              "items": {
+                "items": {
+                  "items": {
+                    "items": {
+                      "format": "double",
+                      "type": "number"
+                    },
+                    "maxItems": 3,
+                    "minItems": 3,
+                    "type": "array"
+                  },
+                  "type": "array"
+                },
+                "type": "array"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "const": "sampled_span_polynomial",
+              "type": "string"
+            },
+            "span_breaks": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "span_degree": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "u_interpolation": {
+              "$ref": "#/$defs/SectionInterpolation"
+            }
+          },
+          "required": [
+            "kind",
+            "u_interpolation",
+            "span_degree",
+            "span_breaks",
+            "cylindrical_coefficients"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Reserved in schema v1 so a later exact B-spline surface does not change\nthe `BladeRowSpec` envelope.",
+          "properties": {
+            "control_points_m": {
+              "items": {
+                "items": {
+                  "$ref": "#/$defs/Point3"
+                },
+                "type": "array"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "const": "bspline",
+              "type": "string"
+            },
+            "span_degree": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "span_knots": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "u_degree": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "u_knots": {
+              "items": {
+                "format": "double",
+                "type": "number"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "u_degree",
+            "span_degree",
+            "u_knots",
+            "span_knots",
+            "control_points_m"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Clearance": {
+      "oneOf": [
+        {
+          "properties": {
+            "kind": {
+              "const": "none",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "gap_m": {
+              "format": "double",
+              "type": "number"
+            },
+            "kind": {
+              "const": "tip",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "gap_m"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "gap_m": {
+              "format": "double",
+              "type": "number"
+            },
+            "kind": {
+              "const": "hub",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "gap_m"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "CurveInterpolation": {
+      "enum": [
+        "linear"
+      ],
+      "type": "string"
+    },
+    "ExtractionTelemetry": {
+      "properties": {
+        "evaluated_points": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "python_ocp_extraction_wall_s": {
+          "format": "double",
+          "type": "number"
+        },
+        "rust_surface_evaluation_us_per_point": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "python_ocp_extraction_wall_s",
+        "rust_surface_evaluation_us_per_point",
+        "evaluated_points"
+      ],
+      "type": "object"
+    },
+    "GeometryProvenance": {
+      "properties": {
+        "authority": {
+          "type": "string"
+        },
+        "branch_id": {
+          "type": "string"
+        },
+        "extractor_version": {
+          "type": "string"
+        },
+        "input_length_unit": {
+          "type": "string"
+        },
+        "input_scale_to_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "schema_version": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sources": {
+          "items": {
+            "$ref": "#/$defs/SourceFile"
+          },
+          "type": "array"
+        },
+        "telemetry": {
+          "$ref": "#/$defs/ExtractionTelemetry"
+        }
+      },
+      "required": [
+        "sources",
+        "branch_id",
+        "authority",
+        "extractor_version",
+        "schema_version",
+        "input_length_unit",
+        "input_scale_to_m",
+        "telemetry"
+      ],
+      "type": "object"
+    },
+    "LengthUnit": {
+      "enum": [
+        "m"
+      ],
+      "type": "string"
+    },
+    "MeridionalCurve": {
+      "properties": {
+        "interpolation": {
+          "$ref": "#/$defs/CurveInterpolation"
+        },
+        "points": {
+          "items": {
+            "$ref": "#/$defs/MeridionalPoint"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "interpolation",
+        "points"
+      ],
+      "type": "object"
+    },
+    "MeridionalPoint": {
+      "properties": {
+        "axial_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "radius_m": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "axial_m",
+        "radius_m"
+      ],
+      "type": "object"
+    },
+    "Point3": {
+      "properties": {
+        "x": {
+          "format": "double",
+          "type": "number"
+        },
+        "y": {
+          "format": "double",
+          "type": "number"
+        },
+        "z": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "z"
+      ],
+      "type": "object"
+    },
+    "SectionInterpolation": {
+      "enum": [
+        "linear",
+        "cubic_hermite"
+      ],
+      "type": "string"
+    },
+    "SourceFile": {
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "sha256",
+        "role"
+      ],
+      "type": "object"
+    },
+    "SpanInterpolation": {
+      "enum": [
+        "cubic_hermite"
+      ],
+      "type": "string"
+    },
+    "Units": {
+      "properties": {
+        "angle": {
+          "$ref": "#/$defs/AngleUnit"
+        },
+        "angular_velocity": {
+          "$ref": "#/$defs/AngularVelocityUnit"
+        },
+        "length": {
+          "$ref": "#/$defs/LengthUnit"
+        }
+      },
+      "required": [
+        "length",
+        "angle",
+        "angular_velocity"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "axis": {
+      "$ref": "#/$defs/Axis"
+    },
+    "blade": {
+      "$ref": "#/$defs/BladeSurface"
+    },
+    "blade_count": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "clearance": {
+      "$ref": "#/$defs/Clearance"
+    },
+    "hub": {
+      "$ref": "#/$defs/MeridionalCurve"
+    },
+    "inlet_m": {
+      "format": "double",
+      "type": "number"
+    },
+    "name": {
+      "type": "string"
+    },
+    "omega_rad_s": {
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "outlet_m": {
+      "format": "double",
+      "type": "number"
+    },
+    "provenance": {
+      "$ref": "#/$defs/GeometryProvenance"
+    },
+    "rotating": {
+      "type": "boolean"
+    },
+    "schema_version": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "semantic_sha256": {
+      "type": "string"
+    },
+    "shroud": {
+      "$ref": "#/$defs/MeridionalCurve"
+    },
+    "units": {
+      "$ref": "#/$defs/Units"
+    }
+  },
+  "required": [
+    "schema_version",
+    "semantic_sha256",
+    "name",
+    "axis",
+    "blade_count",
+    "rotating",
+    "inlet_m",
+    "outlet_m",
+    "hub",
+    "shroud",
+    "blade",
+    "clearance",
+    "units",
+    "provenance"
+  ],
+  "title": "BladeRowSpec",
+  "type": "object"
+}

@@ -1,0 +1,579 @@
+{
+  "schema": "babyjet-t1.operators",
+  "version": "1.0.0",
+  "revision": "T1-PRE-1",
+  "status": "Specification plus synthetic arithmetic fixtures only; no CFD adapter or hardware qualification.",
+  "units": {
+    "coordinates": "m",
+    "area": "m^2",
+    "velocity": "m/s",
+    "density": "kg/m^3",
+    "pressure": "Pa",
+    "temperature": "K",
+    "mass_flow": "kg/s",
+    "torque": "N m",
+    "power": "W",
+    "angle": "rad",
+    "angular_speed": "rad/s",
+    "heat_capacity": "J/(kg K)",
+    "angular_momentum_flux": "N m",
+    "dimensionless": "1"
+  },
+  "frame": {
+    "origin_m": [
+      0,
+      0,
+      0
+    ],
+    "z_axis": [
+      0,
+      0,
+      1
+    ],
+    "x_axis": [
+      1,
+      0,
+      0
+    ],
+    "y_axis": [
+      0,
+      1,
+      0
+    ],
+    "downstream": "+z",
+    "positive_theta": "right-hand rotation from +x toward +y about +z",
+    "positive_omega": "omega_z > 0",
+    "positive_fluid_moment": "fluid-on-rotor Mz > 0 drives +theta",
+    "extracted_power": "P_extract=Mz*omega_z; positive is fluid work delivered to rotor",
+    "fan_drive_torque": "M_drive=-Mz for steady rotor absent mechanical loss; never rename raw Mz or take abs",
+    "angles": "alpha=atan2(Ctheta,Cz), beta=atan2(Ctheta-omega_z*r,Cz); +z reference, positive toward +theta; branch [-pi,pi]"
+  },
+  "stations": [
+    {
+      "id": "IN",
+      "z_m": -0.064,
+      "normal": [
+        0,
+        0,
+        1
+      ],
+      "meaning": "supply boundary downstream of external guarded plenum"
+    },
+    {
+      "id": "S1",
+      "z_m": -0.054,
+      "normal": [
+        0,
+        0,
+        1
+      ],
+      "meaning": "upstream of nozzle"
+    },
+    {
+      "id": "S2",
+      "z_m": -0.008,
+      "normal": [
+        0,
+        0,
+        1
+      ],
+      "meaning": "nozzle exit / rotor inlet measurement plane"
+    },
+    {
+      "id": "S3",
+      "z_m": 0.04,
+      "normal": [
+        0,
+        0,
+        1
+      ],
+      "meaning": "rotor exit measurement plane"
+    },
+    {
+      "id": "S9",
+      "z_m": 0.116,
+      "normal": [
+        0,
+        0,
+        1
+      ],
+      "meaning": "final outlet measurement plane"
+    },
+    {
+      "id": "OUT",
+      "z_m": 0.126,
+      "normal": [
+        0,
+        0,
+        1
+      ],
+      "meaning": "ambient static-pressure boundary"
+    }
+  ],
+  "integration": {
+    "reporting_normal": [
+      0,
+      0,
+      1
+    ],
+    "station_sign": "All plane integrals use +z even at inlet. Reverse is u.n<0.",
+    "control_volume_outward_normals": {
+      "IN": [
+        0,
+        0,
+        -1
+      ],
+      "OUT": [
+        0,
+        0,
+        1
+      ]
+    },
+    "boundary_to_plane": "Negate the inlet outward flux to report signed downstream flow. Do not negate scalar pressures.",
+    "area": "Fluid cross-section excluding solid patches; retain every wetted sample, including backflow.",
+    "rotor_surface_normal": "n_s points from solid into fluid; fluid traction on rotor=-p*n_s+tau.n_s. If solver provides fluid-domain outward normal, negate it first.",
+    "torque_origin_m": [
+      0,
+      0,
+      0
+    ],
+    "velocity_frame": "Absolute inertial C required for mass, pressures, energy and swirl. W=C-omega cross r only for blade-relative quantities."
+  },
+  "near_zero": {
+    "mass_flow_floor_kg_s": 1e-06,
+    "volume_flow_floor_m3_s": 1e-06,
+    "ratio_net_to_abs_flux_min": 0.01,
+    "pressure_drop_floor_Pa": 1.0,
+    "power_floor_W": 0.0001,
+    "policy": "Signed scalar fluxes always reported. Weighted mean is null with reason when its denominator <= floor in magnitude; never divide by epsilon. Signed-net mean additionally null if abs(mnet)/(mplus-mminus)<0.01. Forward and reverse means remain separately available when individually resolved. Exactly zero velocity contributes zero flux and zero reverse area. No absolute-value sign repair."
+  },
+  "operators": {
+    "mass_flow": {
+      "formula": "mnet=sum(rho*u_n*dA); mplus=sum(rho*max(u_n,0)*dA); mminus=sum(rho*min(u_n,0)*dA); mnet=mplus+mminus",
+      "units": "kg/s",
+      "weighting": "area integral; mminus<=0; reverse magnitude=-mminus"
+    },
+    "volume_flow": {
+      "formula": "Qnet=sum(u_n*dA); Qplus=sum(max(u_n,0)*dA); Qminus=sum(min(u_n,0)*dA)",
+      "units": "m^3/s"
+    },
+    "reverse_area_fraction": {
+      "formula": "sum(dA where u_n<0)/sum(dA)",
+      "units": "1",
+      "weighting": "area, NOT mass or seed count",
+      "empty_area": "null with reason"
+    },
+    "continuity": {
+      "formula": "mass_defect=max_station(mnet)-min_station(mnet); relative=abs(mass_defect)/max_station(abs(mnet)); signed CV residual=m_OUT-m_IN for two-boundary steady flow",
+      "units": "kg/s and 1",
+      "near_zero": "Absolute criterion 1e-6 kg/s governs when flow denominator <=1e-6 kg/s; relative result null."
+    },
+    "static_pressure": {
+      "formula": "p_plus=sum(p*rho*max(u_n,0)*dA)/mplus; p_minus=sum(p*rho*min(u_n,0)*dA)/mminus; p_net=sum(p*rho*u_n*dA)/mnet",
+      "units": "Pa",
+      "weighting": "positive and negative mass-flux means separately; net only if well-conditioned",
+      "wall_taps": "Area average over actual wall footprint is a separate operator; cannot substitute for plane mass-flux mean."
+    },
+    "static_temperature": {
+      "formula": "Same forward/reverse/net mass-flux means with phi=T",
+      "units": "K"
+    },
+    "local_total_pressure": {
+      "formula_incompressible": "pt=p+0.5*rho*(Cz^2+Ctheta^2+Cr^2)",
+      "formula_perfect_gas": "M=|C|/sqrt(gamma*R*T); pt=p_absolute*(1+(gamma-1)*M^2/2)^(gamma/(gamma-1))",
+      "units": "Pa",
+      "selection": "Incompressible form frozen for this study; compressible form only when solver thermodynamics demand it. Never use relative W for absolute pt. Calculate locally before averaging. Gauge pressure allowed only with common reference."
+    },
+    "local_total_temperature": {
+      "formula": "Tt=T+|C|^2/(2*cp)",
+      "units": "K",
+      "average": "forward/reverse/net mass-flux means, with near-zero policy"
+    },
+    "mean_total_pressure": {
+      "formula": "Forward/reverse/net mass-flux means of local pt",
+      "units": "Pa"
+    },
+    "swirl": {
+      "formula": "Ctheta=(-y*Cx+x*Cy)/r; radial Cr=(x*Cx+y*Cy)/r; signed angular-momentum quantity r*Ctheta=x*Cy-y*Cx",
+      "axis": "At r=0 set r*Ctheta=0 exactly; Ctheta undefined at exact axis; exclude axis point of zero area from angle averages.",
+      "mean": "mass-flux mean of Ctheta; mean angle=atan2(mean(Ctheta),mean(Cz)); also report mass-flux mean of local atan2 separately; do not conflate them",
+      "units": "m/s and rad"
+    },
+    "angular_momentum_flux": {
+      "formula": "Jz=sum(rho*u_n*(x*Cy-y*Cx)*dA)",
+      "units": "N m",
+      "rotor_balance": "M_fluid,z=Jz_in-Jz_out+M_stationary_wall_on_fluid,z-dLfluid_z/dt; direct rotor moment is authoritative. Do not include nozzle/support torque in rotor shaft torque."
+    },
+    "raw_fluid_moment": {
+      "formula": "M_fluid=sum([r cross (-p*n_s+tau.n_s)]_z*dA) over rotor blades/hub/shaft surfaces belonging to rotating train",
+      "units": "N m",
+      "scope": "Keep pressure and viscous contributions, full vector and z component separately; exclude stationary generator housing and nozzle/support surfaces. Scalar z torque stored without sign changes."
+    },
+    "extracted_torque_power": {
+      "formula": "M_extract=M_fluid,z; P_extract=M_fluid,z*omega_z",
+      "units": "N m and W",
+      "locked_rotor": "omega_z=0 => P_extract=0 exactly, finite holding torque permitted; do not divide by omega",
+      "load_balance": "J*domega/dt=M_fluid+M_electric_on_shaft+M_friction_on_shaft. A generator has M_electric_on_shaft<0 at positive speed. Commanded speed does not establish source of aerodynamic power."
+    },
+    "stage_total_pressure_drop": {
+      "formula": "Delta_pt=pt_plus(S1)-pt_plus(S9)",
+      "units": "Pa",
+      "boundary_drop": "pt_plus(IN)-pt_plus(OUT) includes upstream feed losses; distinct from stage drop",
+      "eligibility": "Forward mean available at both stations, throughflow matched, reverse fractions reported. When recirculation contaminates mean interpretation mark diagnostic, retaining signed value."
+    },
+    "mechanical_energy_flux": {
+      "formula": "Emech_z=sum(rho*u_n*(p/rho+|C|^2/2+g*z)*dA)",
+      "units": "W",
+      "reference": "Set gravitational potential to zero for this horizontal-axis study. Pressure work included. Use absolute velocity and signed flux. A common gauge reference cancels only for balanced volumetric flow (equivalent to balanced mass flow at constant density); use absolute pressure for variable-density total-energy accounting."
+    },
+    "mechanical_energy_closure": {
+      "formula": "residual=Emech_IN-Emech_OUT-P_extract-Ldot-dEmech_CV_dt; for heat-incompressible steady model storage=0",
+      "units": "W",
+      "loss": "Ldot>=0 is irreversible mechanical dissipation estimated independently in a solver. Defining loss as the residual does NOT verify conservation. Here explicitly assumed row losses are used. Include other moving-boundary work if present."
+    },
+    "total_energy_flux": {
+      "formula": "H_z=sum(rho*u_n*(h+|C|^2/2+g*z)*dA); h=cp*T for frozen calorically perfect air",
+      "units": "W",
+      "warning": "Do not add p/rho again: enthalpy already contains pressure-flow work."
+    },
+    "adiabatic_total_energy_closure": {
+      "formula": "residual=H_IN-H_OUT+Qheat_into_fluid-P_extract-dEtotal_CV_dt",
+      "units": "W",
+      "warning": "Irreversible mechanical loss becomes heat; do not subtract Ldot a second time. Isothermal incompressible CFD cannot certify an independently solved total-temperature balance."
+    },
+    "energy_normalization": {
+      "formula": "residual_relative=residual/max(abs(Ein),abs(Eout),abs(P),1e-4 W)",
+      "units": "1",
+      "near_zero": "Also report absolute W residual; large cancellation in cp*T flux requires temperature precision assessment."
+    },
+    "efficiency": {
+      "total_to_total_incompressible": "eta_tt=P_extract/[mdot*(pt_plus(S1)-pt_plus(S9))/rho]",
+      "total_to_static_supply_utilization": "u_supply=P_extract/[Q*(pt_supply-p_static_OUT)]; record as utilization, not qualified efficiency",
+      "eligibility": "Compute eta only if operators/sign fixtures qualified, mass balance resolved, stage pressure denominator >1 Pa, net mass >1e-6 kg/s, reverse-flow interpretation acceptable, steady/time statistics resolved and uncertainty/validation applicable. P positivity is not an eligibility filter: negative eta or eta>1 must be retained and flagged, never clamped. For this study qualified eta=null because model is unvalidated.",
+      "units": "1",
+      "ineligible": "null plus explicit reasons; no NaN or Infinity."
+    }
+  },
+  "success_thresholds": {
+    "final_mass_defect_relative_max": 0.001,
+    "final_mass_defect_absolute_floor_kg_s": 1e-06,
+    "smoke_mechanical_closure_relative_max": 0.1,
+    "final_mechanical_closure_relative_max": 0.05,
+    "final_mean_drift_relative_max": 0.005,
+    "exit_reverse_area_max": 0.1,
+    "internal_reverse_area_max": 0.15,
+    "through_streamline_positive_flux_fraction_min": 0.8,
+    "outside_fluid_streamline_point_count_max": 0,
+    "power_lower_bound_min_W": 0.0,
+    "torque_lower_bound_min_N_m": 0.0,
+    "pressure_drop_lower_bound_min_Pa": 0.0
+  },
+  "fixtures": [
+    {
+      "id": "mixed_forward_reverse",
+      "kind": "plane",
+      "inputs": {
+        "area_m2": [
+          0.01,
+          0.01
+        ],
+        "rho_kg_m3": [
+          1.2,
+          1.2
+        ],
+        "Cz_m_s": [
+          2.0,
+          -1.0
+        ],
+        "Ctheta_m_s": [
+          3.0,
+          -2.0
+        ],
+        "Cr_m_s": [
+          0.0,
+          0.0
+        ],
+        "p_Pa": [
+          100.0,
+          80.0
+        ],
+        "T_K": [
+          300.0,
+          300.0
+        ],
+        "r_m": [
+          0.04,
+          0.04
+        ],
+        "cp_J_kg_K": 1005.0
+      },
+      "expected": {
+        "mass_net_kg_s": 0.012,
+        "mass_forward_kg_s": 0.024,
+        "mass_reverse_kg_s": -0.012,
+        "volume_net_m3_s": 0.01,
+        "reverse_area_fraction": 0.5,
+        "p_forward_Pa": 100.0,
+        "p_reverse_Pa": 80.0,
+        "p_net_Pa": 120.0,
+        "pt_forward_Pa": 107.8,
+        "pt_reverse_Pa": 83.0,
+        "pt_net_Pa": 132.6,
+        "swirl_net_m_s": 8.0,
+        "angular_momentum_flux_N_m": 0.00384,
+        "mechanical_flux_W": 1.326,
+        "total_enthalpy_flux_W": 3618.126
+      },
+      "absolute_tolerance": 1e-09
+    },
+    {
+      "id": "zero_flow",
+      "kind": "null_weighting",
+      "inputs": {
+        "mass_forward_kg_s": 0.0,
+        "mass_reverse_kg_s": 0.0,
+        "area_reverse_m2": 0.0,
+        "area_total_m2": 0.02
+      },
+      "expected": {
+        "mass_net_kg_s": 0.0,
+        "p_forward_Pa": null,
+        "p_reverse_Pa": null,
+        "p_net_Pa": null,
+        "reverse_area_fraction": 0.0
+      },
+      "absolute_tolerance": 1e-12
+    },
+    {
+      "id": "cancelled_flow",
+      "kind": "null_weighting",
+      "inputs": {
+        "mass_forward_kg_s": 0.01,
+        "mass_reverse_kg_s": -0.01
+      },
+      "expected": {
+        "mass_net_kg_s": 0.0,
+        "p_net_Pa": null,
+        "forward_reverse_means_must_be_separate": true
+      },
+      "absolute_tolerance": 1e-12
+    },
+    {
+      "id": "turbine_sign",
+      "kind": "torque",
+      "inputs": {
+        "M_fluid_z_N_m": 0.02,
+        "omega_rad_s": 100.0
+      },
+      "expected": {
+        "M_extract_N_m": 0.02,
+        "P_extract_W": 2.0,
+        "fan_drive_torque_N_m": -0.02
+      },
+      "absolute_tolerance": 1e-12
+    },
+    {
+      "id": "fan_sign",
+      "kind": "torque",
+      "inputs": {
+        "M_fluid_z_N_m": -0.02,
+        "omega_rad_s": 100.0
+      },
+      "expected": {
+        "M_extract_N_m": -0.02,
+        "P_extract_W": -2.0,
+        "fan_drive_torque_N_m": 0.02
+      },
+      "absolute_tolerance": 1e-12
+    },
+    {
+      "id": "locked_torque",
+      "kind": "torque",
+      "inputs": {
+        "M_fluid_z_N_m": 0.02,
+        "omega_rad_s": 0.0
+      },
+      "expected": {
+        "M_extract_N_m": 0.02,
+        "P_extract_W": 0.0,
+        "fan_drive_torque_N_m": -0.02
+      },
+      "absolute_tolerance": 1e-12
+    },
+    {
+      "id": "surface_traction_sign",
+      "kind": "surface",
+      "inputs": {
+        "position_m": [
+          0.04,
+          0.0,
+          0.0
+        ],
+        "normal_solid_to_fluid": [
+          0.0,
+          -1.0,
+          0.0
+        ],
+        "p_Pa": 100.0,
+        "area_m2": 0.005,
+        "viscous_force_N": [
+          0.0,
+          0.0,
+          0.0
+        ]
+      },
+      "expected": {
+        "force_N": [
+          0.0,
+          0.5,
+          0.0
+        ],
+        "M_fluid_z_N_m": 0.02
+      },
+      "absolute_tolerance": 1e-12
+    },
+    {
+      "id": "angular_momentum_turbine",
+      "kind": "angular_momentum",
+      "inputs": {
+        "mass_flow_kg_s": 0.1,
+        "radius_m": 0.04,
+        "Ctheta_in_m_s": 8.0,
+        "Ctheta_out_m_s": 3.0,
+        "omega_rad_s": 100.0,
+        "stationary_wall_torque_N_m": 0.0,
+        "fluid_angular_momentum_storage_N_m": 0.0
+      },
+      "expected": {
+        "M_fluid_z_N_m": 0.02,
+        "P_extract_W": 2.0,
+        "specific_work_J_kg": 20.0
+      },
+      "absolute_tolerance": 1e-12
+    },
+    {
+      "id": "energy_and_pressure",
+      "kind": "energy",
+      "inputs": {
+        "mass_flow_kg_s": 0.1,
+        "rho_kg_m3": 1.2,
+        "pt_in_Pa": 200.0,
+        "pt_out_Pa": 100.0,
+        "P_extract_W": 5.0,
+        "loss_W": 3.333333333333334,
+        "cp_J_kg_K": 1005.0,
+        "Tt_in_K": 300.0,
+        "Tt_out_K": 299.9502487562189
+      },
+      "expected": {
+        "Delta_pt_Pa": 100.0,
+        "mechanical_drop_W": 8.333333333333334,
+        "mechanical_residual_W": 0.0,
+        "total_enthalpy_drop_W": 5.0,
+        "total_energy_residual_W": 0.0,
+        "eta_tt_if_eligible": 0.6
+      },
+      "absolute_tolerance": 1e-08
+    },
+    {
+      "id": "negative_efficiency_not_clamped",
+      "kind": "efficiency",
+      "inputs": {
+        "eligible": true,
+        "P_extract_W": -2.0,
+        "available_stage_pressure_power_W": 8.333333333333334
+      },
+      "expected": {
+        "eta_tt": -0.24,
+        "performance_flag": "negative_extraction"
+      },
+      "absolute_tolerance": 1e-12
+    },
+    {
+      "id": "unvalidated_efficiency",
+      "kind": "efficiency",
+      "inputs": {
+        "eligible": false,
+        "P_extract_W": 5.0,
+        "available_stage_pressure_power_W": 8.333333333333334
+      },
+      "expected": {
+        "eta_tt": null,
+        "reason": "unqualified"
+      },
+      "absolute_tolerance": 1e-12
+    },
+    {
+      "id": "inlet_normal_conversion",
+      "kind": "orientation",
+      "inputs": {
+        "outward_mass_flux_IN_kg_s": -0.1,
+        "outward_mass_flux_OUT_kg_s": 0.1
+      },
+      "expected": {
+        "downstream_mass_IN_kg_s": 0.1,
+        "downstream_mass_OUT_kg_s": 0.1,
+        "CV_mass_residual_kg_s": 0.0
+      },
+      "absolute_tolerance": 1e-12
+    },
+    {
+      "id": "efficiency_above_one_not_clamped",
+      "kind": "efficiency",
+      "inputs": {
+        "eligible": true,
+        "P_extract_W": 10.0,
+        "available_stage_pressure_power_W": 8.333333333333334
+      },
+      "expected": {
+        "eta_tt": 1.2,
+        "performance_flag": "energy_inconsistency"
+      },
+      "absolute_tolerance": 1e-12
+    },
+    {
+      "id": "reverse_flow_sign",
+      "kind": "reverse",
+      "inputs": {
+        "rho_kg_m3": 1.2,
+        "Cz_m_s": -2.0,
+        "area_m2": 0.01
+      },
+      "expected": {
+        "mass_net_kg_s": -0.024,
+        "mass_forward_kg_s": 0.0,
+        "mass_reverse_kg_s": -0.024,
+        "reverse_area_fraction": 1.0,
+        "p_forward_Pa": null
+      },
+      "absolute_tolerance": 1e-12
+    }
+  ],
+  "schema_contract": {
+    "required_top_level": [
+      "schema",
+      "version",
+      "units",
+      "frame",
+      "stations",
+      "integration",
+      "near_zero",
+      "operators",
+      "fixtures"
+    ],
+    "station_required": [
+      "id",
+      "z_m",
+      "normal",
+      "meaning"
+    ],
+    "fixture_required": [
+      "id",
+      "kind",
+      "inputs",
+      "expected",
+      "absolute_tolerance"
+    ],
+    "numeric_policy": "All numbers finite SI; JSON null for undefined/ineligible; no decorated numeric strings. Fixture arrays have equal lengths; IDs unique."
+  }
+}

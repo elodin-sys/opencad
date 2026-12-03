@@ -1,6 +1,7 @@
 ---
 name: create-cad
-description: Runs the full opencad pipeline on an initialized part or machine. For a part, the cad-worker plans and authors the source through handback work orders, the pipeline verifies independently (OpenCascade on STEP, trimesh on STL), exports, tests editability, evaluates the 12 gates, and writes the report and handoff package, then the CAD QA review runs. For a machine (designs/<name>/assembly.yaml) it runs the assembly pipeline: every part in parallel lanes, placement, kinematics, fluid domains, simulations, gates and the report. Use only when explicitly invoked as /create-cad.
+description: >-
+  Runs the full opencad pipeline on an initialized part or machine. For a part, the cad-worker plans and authors the source through handback work orders, the pipeline verifies independently (OpenCascade on STEP, trimesh on STL), exports, tests editability, evaluates the 12 gates, and writes the report and handoff package, then the CAD QA review runs. For a machine with an assembly.yaml contract, it builds parts in parallel, places them, checks motion and fluid domains, runs simulations, evaluates gates and writes the report. Use only when explicitly invoked as /create-cad.
 disable-model-invocation: true
 ---
 
@@ -37,7 +38,8 @@ initializer, which decides whether the goal is a part or a machine, and stop:
    `python -m opencad assembly drive <name> --backend <be> --stop-after blockout`, or proceed only when the user accepts
    building without it, and say so in the report. The open questions of the assembly and its parts are read: one that changes
    geometry is a stop (back to the revision step of `/initialize-cad` section 8). `python -m opencad next --backend <be>` lists
-   nothing for this machine, and `python -m opencad preflight --backend <be>` passes.
+   nothing for this machine, and `python -m opencad preflight --backend <be>` passes. For cloud runs or expensive simulations,
+   apply the [cloud core and diagnostic checks](../create-assembly/SKILL.md#cloud-cores-and-short-diagnostics) before full solver execution, including on amendments and resumes.
 2. **Build** with `python -m opencad assembly drive <name> --backend <be>`; it starts at the parts stage because the drafts
    are published. Follow `.cursor/skills/create-assembly/SKILL.md` sections 3 to 5: the launch with output to
    `results/_logs/<name>.log`, the `next --watch` event loop, and the review (the viewer at two or three moments, every failed
@@ -65,15 +67,15 @@ initializer, which decides whether the goal is a part or a machine, and stop:
 Start the drive loop **as soon as preconditions pass**, before extra reading or a
 status write-up. Read `.cursor/skills/cad-drive/SKILL.md` and follow it: every worker
 turn (plan, model, correction) comes back as a work order with exit code 75 and a
-`NEXT {...}` line; you launch a `cad-worker` Task with `model=<NEXT.model>`
-(omit `model` only when `NEXT.model` is `inherit`), record its agent id in the
-order's `dispatch.json`, and re-run the printed `continue` command until the run exits 0 or 1.
+`NEXT {...}` line. Launch the `cad-worker` Task without model or effort arguments for an inherited
+order. Pass `model=<NEXT.model>` for an explicit model. Record the agent id and actual model
+using `opencad dispatch`, then re-run the printed `continue` command until the run exits 0 or 1.
 From Prism the Task is a `spawn_sub_agent` (cad-drive, "Prism host").
 
 ```bash
 mkdir -p results/_logs
 python -m opencad drive designs/<part> > results/_logs/<part>-create-cad.log 2>&1   # then read the log's tail
-# exit 75 -> Task(subagent_type="cad-worker", model=<NEXT.model>, prompt=<NEXT.prompt contents>) -> drive again
+# exit 75 -> Task(subagent_type="cad-worker", prompt=<NEXT.prompt contents>) for an inherited order -> drive again
 ```
 
 ```bash

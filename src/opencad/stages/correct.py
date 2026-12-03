@@ -24,12 +24,13 @@ def _read_note(note: str) -> str:
     return note
 
 
-def _next_key(results_dir: Path) -> str:
+def _next_key(results_dir: Path, recorded: list[str] | None = None) -> str:
+    """After every improve-N issued as an order or recorded as a correction (a Codex turn records one and issues no order)."""
     n = 1
-    for o in orders.list_orders(results_dir):
-        if o.key.startswith("improve-"):
+    for k in [o.key for o in orders.list_orders(results_dir)] + list(recorded or []):
+        if k and k.startswith("improve-"):
             try:
-                n = max(n, int(o.key.split("-", 1)[1]) + 1)
+                n = max(n, int(k.split("-", 1)[1]) + 1)
             except ValueError:
                 pass
     return f"improve-{n}"
@@ -116,7 +117,7 @@ def run(ctx: Ctx, *, note: str = "", allow_retry: bool = True, cont: bool = Fals
         if not (note or "").strip():
             raise PipelineError("correct requires --note (a markdown file or inline text)")
         note_text = _read_note(note)
-        key = _next_key(ctx.results_dir)
+        key = _next_key(ctx.results_dir, [c.get("key") for c in mdl.get("corrections") or []])
         prev_stl = _current_stl(ctx)
         snap = ctx.results_dir / "correct-previous.stl"
         if prev_stl is not None:

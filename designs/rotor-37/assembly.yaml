@@ -1,0 +1,932 @@
+schema_version: 1
+kind: assembly
+name: rotor-37
+intent: Analyse NASA Rotor 37 at 100 % speed from its supplied CAD. Place the bladed rotor, the stationary front
+  and rear hub and the casing as supplied (mm, z the machine axis with the flow toward +z, the origin on the axis
+  at the blade's hub leading edge); the rotor turns on a revolute joint about +z at 17188.7 rpm, the hub pieces
+  and the casing are fixed. Build the fluid body of the annular flow path between hub and casing over the supplied-solid
+  extents from the physical inlet at z = -60.0 mm to the physical outlet at z = 130.0 mm around the blades, and
+  name the inlet, the outlet, the rotor, hub and casing surfaces as boundaries. Retain NASA station 1 (z = -41.9
+  mm) and station 4 (z = 106.7 mm) as interior measurement datums for the official scalar reductions. Declare the
+  three operating points of the
+  packet in the order choke, peak, nearstall (choke set by a low outlet static pressure, the others by the measured
+  whole-annulus mass flow), standard-day inlet total pressure and temperature and air as an ideal gas. Predict the
+  choke mass flow, the total pressure ratio, total temperature ratio and adiabatic efficiency at the peak and near-stall
+  points and the spanwise total pressure ratio profile at station 4 at peak, with a steady compressible RANS analysis
+  (SU2) of one rotating periodic passage with the tip gap resolved, on a three-level mesh ladder.
+units:
+  length: mm
+  angle: deg
+release_status: reconstruction
+frame:
+  origin: Machine axis at the axial position of the blade's hub leading edge; unchanged supplied casing frame.
+  axes:
+    x: Supplied CAD +x radial reference; preserve source azimuth and rotor rest phase.
+    y: Supplied CAD +y, completing the right-handed frame.
+    z: Machine axis, positive downstream; positive rotation follows the right-hand rule about +z.
+  datums:
+  - name: axis
+    description: Machine axis x=y=0, directed +z.
+  - name: hubLeadingEdge
+    description: Blade hub leading-edge axial datum z=0.
+  - name: station1
+    description: Interior NASA measurement datum z=-41.9 mm; not a boundary condition.
+  - name: station4
+    description: Interior NASA measurement datum z=106.7 mm; not a boundary condition.
+envelope:
+  min:
+  - -266.676398
+  - -266.676398
+  - -60.0
+  max:
+  - 266.676398
+  - 266.676398
+  - 130.0
+  tolerance: 0.05
+datum_part: casing
+parts:
+- name: casing
+  kind: purchased
+  role: solid
+  catalog:
+    name: casing
+    kind: step
+    path: sources/casing.step
+    scale: 1.0
+    translate:
+    - 0.0
+    - 0.0
+    - 0.0
+    description: Direct import, unchanged physical body in mm. Its own frame is the common source frame; no rotation,
+      recentering or rephasing.
+  description: Stationary datum body, complete source z=-60..130 mm. Its inner surface is the outer flow path; preserve
+    portions beyond both fluid caps. Purchased denotes catalog STEP import. Solid material and density are unspecified
+    and unnecessary for this fluid-only analysis.
+- name: rotor
+  kind: purchased
+  role: solid
+  catalog:
+    name: rotor
+    kind: step
+    path: sources/rotor.step
+    scale: 1.0
+    translate:
+    - 0.0
+    - 0.0
+    - 0.0
+    description: Direct import, unchanged physical body in mm. Its own frame is the common source frame; no rotation,
+      recentering or rephasing.
+  description: 'One supplied solid: 36 multiple-circular-arc blades and rotating hub ring z=-2.46..45.21 mm. MERIDL
+    geometry has 21 span rows, leading-edge hub-to-tip radius ratio 0.70, aspect ratio 1.19, tip solidity 1.29,
+    design tip speed 454.14 m/s, radial tip clearance 0.356 +/-0.05 mm. These descriptors do not authorize rebuilding
+    or rescaling the STEP. Purchased denotes catalog STEP import. Solid material and density are unspecified and
+    unnecessary for this fluid-only analysis.'
+- name: hub_front
+  kind: purchased
+  role: solid
+  catalog:
+    name: hub_front
+    kind: step
+    path: sources/hub_front.step
+    scale: 1.0
+    translate:
+    - 0.0
+    - 0.0
+    - 0.0
+    description: Direct import, unchanged physical body in mm. Its own frame is the common source frame; no rotation,
+      recentering or rephasing.
+  description: Stationary front hub z=-60..-2.46 mm; downstream annular face adjoins rotor ring at z=-2.46 with
+    zero source gap. Its outer surface is the upstream inner flow path. Purchased denotes catalog STEP import. Solid
+    material and density are unspecified and unnecessary for this fluid-only analysis.
+- name: hub_rear
+  kind: purchased
+  role: solid
+  catalog:
+    name: hub_rear
+    kind: step
+    path: sources/hub_rear.step
+    scale: 1.0
+    translate:
+    - 0.0
+    - 0.0
+    - 0.0
+    description: Direct import, unchanged physical body in mm. Its own frame is the common source frame; no rotation,
+      recentering or rephasing.
+  description: Stationary rear hub z=45.21..130 mm; upstream annular face adjoins rotor ring at z=45.21 with zero
+    source gap. Its outer surface is the downstream inner flow path. Purchased denotes catalog STEP import. Solid
+    material and density are unspecified and unnecessary for this fluid-only analysis.
+- name: air
+  kind: derived
+  role: fluid
+  material: air, ideal gas
+  description: One connected full-annulus fluid solid built from placed STEP surfaces between the casing inner wall
+    and outer hub surfaces, minus all rotor material, capped at the physical boundaries z=-60.0 and 130.0 mm. Select the seeded annular
+    component; exclude the shaft-side hub cavity and casing exterior. Preserve the tip gap and source frame. SU2
+    independently builds one periodic passage; this CAD body remains the full annulus.
+parameters:
+- name: bladeCount
+  value: 36.0
+  unit: '-'
+  tolerance: 1.0e-06
+  provenance: stated
+  source: sources/rotor37-packet.md
+- name: passageAngle
+  value: 10.0
+  unit: deg
+  tolerance: 1.0e-05
+  provenance: derived
+  source: sources/rotor37-packet.md
+  formula: 360 / bladeCount
+- name: tipClearance
+  value: 0.356
+  unit: mm
+  tolerance: 0.05
+  provenance: stated
+  source: sources/rotor37-packet.md
+- name: inletZ
+  value: -60.0
+  unit: mm
+  tolerance: 0.01
+  provenance: measured (reference model)
+  source: sources/casing.step, sources/hub_front.step
+- name: outletZ
+  value: 130.0
+  unit: mm
+  tolerance: 0.01
+  provenance: measured (reference model)
+  source: sources/casing.step, sources/hub_rear.step
+- name: inletHubRadius
+  value: 175.27397
+  unit: mm
+  tolerance: 0.01
+  provenance: measured (reference model)
+  source: sources/hub_front.step, z=-41.9
+- name: inletCasingRadius
+  value: 256.676398
+  unit: mm
+  tolerance: 0.01
+  provenance: measured (reference model)
+  source: sources/casing.step, inner section z=-41.9
+- name: outletHubRadius
+  value: 191.425576
+  unit: mm
+  tolerance: 0.01
+  provenance: measured (reference model)
+  source: sources/hub_rear.step, z=106.7
+- name: outletCasingRadius
+  value: 240.919
+  unit: mm
+  tolerance: 0.01
+  provenance: measured (reference model)
+  source: sources/casing.step, inner section z=106.7
+joints:
+- name: rotorSpin
+  kind: revolute
+  parent: casing
+  child: rotor
+  parent_frame:
+    origin:
+    - 0.0
+    - 0.0
+    - 0.0
+    axis:
+    - 0.0
+    - 0.0
+    - 1.0
+    ref:
+    - 1.0
+    - 0.0
+    - 0.0
+  child_frame:
+    origin:
+    - 0.0
+    - 0.0
+    - 0.0
+    axis:
+    - 0.0
+    - 0.0
+    - 1.0
+    ref:
+    - 1.0
+    - 0.0
+    - 0.0
+  offset: 0.0
+  angle: 0.0
+  position_tolerance: 0.01
+  angle_tolerance_deg: 0.01
+  description: Identity placement; both frames are in their respective unchanged source-body frames.
+  drive:
+    kind: motor
+    speed: 17188.7
+    case_value: speedRpm
+    description: 100 percent speed, positive right-handed about +z; continuous rotation without limits.
+- name: frontHubFixed
+  kind: rigid
+  parent: casing
+  child: hub_front
+  parent_frame:
+    origin:
+    - 0.0
+    - 0.0
+    - 0.0
+    axis:
+    - 0.0
+    - 0.0
+    - 1.0
+    ref:
+    - 1.0
+    - 0.0
+    - 0.0
+  child_frame:
+    origin:
+    - 0.0
+    - 0.0
+    - 0.0
+    axis:
+    - 0.0
+    - 0.0
+    - 1.0
+    ref:
+    - 1.0
+    - 0.0
+    - 0.0
+  offset: 0.0
+  angle: 0.0
+  position_tolerance: 0.01
+  angle_tolerance_deg: 0.01
+  description: Identity placement; both frames are in their respective unchanged source-body frames.
+- name: rearHubFixed
+  kind: rigid
+  parent: casing
+  child: hub_rear
+  parent_frame:
+    origin:
+    - 0.0
+    - 0.0
+    - 0.0
+    axis:
+    - 0.0
+    - 0.0
+    - 1.0
+    ref:
+    - 1.0
+    - 0.0
+    - 0.0
+  child_frame:
+    origin:
+    - 0.0
+    - 0.0
+    - 0.0
+    axis:
+    - 0.0
+    - 0.0
+    - 1.0
+    ref:
+    - 1.0
+    - 0.0
+    - 0.0
+  offset: 0.0
+  angle: 0.0
+  position_tolerance: 0.01
+  angle_tolerance_deg: 0.01
+  description: Identity placement; both frames are in their respective unchanged source-body frames.
+- name: airFixed
+  kind: rigid
+  parent: casing
+  child: air
+  parent_frame:
+    origin:
+    - 0.0
+    - 0.0
+    - 0.0
+    axis:
+    - 0.0
+    - 0.0
+    - 1.0
+    ref:
+    - 1.0
+    - 0.0
+    - 0.0
+  child_frame:
+    origin:
+    - 0.0
+    - 0.0
+    - 0.0
+    axis:
+    - 0.0
+    - 0.0
+    - 1.0
+    ref:
+    - 1.0
+    - 0.0
+    - 0.0
+  offset: 0.0
+  angle: 0.0
+  position_tolerance: 0.01
+  angle_tolerance_deg: 0.01
+  description: Identity placement; both frames are in their respective unchanged source-body frames. Geometric rest-pose
+    placement does not prescribe fluid velocity or the solver reference frame.
+transmissions: []
+fluid_volumes:
+- name: annularFlow
+  body: air
+  walls:
+  - casing
+  - hub_front
+  - hub_rear
+  minus:
+  - rotor
+  caps:
+  - name: inletCap
+    point:
+    - 216.0
+    - 0.0
+    - -60.0
+    normal:
+    - 0.0
+    - 0.0
+    - -1.0
+  - name: outletCap
+    point:
+    - 216.0
+    - 0.0
+    - 130.0
+    normal:
+    - 0.0
+    - 0.0
+    - 1.0
+  seed:
+  - 216.0
+  - 0.0
+  - -20.0
+  volume:
+    expected: 16068459.958353
+    tolerance_rel: 0.005
+    provenance: derived
+    note: Full annulus in mm3. Previous station-bounded fluid estimate 12502729.957999 plus 18.1 mm of the retained
+      station-1 area 110464.079995 mm2 and 23.3 mm of the retained station-4 area 67224.470062 mm2, with unchanged
+      rotor displacement 225057.980556 mm3, gives 16068459.958353. The 0.5 percent band covers table/STEP profile
+      differences; exact boolean volume remains to be verified.
+  hausdorff_max: 0.1
+  description: 'One sealed annular component; subtract rotor hub and blades exactly once. Seed clearance: nearest
+    solid 26.819549 mm; nearest cap 40.0 mm, both >1 mm. Preserve constant STEP extensions beyond CSV z=-40.2919946..72.7380054.
+    The full annulus has no azimuthal cap; SU2 constructs its own 10 degree periodic pair.'
+boundaries:
+- name: inlet
+  role: inlet
+  body: air
+  select: plane
+  point:
+  - 216.0
+  - 0.0
+  - -60.0
+  normal:
+  - 0.0
+  - 0.0
+  - -1.0
+  tolerance: 0.01
+  area:
+    expected: 110464.079995
+    tolerance_rel: 0.001
+    provenance: derived
+    note: pi*(256.676398^2-175.27397^2), mm2
+  description: Physical inlet with uniform total conditions and axial no-swirl inflow; NASA station 1 is the interior
+    measurement datum at z=-41.9 mm.
+- name: outlet
+  role: outlet
+  body: air
+  select: plane
+  point:
+  - 216.0
+  - 0.0
+  - 130.0
+  normal:
+  - 0.0
+  - 0.0
+  - 1.0
+  tolerance: 0.01
+  area:
+    expected: 67224.470062
+    tolerance_rel: 0.001
+    provenance: derived
+    note: pi*(240.919^2-191.425576^2), mm2
+  description: Physical outlet with averaged static pressure, directly set for choke and searched for mass-flow cases;
+    NASA station 4 is the interior measurement datum at z=106.7 mm.
+- name: rotorWall
+  role: rotating_wall
+  body: air
+  select: touching
+  touching: rotor
+  tolerance: 0.01
+  description: All wetted blades AND rotating hub ring, +z case speed. No slip and adiabatic.
+- name: hubFrontWall
+  role: wall
+  body: air
+  select: touching
+  touching: hub_front
+  tolerance: 0.01
+  description: Stationary upstream hub, zero absolute velocity. No slip and adiabatic.
+- name: hubRearWall
+  role: wall
+  body: air
+  select: touching
+  touching: hub_rear
+  tolerance: 0.01
+  description: Stationary downstream hub, zero absolute velocity. No slip and adiabatic.
+- name: casingWall
+  role: wall
+  body: air
+  select: touching
+  touching: casing
+  tolerance: 0.01
+  description: Stationary casing inner wall, zero absolute velocity; preserve tip gap. No slip and adiabatic.
+operating_cases:
+- id: choke
+  values:
+    speedRpm: 17188.7
+    inletTotalPressurePa: 101325.0
+    inletTotalTemperatureK: 288.15
+    inletFlowAngleDeg: 0.0
+    inletTurbulencePct: 3.0
+    outletStaticPressurePa: 100000.0
+  units:
+    speedRpm: rpm
+    inletTotalPressurePa: Pa
+    inletTotalTemperatureK: K
+    inletFlowAngleDeg: deg
+    inletTurbulencePct: '%'
+    outletStaticPressurePa: Pa
+  source: sources/rotor37-packet.md, The machine and Operating points; turbulence default recorded in brief section
+    6.
+  description: 'First point. Packet example 100 kPa is not a measured exit pressure or proof of choking; verify
+    a plateau under further pressure reduction. No massFlowKgs is prescribed. Speed, inlet pressure/temperature
+    and no swirl are stated. Turbulence is unreported: use SU2 default 3 percent with provisional standard uncertainty
+    2 percentage points, assumed not measured.'
+- id: peak
+  values:
+    speedRpm: 17188.7
+    inletTotalPressurePa: 101325.0
+    inletTotalTemperatureK: 288.15
+    inletFlowAngleDeg: 0.0
+    inletTurbulencePct: 3.0
+    massFlowKgs: 20.52
+  units:
+    speedRpm: rpm
+    inletTotalPressurePa: Pa
+    inletTotalTemperatureK: K
+    inletFlowAngleDeg: deg
+    inletTurbulencePct: '%'
+    massFlowKgs: kg/s
+  source: sources/rotor37-packet.md, The machine and Operating points; turbulence default recorded in brief section
+    6.
+  description: 'Second point, warm-started from choke. Measured whole-annulus target 20.52 kg/s (packet rounded
+    conversion 45.238 lbm/s); do not divide by 36. Outlet pressure is unreported and must be searched. Speed, inlet
+    pressure/temperature and no swirl are stated. Turbulence is unreported: use SU2 default 3 percent with provisional
+    standard uncertainty 2 percentage points, assumed not measured.'
+- id: nearstall
+  values:
+    speedRpm: 17188.7
+    inletTotalPressurePa: 101325.0
+    inletTotalTemperatureK: 288.15
+    inletFlowAngleDeg: 0.0
+    inletTurbulencePct: 3.0
+    massFlowKgs: 19.41
+  units:
+    speedRpm: rpm
+    inletTotalPressurePa: Pa
+    inletTotalTemperatureK: K
+    inletFlowAngleDeg: deg
+    inletTurbulencePct: '%'
+    massFlowKgs: kg/s
+  source: sources/rotor37-packet.md, The machine and Operating points; turbulence default recorded in brief section
+    6.
+  description: 'Third point, warm-started from peak. Measured whole-annulus target 19.41 kg/s (packet rounded conversion
+    42.79 lbm/s); outlet pressure must be searched. This is the named near-stall operating point, not a prediction
+    of the unsteady stall boundary. Speed, inlet pressure/temperature and no swirl are stated. Turbulence is unreported:
+    use SU2 default 3 percent with provisional standard uncertainty 2 percentage points, assumed not measured.'
+observables:
+- id: massFlowChoke
+  quantity: mass_flow
+  unit: kg/s
+  simulation: rotorRans
+  case: choke
+  body: air
+  location:
+  - 216.172288
+  - 0.0
+  - 106.7
+  averaging: steady
+  description: NASA station 4 interior mass-flux integral through the entire annulus (36 times passage flow), with
+    a verified choked plateau. Location identifies the station survey plane, not a scalar point sample. Physical-boundary
+    mass conservation is reported separately; uniform station-1 conditions make its mass and energy pressure averages
+    equal.
+- id: pressureRatioPeak
+  quantity: total_pressure_ratio
+  unit: '-'
+  simulation: rotorRans
+  case: peak
+  body: air
+  location:
+  - 216.172288
+  - 0.0
+  - 106.7
+  averaging: steady
+  description: Station 4 energy-averaged absolute total pressure / station 1 total pressure, using enthalpy-equivalent
+    mass averaging. Location identifies the interior station-4 survey plane, not a scalar point sample. Uniform station-1 conditions
+    make its mass and energy pressure averages equal.
+- id: temperatureRatioPeak
+  quantity: total_temperature_ratio
+  unit: '-'
+  simulation: rotorRans
+  case: peak
+  body: air
+  location:
+  - 216.172288
+  - 0.0
+  - 106.7
+  averaging: steady
+  description: Station 4 / station 1 mass-averaged absolute total temperature. Location identifies the interior
+    station-4 survey plane, not a scalar point sample. Uniform station-1 conditions make its mass and energy pressure
+    averages equal.
+- id: efficiencyPeak
+  quantity: isentropic_efficiency
+  unit: '-'
+  simulation: rotorRans
+  case: peak
+  body: air
+  location:
+  - 216.172288
+  - 0.0
+  - 106.7
+  averaging: steady
+  description: Adiabatic total-to-total compressor efficiency (PR^((gamma-1)/gamma)-1)/(TR-1), gamma=1.4; dimensionless
+    fraction using stated station reductions. Location identifies the interior station-4 survey plane, not a scalar
+    point sample. Uniform station-1 conditions make its mass and energy pressure averages equal.
+- id: pressureRatioStall
+  quantity: total_pressure_ratio
+  unit: '-'
+  simulation: rotorRans
+  case: nearstall
+  body: air
+  location:
+  - 216.172288
+  - 0.0
+  - 106.7
+  averaging: steady
+  description: Station 4 energy-averaged absolute total pressure / station 1 total pressure, using enthalpy-equivalent
+    mass averaging. Location identifies the interior station-4 survey plane, not a scalar point sample. Uniform station-1 conditions
+    make its mass and energy pressure averages equal.
+- id: temperatureRatioStall
+  quantity: total_temperature_ratio
+  unit: '-'
+  simulation: rotorRans
+  case: nearstall
+  body: air
+  location:
+  - 216.172288
+  - 0.0
+  - 106.7
+  averaging: steady
+  description: Station 4 / station 1 mass-averaged absolute total temperature. Location identifies the interior
+    station-4 survey plane, not a scalar point sample. Uniform station-1 conditions make its mass and energy pressure
+    averages equal.
+- id: efficiencyStall
+  quantity: isentropic_efficiency
+  unit: '-'
+  simulation: rotorRans
+  case: nearstall
+  body: air
+  location:
+  - 216.172288
+  - 0.0
+  - 106.7
+  averaging: steady
+  description: Adiabatic total-to-total compressor efficiency (PR^((gamma-1)/gamma)-1)/(TR-1), gamma=1.4; dimensionless
+    fraction using stated station reductions. Location identifies the interior station-4 survey plane, not a scalar
+    point sample. Uniform station-1 conditions make its mass and energy pressure averages equal.
+- id: pressureRatioSpanPeak
+  quantity: total_pressure_ratio
+  unit: '-'
+  simulation: rotorRans
+  case: peak
+  body: air
+  location:
+  - 216.172288
+  - 0.0
+  - 106.7
+  averaging: steady
+  description: Full circumferentially averaged station 4 total-pressure-ratio series using the adapter radial-strip
+    reduction, divided by station 1 total pressure 101325 Pa. x=100*(r-191.425576)/(240.919-191.425576) percent
+    span from hub to casing. The line triggers the series; endpoints are measured from STEP continuations, not extrapolated
+    CSV slopes. Location identifies the interior station-4 survey plane, not a scalar point sample. Uniform station-1
+    conditions make its mass and energy pressure averages equal.
+  line:
+  - - 191.425576
+    - 0.0
+    - 106.7
+  - - 240.919
+    - 0.0
+    - 106.7
+simulations:
+- id: rotorRans
+  physics: cfd_compressible
+  solver: su2
+  cases:
+  - choke
+  - peak
+  - nearstall
+  bodies:
+  - air
+  - rotor
+  - hub_front
+  - hub_rear
+  - casing
+  inputs:
+    gamma:
+      value: 1.4
+      unit: '-'
+      provenance: stated
+      source: sources/rotor37-packet.md, Measurement stations and reduction
+    gasConstant:
+      value: 287.058
+      unit: J/kg/K
+      provenance: defaulted
+      rationale: SU2 ideal-gas air default; composition absent. Provisional standard uncertainty 0.1 percent, assumed
+        not measured.
+      uncertainty: 0.287058
+    muRef:
+      value: 1.716e-05
+      unit: Pa s
+      provenance: defaulted
+      rationale: SU2 Sutherland reference viscosity default, absent from packet. Provisional standard uncertainty
+        2 percent, assumed not measured.
+      uncertainty: 3.432e-07
+    tRef:
+      value: 273.15
+      unit: K
+      provenance: defaulted
+      rationale: Defined Sutherland reference-temperature convention paired with muRef. Zero uncertainty applies
+        to the normalization convention, not actual gas temperature.
+      uncertainty: 0.0
+    sutherlandConstant:
+      value: 110.4
+      unit: K
+      provenance: defaulted
+      rationale: SU2 air Sutherland constant default, absent from packet. Provisional standard uncertainty 5 percent,
+        assumed not measured.
+      uncertainty: 5.52
+    prandtl:
+      value: 0.72
+      unit: '-'
+      provenance: defaulted
+      rationale: SU2 molecular Prandtl number default, absent from packet. Provisional standard uncertainty 0.02,
+        assumed not measured.
+      uncertainty: 0.02
+  settings:
+    passage: rotor
+    blade_body: rotor
+    shroud_body: casing
+    blade_count: 36
+    machine: compressor
+    p0_key: inletTotalPressurePa
+    t0_key: inletTotalTemperatureK
+    outlet_key: outletStaticPressurePa
+    mass_flow_key: massFlowKgs
+    speed_key: speedRpm
+    interior_station_planes_mm: [-41.9, 106.7]
+    interior_station_ids: [station1, station4]
+    observable_station_source: interior
+    hub_leakage: '{"mass_flow_kgs": 0.0505, "gap_mm": 0.75, "density_kgm3": 1.02}'
+    turbulence_model: SA
+    wall_um: 2.0
+    hmax_mm: 1.0
+    growth: 1.18
+    le_mm: 0.05
+    inlet_mm: 2.0
+    span_hmax_mm: 1.5
+    gap_cells: 16
+    iterations: 8000
+    min_iterations: 1500
+    cauchy_window: 1000
+    cauchy_eps: 2.0e-07
+    ramp_iterations: 3000
+    cfl: 10.0
+    cfl_min: 100.0
+    cfl_max: 100.0
+    cfl_linear_tol: 0.02
+    linear_solver_error: 0.01
+    linear_solver_iter: 30
+    settle_stop: true
+    mass_flow_tolerance: 0.002
+    step_iterations: 1500
+    settle_steps: 2
+    max_steps: 14
+    refinement_tolerance: 0.05
+    mesh_spread_limit_pressureRatioPeak: 0.0055
+    mesh_spread_limit_temperatureRatioStall: 0.0056
+  refinement:
+  - 1.0
+  - 0.8
+  - 0.64
+  outputs:
+  - massFlowChoke
+  - pressureRatioPeak
+  - temperatureRatioPeak
+  - efficiencyPeak
+  - pressureRatioStall
+  - temperatureRatioStall
+  - efficiencyStall
+  - pressureRatioSpanPeak
+  description: 'SU2 v8 steady compressible RANS, Spalart-Allmaras, ideal-gas air, Sutherland viscosity, smooth no-slip
+    adiabatic walls resolved toward y+ about 1; omit wallTemperatureK. One rotating 3-D passage uses placed solids,
+    360/36=10 degree rotational periodicity about +z and geometry-measured tip clearance. Casing and stationary
+    hubs retain zero absolute wall velocity in the rotating-frame formulation outside the upstream hub-leak inlet
+    strip. The adapter models the hub leak as 0.0505 kg/s for the whole annulus at density 1.02 kg/m3 through a
+    nominal 0.75 mm strip of stationary hub ending at the rotating hub, with radial injection and disk swirl
+    (default swirl factor 1.0); the supplied CAD and frontHubSeat remain unchanged. With leakage enabled, target
+    searches and physical-boundary mass conservation use passage inlet flow, and the balance includes the leak.
+    Official scalar observables use exact structured OpenGrid layers at interior station1 z=-41.9 mm and station4
+    z=106.7 mm with conservative native-field reductions; physical-boundary mass conservation is reported separately.
+    The registered nasa-rotor37-18-radius-rake@2 remains a side-by-side diagnostic and does not replace the conservative
+    official scalar values without custodian approval. The pressureRatioSpanPeak observable retains its station-4
+    source intent and remains listed as an optional rotorRans output. Under observable_station_source: interior it
+    is explicitly unavailable/censored until an exact conservative interior radial profile exists; it is never
+    populated from the z=130 boundary profile or the nasa-rotor37-18-radius-rake@2 diagnostic rake. SU2 builds its own structured mesh,
+    not a mesh of air; physical fluid inlet/outlet planes at z=-60.0/130.0 bound the passage. March choke, peak, nearstall, warm-started in
+    that order; use native pressure bracketing/regula-falsi searches, rollback on stalled steps and coarse-grid
+    pressure hints. Keep rotor limiter active: omit limiter_freeze. All spacings refine globally by 1.0/0.8/0.64;
+    first cells nominally 2.0/1.6/1.28 um, baseline gap has 16 layers and finer levels refine it. Use all three
+    levels for GCI and the finest for predictions. Numerical settings are computational choices; convergence, mass
+    balance, y+, choking, gap resolution and solver validation coverage require execution.'
+acceptance:
+  bbox_tolerance: 0.05
+  solid_count: 5
+  agreement_volume_rel: 1.0e-05
+  agreement_hausdorff: 0.05
+  clearances:
+  - name: rotorTipGap
+    a: rotor
+    b: casing
+    min_gap: 0.306
+    interference_tolerance: 1.0e-06
+    description: Packet radial clearance 0.356 +/-0.05 mm; measured minimum Euclidean clearance 0.341987588 mm is
+      in this band. Preserve STEP geometry.
+    max_gap: 0.406
+  - name: frontHubSeat
+    a: rotor
+    b: hub_front
+    min_gap: 0.0
+    interference_tolerance: 1.0e-06
+    description: Source zero-gap annular butt interface at z=-2.46; permit face contact but no volume interference.
+    max_gap: 0.01
+  - name: rearHubSeat
+    a: rotor
+    b: hub_rear
+    min_gap: 0.0
+    interference_tolerance: 1.0e-06
+    description: Source zero-gap annular butt interface at z=45.21; permit face contact but no volume interference.
+    max_gap: 0.01
+  - name: frontHubToCasing
+    a: hub_front
+    b: casing
+    min_gap: 74.405
+    interference_tolerance: 1.0e-06
+    description: Source minimum 74.455281 mm, about 0.05 mm inspection allowance.
+  - name: rearHubToCasing
+    a: hub_rear
+    b: casing
+    min_gap: 49.443
+    interference_tolerance: 1.0e-06
+    description: Source minimum 49.493424 mm, about 0.05 mm inspection allowance.
+  - name: stationaryHubsSeparate
+    a: hub_front
+    b: hub_rear
+    min_gap: 47.62
+    interference_tolerance: 1.0e-06
+    description: Source axial separation 47.67 mm with 0.05 mm inspection allowance.
+  motions:
+  - name: rotorPitch
+    drive: rotorSpin
+    range:
+    - 0.0
+    - 10.0
+    steps: 12
+    interference_tolerance: 1.0e-06
+    pairs:
+    - - rotor
+      - casing
+    - - rotor
+      - hub_front
+    - - rotor
+      - hub_rear
+    description: One complete blade pitch against all stationary physical bodies, which are axisymmetric. Exclude
+      rest-pose fluid from physical collision checks.
+references:
+- path: sources/casing.step
+  kind: cad
+  role: authoritative
+  sha256: 96082bba417da01ea63a91f33f7196f5f2236555a73a1bd2ce7ad9b1e2b15c4b
+  units: mm
+  note: Physical solid, unchanged supplied placement and frame.
+- path: sources/hub_front.step
+  kind: cad
+  role: authoritative
+  sha256: 1b4c83922414d3ed27bbd1a244b5306a189b47ab780d2860a6231ab99e6f48be
+  units: mm
+  note: Physical solid, unchanged supplied placement and frame.
+- path: sources/hub_rear.step
+  kind: cad
+  role: authoritative
+  sha256: c3cb7d7edb6154642a817a3dd89804f8a1f002ee0e1cd7bfc1387731fdecb7b8
+  units: mm
+  note: Physical solid, unchanged supplied placement and frame.
+- path: sources/rotor.step
+  kind: cad
+  role: authoritative
+  sha256: 446bc63d23630b256b16815cc600862cafbba6888c08bebe318d5ac445ff6b29
+  units: mm
+  note: Physical solid, unchanged supplied placement and frame.
+- path: sources/rotor37-flowpath.csv
+  kind: table
+  role: authoritative
+  sha256: 2ae8c245c0ef8ade96429a2931dd89c97a4c8dc92b493d6dfd4b144183cf83a3
+  units: mm
+  note: Hub/casing radii versus z; STEP confirms constant endpoint continuations.
+- path: sources/rotor37-packet.md
+  kind: text
+  role: authoritative
+  sha256: 3760987e6e907100d52ec5c9d158a04595a7f39f88a12816685df10368d99ddd
+  note: Supplied NASA geometry, conditions and reduction packet; no performance results.
+- path: sources/rotor37-sections.csv
+  kind: table
+  role: authoritative
+  sha256: cdca7b9478152a8b6d681d39485965d524b3ca9df152b1bf07ff2ccbef6ef45f
+  units: mm
+  note: '21 MERIDL span rows: z/r in mm, theta1_rad/theta2_rad in radians. Assembly angles use degrees.'
+open_questions:
+- Inlet turbulence was not reported. Use the SU2 default 3 percent with provisional standard uncertainty 2 percentage
+  points; its effect on these predictions is unverified.
+- Air composition was not reported. Use gasConstant = 287.058 J/kg/K with provisional standard uncertainty 0.287058
+  J/kg/K.
+- Transport properties were not reported. Use muRef = 1.716e-5 Pa s (u = 3.432e-7), tRef = 273.15 K (u = 0 for the
+  defined reference convention), sutherlandConstant = 110.4 K (u = 5.52) and prandtl = 0.72 (u = 0.02); these uncertainty
+  estimates are assumed, not measured.
+- The packet's example 100000 Pa outlet pressure must be verified to lie on a choked mass-flow plateau by lowering
+  it further. Peak and nearstall exit pressures were not reported and must be found by the mass-flow searches.
+- Wall roughness and transition data were not reported; use the adapter's smooth-wall, fully turbulent Spalart-Allmaras model
+  and adiabatic walls. Solid materials are unspecified and are not needed for this fluid-only analysis.
+- The exact derived-fluid volume, boundary coverage and motion acceptance remain to be checked after assembly construction.
+  The 16068459.958353 mm3 volume is a table/STEP estimate with a 0.5 percent band; preserve the supplied zero-gap rotor/hub
+  butt interfaces.
+- The packet's verbal upstream-view rotation description is ambiguous relative to the right-hand rule. The explicit
+  positive +z joint axis and positive 17188.7 rpm govern this contract; the source CAD is not mirrored or rephased.
+- 'The managed-Azure mesh audit recorded 1,959,040 cells, zero nonpositive volumes/Jacobians, zero SU2-distorted
+  cells, station1 structured column 10 with maximum plane error 7.11e-15 mm, and station4 structured column 132
+  with maximum plane error 4.27e-14 mm. CFD convergence and scoring remain unverified, as do choking, y+ about
+  1, tip-gap resolution, mass balance, GCI and solver/quantity validation coverage. Steady one-passage RANS cannot
+  establish an unsteady rotating-stall boundary.'
+- 'Changed (revision 1, reviewer notes): extended only the annular fluid caps and physical inlet/outlet boundaries
+  to the existing supplied-solid extents z=-60.0 and 130.0 mm; retained the endpoint areas because the STEP flow-path
+  sections are constant continuations; updated the derived expected volume to 16068459.958353 mm3 with the existing
+  0.5 percent tolerance; kept NASA station1/station4 at z=-41.9/106.7 mm as interior measurement datums and all
+  observable locations there; added the three requested interior-station settings for exact structured-layer,
+  conservative native-field scalar reductions; documented separate physical-boundary mass conservation and the
+  side-by-side nasa-rotor37-18-radius-rake@2 diagnostic; and removed only pressureRatioSpanPeak from rotorRans.outputs
+  while retaining its observable declaration for a future exact interior profile implementation.'
+- 'The optional pressureRatioSpanPeak interior station-4 radial profile is unavailable/censored under observable_station_source:
+  interior until an exact conservative interior radial profile exists; it is never populated from the z=130 boundary
+  profile or the nasa-rotor37-18-radius-rake@2 diagnostic rake.'
+- 'Changed (revision 2, reviewer notes): corrected stale revision-1 explanatory text after restoring pressureRatioSpanPeak
+  to rotorRans.outputs; kept the optional interior station-4 radial profile unavailable/censored until an exact
+  conservative interior radial profile exists and prohibited substitution from the z=130 boundary or diagnostic
+  rake; removed the obsolete checker-rejection question; and recorded the managed-Azure mesh audit. No published
+  geometry, boundary, station, simulation, observable, acceptance, source, score, tolerance or required scalar
+  value changed.'
+- 'Amendment 1 - hub leakage: add rotorRans.settings.hub_leakage as the JSON string with mass_flow_kgs=0.0505,
+  gap_mm=0.75 and density_kgm3=1.02, and name the leak and inlet-flow semantics in the simulation description.
+  Supplied evaluator evidence cites the approximately 0.75 mm upstream hub gap (Seshadri, Parks and Shahpar 2014,
+  doi:10.2514/1.B35039), its spanwise pressure-rise effect (Shabbir et al., ASME 97-GT-346), and a net leak of
+  0.25 percent of the stated design flow 20.19 kg/s (Van Zante et al. 2000, NTRS 20000121217; Hah 2009, NTRS
+  20090038700): 0.050475 kg/s, rounded to the requested 0.0505 kg/s. Radial injection with disk swirl follows
+  Furukawa et al., J. Phys. Conf. Ser. 2217 (2022). Density 1.02 kg/m3 represents cavity air at inlet total
+  temperature and about inlet static pressure. Retain default swirl 1.0 and the strip end at the rotating hub;
+  the adapter selects the narrowest stationary-hub face band whose free nodes supply at least the gap area.
+  The supplied level-1.5 SU2 adapter run delivered 0.001384 versus 0.001403 kg/s per passage (98.6 percent),
+  closed mass balance within 0.1 percent, and converged at choke, peak and nearstall with unchanged wall-node
+  health; outlet total pressure fell over the span, most at 10 to 30 percent span. All target, choke and balance
+  throughflows use the passage inlet (rig orifice basis), and the balance includes the leak. Preserve the source
+  zero-gap frontHubSeat at z=-2.46 mm, geometry, joint frames, clearances and observable definitions; this is an
+  adapter boundary condition, not a CAD gap edit. The amended three-level ladder remains to be executed.'
+- 'Amendment 1 - turbulence: explicitly set rotorRans.settings.turbulence_model=SA, replace k-omega SST with
+  Spalart-Allmaras in the simulation description, and update the smooth-wall assumption above. Supplied evaluator
+  evidence reports that the SA choke/peak/nearstall chain on the O-H passage with Van Albada edge limiter at
+  level 1.0 converged without cold or dense wall nodes (largest density 2.75 kg/m3, lowest static temperature
+  126 K); the level-1.5 leak runs also converged with SA at every point. This choice rests on convergence and
+  solution health, not measured performance; the specified refinement ladder and all spacings remain unchanged.'
+- 'Amendment 1 - rotation ramp: change rotorRans.settings.ramp_iterations from 1000 to 3000. Supplied evaluator
+  evidence reports choke divergence at levels 2.0 and 1.5, 150 to 900 iterations after the 1000-iteration ramp,
+  at every tested CFL; lowering CFL to 5 with maximum 8 did not help. The 3000-iteration ramp converged and
+  was used for all supplied runs above. Preserve the contract CFL settings, operating cases, outputs and
+  refinement ladder [1.0, 0.8, 0.64]. These single-level evaluator runs support the amendment but do not verify
+  the amended ladder or its prediction uncertainty.'
+- "Amendment 2: M9 convergence controls: CFL fixed at 100, linear solver 0.01 / 30, and the driver's settle stop with the 3-decade residual drop (D118 (3))"

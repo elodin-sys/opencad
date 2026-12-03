@@ -1,0 +1,306 @@
+--- a/Common/include/interface_interpolation/CInterpolator.hpp
++++ b/Common/include/interface_interpolation/CInterpolator.hpp
+@@ -71,6 +71,12 @@
+    * \details The vertices are ordered as in Buffer_Receive_nLinkedNodes and Buffer_Receive_StartLinkedNodes, but for
+    * each*/
+   su2vector<unsigned long> Buffer_Receive_LinkedNodes;
++  /*! \brief Number of face-diagonal (quadrilateral-opposite) nodes of each vertex, zero on triangle or line markers. */
++  su2vector<unsigned long> Buffer_Receive_nDiagNodes;
++  /*! \brief Start index of each vertex in Buffer_Receive_DiagNodes. */
++  su2vector<unsigned long> Buffer_Receive_StartDiagNodes;
++  /*! \brief Face-diagonal nodes of each vertex, as indices into the receive buffers (like LinkedNodes). */
++  su2vector<unsigned long> Buffer_Receive_DiagNodes;
+   /*! \brief Buffer to receive the rank that owns the vertex. */
+   su2vector<unsigned long> Buffer_Receive_Proc;
+ 
+--- a/Common/src/interface_interpolation/CInterpolator.cpp
++++ b/Common/src/interface_interpolation/CInterpolator.cpp
+@@ -375,4 +375,69 @@
+   SU2_MPI::Bcast(Buffer_Receive_nLinkedNodes.data(), nGlobalVertex, MPI_UNSIGNED_LONG, 0, SU2_MPI::GetComm());
+   SU2_MPI::Bcast(Buffer_Receive_StartLinkedNodes.data(), nGlobalVertex, MPI_UNSIGNED_LONG, 0, SU2_MPI::GetComm());
+   SU2_MPI::Bcast(Buffer_Receive_LinkedNodes.data(), nGlobalLinkedNodes, MPI_UNSIGNED_LONG, 0, SU2_MPI::GetComm());
++
++  /*--- Face-diagonal nodes of quadrilateral boundary elements. The sliding-mesh dual element of a vertex needs them
++   * to join two edge neighbours across a quadrilateral (edge neighbours of a quad corner are never linked to each
++   * other). Triangle and line markers give no entries. Gathered in the vertex order of the buffers above. ---*/
++  unordered_map<unsigned long, set<unsigned long> > diagonals;
++  for (unsigned long iElem = 0; iElem < nElems; iElem++) {
++    const CPrimalGrid* elem = geom->bound[val_marker][iElem];
++    if (elem->GetVTK_Type() != QUADRILATERAL) continue;
++    for (unsigned short iNode = 0; iNode < 4; iNode++) {
++      const auto iPoint = elem->GetNode(iNode);
++      if (geom->nodes->GetDomain(iPoint))
++        diagonals[iPoint].insert(geom->nodes->GetGlobalIndex(elem->GetNode((iNode + 2) % 4)));
++    }
++  }
++
++  su2vector<unsigned long> Buffer_Send_nDiagNodes(nLocalVertex);
++  vector<unsigned long> Buffer_Send_DiagNodes;
++  for (unsigned long iVertex = 0; iVertex < nVertex; iVertex++) {
++    const auto iPoint = geom->vertex[val_marker][iVertex]->GetNode();
++    if (!geom->nodes->GetDomain(iPoint)) continue;
++    const auto iLocalVertex = iVertex_to_iLocalVertex[iVertex];
++    const auto it = diagonals.find(iPoint);
++    Buffer_Send_nDiagNodes[iLocalVertex] = (it == diagonals.end()) ? 0 : it->second.size();
++    if (it != diagonals.end())
++      for (const auto jPoint_global : it->second) Buffer_Send_DiagNodes.push_back(jPoint_global);
++  }
++
++  int nLocalVertex_int = nLocalVertex, nLocalDiag = Buffer_Send_DiagNodes.size();
++  vector<int> nAllVertex(size), nAllDiag(size), displVertex(size, 0), displDiag(size, 0);
++  SU2_MPI::Allgather(&nLocalVertex_int, 1, MPI_INT, nAllVertex.data(), 1, MPI_INT, SU2_MPI::GetComm());
++  SU2_MPI::Allgather(&nLocalDiag, 1, MPI_INT, nAllDiag.data(), 1, MPI_INT, SU2_MPI::GetComm());
++  for (int i = 1; i < size; ++i) {
++    displVertex[i] = displVertex[i - 1] + nAllVertex[i - 1];
++    displDiag[i] = displDiag[i - 1] + nAllDiag[i - 1];
++  }
++  const unsigned long nGlobalDiag = displDiag.back() + nAllDiag.back();
++
++  Buffer_Receive_nDiagNodes.resize(nGlobalVertex);
++  Buffer_Receive_StartDiagNodes.resize(nGlobalVertex);
++  vector<unsigned long> allDiag(nGlobalDiag);
++  SU2_MPI::Allgatherv(Buffer_Send_nDiagNodes.data(), nLocalVertex_int, MPI_UNSIGNED_LONG,
++                      Buffer_Receive_nDiagNodes.data(), nAllVertex.data(), displVertex.data(), MPI_UNSIGNED_LONG,
++                      SU2_MPI::GetComm());
++  SU2_MPI::Allgatherv(Buffer_Send_DiagNodes.data(), nLocalDiag, MPI_UNSIGNED_LONG, allDiag.data(), nAllDiag.data(),
++                      displDiag.data(), MPI_UNSIGNED_LONG, SU2_MPI::GetComm());
++
++  /*--- Replace global point indices by buffer indices, dropping nodes that are not on the marker's domain. ---*/
++  unordered_map<unsigned long, unsigned long> bufferIndex;
++  if (nGlobalDiag > 0)
++    for (unsigned long kVertex = 0; kVertex < nGlobalVertex; kVertex++)
++      bufferIndex[Buffer_Receive_GlobalPoint[kVertex]] = kVertex;
++
++  Buffer_Receive_DiagNodes.resize(nGlobalDiag);
++  unsigned long iDiag = 0, nKept = 0;
++  for (unsigned long iVertex = 0; iVertex < nGlobalVertex; iVertex++) {
++    Buffer_Receive_StartDiagNodes[iVertex] = nKept;
++    unsigned long nKeptVertex = 0;
++    for (unsigned long j = 0; j < Buffer_Receive_nDiagNodes[iVertex]; j++, iDiag++) {
++      const auto it = bufferIndex.find(allDiag[iDiag]);
++      if (it == bufferIndex.end()) continue;
++      Buffer_Receive_DiagNodes[nKept++] = it->second;
++      nKeptVertex++;
++    }
++    Buffer_Receive_nDiagNodes[iVertex] = nKeptVertex;
++  }
+ }
+--- a/Common/include/interface_interpolation/CSlidingMesh.hpp
++++ b/Common/include/interface_interpolation/CSlidingMesh.hpp
+@@ -60,14 +60,31 @@
+    * \param[in] nNeighbour  - for each vertex specifies the number of its neighbouring vertexes (on the boundary)
+    * \param[in] coord       - array containing the coordinates of all the boundary vertexes
+    * \param[in] centralNode - label of the vertex around which the dual surface element is built
++   * \param[in] diagMap, diagStart, nDiag - face-diagonal nodes of each vertex (quadrilateral markers), as map,
++   *                          startIndex and nNeighbor; a vertex without entries uses the triangle-fan path
+    * \param[out] element  - double array where element node coordinates will be stored
+    * \return Number of points included in the element.
+    */
+   static int Build_3D_surface_element(const su2vector<unsigned long>& map, const su2vector<unsigned long>& startIndex,
+                                       const su2vector<unsigned long>& nNeighbor, const su2activematrix& coord,
+-                                      unsigned long centralNode, su2double** element);
++                                      unsigned long centralNode, su2double** element,
++                                      const su2vector<unsigned long>& diagMap,
++                                      const su2vector<unsigned long>& diagStart,
++                                      const su2vector<unsigned long>& nDiag);
+ 
+   /*!
++   * \brief Median-dual surface element of a vertex with quadrilateral neighbours (mixed with triangles allowed).
++   * \note Two edge neighbours A, B of the central node C are consecutive in the chain if they are linked (triangle
++   *       C-A-B) or share a face-diagonal node D of C (quadrilateral C-A-D-B); the step from A to B emits mid(C,A)
++   *       and the face centroid. Same output layout as Build_3D_surface_element.
++   */
++  static int Build_3D_median_dual(const su2vector<unsigned long>& map, const su2vector<unsigned long>& startIndex,
++                                  const su2vector<unsigned long>& nNeighbor, const su2activematrix& coord,
++                                  unsigned long centralNode, su2double** element,
++                                  const su2vector<unsigned long>& diagMap, const su2vector<unsigned long>& diagStart,
++                                  const su2vector<unsigned long>& nDiag);
++
++  /*!
+    * \brief For 2-Dimensional grids, compute intersection length of two segments projected along a given direction
+    * \param[in] nDim - Number of dimensions
+    * \param[in] A1 - first  point of segment A
+--- a/Common/src/interface_interpolation/CSlidingMesh.cpp
++++ b/Common/src/interface_interpolation/CSlidingMesh.cpp
+@@ -80,6 +80,8 @@
+   unsigned long* target_segment;
+   su2vector<unsigned long> Target_LinkedNodes;
+   su2vector<unsigned long> Target_GlobalPoint, Donor_GlobalPoint;
++  su2vector<unsigned long> Target_nDiagNodes, Target_StartDiagNodes, Target_DiagNodes;
++  su2vector<unsigned long> Donor_nDiagNodes, Donor_StartDiagNodes, Donor_DiagNodes;
+ 
+   su2double *target_iMidEdge_point, *target_jMidEdge_point, **target_element;
+   su2activematrix TargetPoint_Coord;
+@@ -152,6 +154,9 @@
+     Target_nLinkedNodes = Buffer_Receive_nLinkedNodes;
+     Target_StartLinkedNodes = Buffer_Receive_StartLinkedNodes;
+     Target_LinkedNodes = Buffer_Receive_LinkedNodes;
++    Target_nDiagNodes = Buffer_Receive_nDiagNodes;
++    Target_StartDiagNodes = Buffer_Receive_StartDiagNodes;
++    Target_DiagNodes = Buffer_Receive_DiagNodes;
+ 
+     /*--- Donor boundary ---*/
+     ReconstructBoundary(donorZone, markDonor);
+@@ -164,6 +169,9 @@
+     Donor_StartLinkedNodes = Buffer_Receive_StartLinkedNodes;
+     Donor_LinkedNodes = Buffer_Receive_LinkedNodes;
+     Donor_Proc = Buffer_Receive_Proc;
++    Donor_nDiagNodes = Buffer_Receive_nDiagNodes;
++    Donor_StartDiagNodes = Buffer_Receive_StartDiagNodes;
++    Donor_DiagNodes = Buffer_Receive_DiagNodes;
+ 
+     /*--- Starts building the supermesh layer (2D or 3D) ---*/
+     /* - For each target node, it first finds the closest donor point
+@@ -462,7 +470,8 @@
+         for (ii = 0; ii < nNode_target; ii++) target_element[ii] = new su2double[nDim];
+ 
+         nNode_target = Build_3D_surface_element(Target_LinkedNodes, Target_StartLinkedNodes, Target_nLinkedNodes,
+-                                                TargetPoint_Coord, target_iPoint, target_element);
++                                                TargetPoint_Coord, target_iPoint, target_element,
++                                                Target_DiagNodes, Target_StartDiagNodes, Target_nDiagNodes);
+ 
+         /*--- Brute force to find the closest donor_node ---*/
+ 
+@@ -493,7 +502,8 @@
+         for (ii = 0; ii < 2 * nEdges_donor + 2; ii++) donor_element[ii] = new su2double[nDim];
+ 
+         nNode_donor = Build_3D_surface_element(Donor_LinkedNodes, Donor_StartLinkedNodes, Donor_nLinkedNodes,
+-                                               DonorPoint_Coord, donor_iPoint, donor_element);
++                                               DonorPoint_Coord, donor_iPoint, donor_element,
++                                               Donor_DiagNodes, Donor_StartDiagNodes, Donor_nDiagNodes);
+ 
+         Area = 0;
+         for (ii = 1; ii < nNode_target - 1; ii++) {
+@@ -589,7 +599,8 @@
+                 for (ii = 0; ii < 2 * nEdges_donor + 2; ii++) donor_element[ii] = new su2double[nDim];
+ 
+                 nNode_donor = Build_3D_surface_element(Donor_LinkedNodes, Donor_StartLinkedNodes, Donor_nLinkedNodes,
+-                                                       DonorPoint_Coord, donor_iPoint, donor_element);
++                                                       DonorPoint_Coord, donor_iPoint, donor_element,
++                                               Donor_DiagNodes, Donor_StartDiagNodes, Donor_nDiagNodes);
+ 
+                 tmp_Area = 0;
+                 for (ii = 1; ii < nNode_target - 1; ii++)
+@@ -692,10 +703,16 @@
+ int CSlidingMesh::Build_3D_surface_element(const su2vector<unsigned long>& map,
+                                            const su2vector<unsigned long>& startIndex,
+                                            const su2vector<unsigned long>& nNeighbor, su2activematrix const& coord,
+-                                           unsigned long centralNode, su2double** element) {
++                                           unsigned long centralNode, su2double** element,
++                                           const su2vector<unsigned long>& diagMap,
++                                           const su2vector<unsigned long>& diagStart,
++                                           const su2vector<unsigned long>& nDiag) {
+   /*--- Given a node "centralNode", this routines reconstruct the vertex centered
+    *    surface element around the node and store it into "element" ---*/
+ 
++  if (centralNode < nDiag.size() && nDiag[centralNode] > 0)
++    return Build_3D_median_dual(map, startIndex, nNeighbor, coord, centralNode, element, diagMap, diagStart, nDiag);
++
+   constexpr unsigned short nDim = 3;
+ 
+   const unsigned long* OuterNodes;
+@@ -781,6 +798,104 @@
+   return static_cast<int>(iElementNode);
+ }
+ 
++int CSlidingMesh::Build_3D_median_dual(const su2vector<unsigned long>& map, const su2vector<unsigned long>& startIndex,
++                                       const su2vector<unsigned long>& nNeighbor, su2activematrix const& coord,
++                                       unsigned long centralNode, su2double** element,
++                                       const su2vector<unsigned long>& diagMap,
++                                       const su2vector<unsigned long>& diagStart,
++                                       const su2vector<unsigned long>& nDiag) {
++  constexpr unsigned short nDim = 3;
++
++  for (unsigned short iDim = 0; iDim < nDim; iDim++) element[0][iDim] = coord(centralNode, iDim);
++
++  const unsigned long nOuterNodes = nNeighbor[centralNode];
++  const unsigned long* OuterNodes = &map[startIndex[centralNode]];
++  const unsigned long* Diag = &diagMap[diagStart[centralNode]];
++  const unsigned long nDiagNodes = nDiag[centralNode];
++
++  auto linked = [&](unsigned long a, unsigned long b) {
++    for (unsigned long j = 0; j < nNeighbor[a]; j++)
++      if (map[startIndex[a] + j] == b) return true;
++    return false;
++  };
++
++  /*--- Chain neighbours of each outer node, and the face-diagonal node between them (-1 across a triangle). ---*/
++  su2matrix<int> OuterNodesNeighbour(nOuterNodes, 2), Via(nOuterNodes, 2);
++  OuterNodesNeighbour = -1;
++  Via = -1;
++  int StartNode = 0;
++  for (unsigned long iNode = 0; iNode < nOuterNodes; iNode++) {
++    int count = 0;
++    const unsigned long iPoint = OuterNodes[iNode];
++    for (unsigned long kNode = 0; kNode < nOuterNodes && count < 2; kNode++) {
++      const unsigned long kPoint = OuterNodes[kNode];
++      if (kNode == iNode || kPoint == centralNode) continue;
++      int via = -2;
++      if (linked(iPoint, kPoint)) {
++        via = -1;
++      } else {
++        for (unsigned long d = 0; d < nDiagNodes; d++) {
++          if (linked(Diag[d], iPoint) && linked(Diag[d], kPoint)) {
++            via = static_cast<int>(Diag[d]);
++            break;
++          }
++        }
++      }
++      if (via == -2) continue;
++      OuterNodesNeighbour(iNode, count) = static_cast<int>(kNode);
++      Via(iNode, count) = via;
++      count++;
++    }
++    if (count == 1) StartNode = static_cast<int>(iNode);
++  }
++
++  int CurrentNode = StartNode;
++  int NextNode = OuterNodesNeighbour(CurrentNode, 0);
++  int NextVia = Via(CurrentNode, 0);
++  unsigned long iElementNode = 1;
++
++  while (NextNode != -1) {
++    const unsigned long a = OuterNodes[CurrentNode], b = OuterNodes[NextNode];
++
++    for (unsigned short iDim = 0; iDim < nDim; iDim++)
++      element[iElementNode][iDim] = (element[0][iDim] + coord(a, iDim)) / 2.;
++    iElementNode++;
++
++    if (NextVia < 0) {
++      for (unsigned short iDim = 0; iDim < nDim; iDim++)
++        element[iElementNode][iDim] = (element[0][iDim] + coord(a, iDim) + coord(b, iDim)) / 3.;
++    } else {
++      for (unsigned short iDim = 0; iDim < nDim; iDim++)
++        element[iElementNode][iDim] =
++            (element[0][iDim] + coord(a, iDim) + coord(static_cast<unsigned long>(NextVia), iDim) + coord(b, iDim)) /
++            4.;
++    }
++    iElementNode++;
++
++    if (OuterNodesNeighbour(NextNode, 0) == CurrentNode) {
++      CurrentNode = NextNode;
++      NextVia = Via(NextNode, 1);
++      NextNode = OuterNodesNeighbour(NextNode, 1);
++    } else {
++      CurrentNode = NextNode;
++      NextVia = Via(NextNode, 0);
++      NextNode = OuterNodesNeighbour(NextNode, 0);
++    }
++
++    if (CurrentNode == StartNode) break;
++  }
++
++  if (CurrentNode == StartNode) {
++    for (unsigned short iDim = 0; iDim < nDim; iDim++) element[iElementNode][iDim] = element[1][iDim];
++  } else {
++    for (unsigned short iDim = 0; iDim < nDim; iDim++)
++      element[iElementNode][iDim] = (element[0][iDim] + coord(OuterNodes[CurrentNode], iDim)) / 2.;
++  }
++  iElementNode++;
++
++  return static_cast<int>(iElementNode);
++}
++
+ su2double CSlidingMesh::ComputeLineIntersectionLength(unsigned short nDim, const su2double* A1, const su2double* A2,
+                                                       const su2double* B1, const su2double* B2,
+                                                       const su2double* Direction) {

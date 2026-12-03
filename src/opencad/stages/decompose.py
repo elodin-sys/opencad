@@ -23,6 +23,7 @@ import keyword
 import os
 import re
 import shutil
+import stat
 import time
 from pathlib import Path
 from typing import Any
@@ -538,6 +539,7 @@ def measure_datum(ctx: Ctx, data: dict[str, Any]) -> dict[str, Any]:
 # --- composition probe ------------------------------------------------------------------------------
 
 PASSAGE_SHRINK_REL = 0.10  # a module that takes more than this share of another module's sealed air volume is its breaker
+COMPOSE_PROBE_EXACT_MAX_STEP_BYTES = 10 * 1024 * 1024
 
 
 def compose_probe(ctx: Ctx, data: dict[str, Any]) -> dict[str, Any]:
@@ -557,6 +559,8 @@ def compose_probe(ctx: Ctx, data: dict[str, Any]) -> dict[str, Any]:
     shapes: dict[str, Any] = {}
     breakers: dict[str, str] = {}
     prev_shape = None
+    prev_topology_ok = False
+    prev_step_bytes = 0
     prev_passages: dict[str, float] = {}
     prev_passage_ok: dict[str, bool] = {}
     # the edit stage's restore re-export differed from the baseline: export each step twice (separate engine processes) until the
@@ -585,14 +589,55 @@ def compose_probe(ctx: Ctx, data: dict[str, Any]) -> dict[str, Any]:
                 return {"steps": steps, "aborted": row["error"], "overlaps": [], "breakers": breakers}
             continue  # a kcl-class failure at this step: the next step tells whether it is this module alone
         row["export_s"] = round(time.time() - t_step, 2)
-        m = inspect_stage.measure(step_file, stl_file, ctx.contract, ctx.design_dir)
-        row.update({"ok": True, "valid": m["brep"]["valid"], "solids": m["brep"]["solids"], "volume": m["brep"]["volume"],
-                    "counts": {k: f"{sum(1 for x in m[k].values() if x.get('ok'))}/{len(m[k])}" for k in ACCEPTANCE_LISTS if m.get(k)},
-                    "failing": [f"{k}/{n}" for k in ACCEPTANCE_LISTS for n, x in (m.get(k) or {}).items() if not x.get("ok")]})
+        step_bytes = step_file.stat().st_size
+        shape = brep.read_step(step_file)
+        solid_count = len(brep.solids(shape))
+        topology_ok = solid_count == ctx.contract.acceptance.solid_count
+        exact_probe_ok = step_bytes <= COMPOSE_PROBE_EXACT_MAX_STEP_BYTES
+        if topology_ok and exact_probe_ok:
+            m = inspect_stage.measure(step_file, stl_file, ctx.contract, ctx.design_dir)
+            row.update({"ok": True, "valid": m["brep"]["valid"], "solids": m["brep"]["solids"], "volume": m["brep"]["volume"],
+                        "counts": {k: f"{sum(1 for x in m[k].values() if x.get('ok'))}/{len(m[k])}" for k in ACCEPTANCE_LISTS if m.get(k)},
+                        "failing": [f"{k}/{n}" for k in ACCEPTANCE_LISTS for n, x in (m.get(k) or {}).items() if not x.get("ok")]})
+        elif not topology_ok:
+            # A malformed module can return dozens of detached high-degree B-spline solids. Exact OCCT mass/surface integration
+            # then takes tens of minutes even though the contract has already failed decisively on topology. Leave the full
+            # measurements to a corrected one-body composition and keep this probe bounded.
+            m = {"passages": {}}
+            row.update({
+                "ok": True,
+                "valid": None,
+                "solids": solid_count,
+                "volume": None,
+                "counts": {},
+                "failing": ["topology/solid_count"],
+                "topology_short_circuit": {
+                    "expected_solids": ctx.contract.acceptance.solid_count,
+                    "measured_solids": solid_count,
+                    "reason": "full B-rep measurements skipped until solid topology matches the contract",
+                },
+            })
+        else:
+            # The full exported part is measured by inspect/edit. Repeating every exact section, surface and delta Boolean for
+            # each incremental composition is only a debugging aid, and large spline STEPs can spend tens of minutes in one
+            # non-interruptible OCCT intersection. Keep the probe bounded and let the correction use the authoritative stage data.
+            m = {"passages": {}}
+            row.update({
+                "ok": True,
+                "valid": None,
+                "solids": solid_count,
+                "volume": None,
+                "counts": {},
+                "failing": ["probe/exact_measurement_skipped"],
+                "measurement_short_circuit": {
+                    "step_bytes": step_bytes,
+                    "max_step_bytes": COMPOSE_PROBE_EXACT_MAX_STEP_BYTES,
+                    "reason": "incremental exact measurements skipped; use full inspect/edit evidence",
+                },
+            })
         passages = {n: float(x["passage_volume"]) for n, x in (m.get("passages") or {}).items() if isinstance(x.get("passage_volume"), (int, float))}
         passage_ok = {n: bool(x.get("ok")) for n, x in (m.get("passages") or {}).items()}
-        shape = brep.read_step(step_file)
-        if prev_shape is not None and i > 0:
+        if prev_shape is not None and i > 0 and prev_topology_ok and topology_ok and exact_probe_ok and prev_step_bytes <= COMPOSE_PROBE_EXACT_MAX_STEP_BYTES:
             added = BRepAlgoAPI_Cut(shape, prev_shape).Shape()
             removed = BRepAlgoAPI_Cut(prev_shape, shape).Shape()
             shapes[name] = {"added": added, "removed": removed, "added_volume": _vol(added), "removed_volume": _vol(removed)}
@@ -613,7 +658,11 @@ def compose_probe(ctx: Ctx, data: dict[str, Any]) -> dict[str, Any]:
                     breakers.setdefault(f"passages/{pn}", name)
             if shrink:
                 row["passage_shrink"] = shrink
+        elif prev_shape is not None and i > 0:
+            row["delta_skipped"] = "solid topology or STEP size exceeds the bounded exact-delta probe"
         prev_shape = shape
+        prev_topology_ok = topology_ok
+        prev_step_bytes = step_bytes
         prev_passages, prev_passage_ok = passages, passage_ok
         row["seconds"] = round(time.time() - t_step, 2)
         steps.append(row)
@@ -663,8 +712,15 @@ def probe_findings_text(probe: dict[str, Any]) -> str:
             extra += f"; breaks {s['newly_failing']}"
         if s.get("newly_passing"):
             extra += f"; fixes {s['newly_passing']}"
-        vols = f", adds {s.get('added_volume', 0):.1f} mm3 / removes {s.get('removed_volume', 0):.1f} mm3" if s["step"] else ""
-        lines.append(f"- step {s['step']} (+{s['module']}): valid={s['valid']} solids={s['solids']} volume={s['volume']:.1f}{vols}; passing {s['counts']}{extra}")
+        vols = f", adds {s.get('added_volume', 0):.1f} mm3 / removes {s.get('removed_volume', 0):.1f} mm3" if s["step"] and "added_volume" in s else ""
+        volume = f"{s['volume']:.1f}" if isinstance(s.get("volume"), (int, float)) else "skipped"
+        lines.append(f"- step {s['step']} (+{s['module']}): valid={s['valid']} solids={s['solids']} volume={volume}{vols}; passing {s['counts']}{extra}")
+        if s.get("topology_short_circuit"):
+            t = s["topology_short_circuit"]
+            lines.append(f"  - topology mismatch: {t['measured_solids']} solids, expected {t['expected_solids']}; {t['reason']}")
+        if s.get("measurement_short_circuit"):
+            m = s["measurement_short_circuit"]
+            lines.append(f"  - large STEP ({m['step_bytes']} bytes; exact-probe limit {m['max_step_bytes']}): {m['reason']}")
         for sh in s.get("passage_shrink") or []:
             lines.append(f"  - this module fills {sh['before'] - sh['after']:.0f} mm3 of passage `{sh['passage']}` ({sh['before']:.0f} -> {sh['after']:.0f} mm3): its tools cut into air another module owns")
         if s.get("deterministic") is False:
@@ -1063,6 +1119,23 @@ def record_declined(ctx: Ctx, results: dict[str, Any]) -> dict[str, dict[str, st
 
 # --- the stage -----------------------------------------------------------------------------------
 
+
+def remove_tree(path: Path) -> None:
+    """Remove a worker workspace even when its evidence was deliberately frozen read-only."""
+    path = Path(path)
+    if not path.exists():
+        return
+    for root, dirs, files in os.walk(path):
+        for name in [*dirs, *files]:
+            target = Path(root) / name
+            try:
+                target.chmod(target.stat().st_mode | stat.S_IRUSR | stat.S_IWUSR | stat.S_IXUSR)
+            except FileNotFoundError:
+                pass
+    path.chmod(path.stat().st_mode | stat.S_IRUSR | stat.S_IWUSR | stat.S_IXUSR)
+    shutil.rmtree(path)
+
+
 def run(ctx: Ctx) -> dict[str, Any]:
     plan = ctx.load_stage("plan") or {}
     plan_path = Path(plan.get("plan_md") or (ctx.results_dir / "plan.md"))
@@ -1070,7 +1143,7 @@ def run(ctx: Ctx) -> dict[str, Any]:
     wd = work_dir(ctx)
     if worker.fresh(ctx.results_dir, "partition"):
         if wd.exists():
-            shutil.rmtree(wd)
+            remove_tree(wd)
         wd.mkdir(parents=True)
         ctx.part_dir.mkdir(parents=True, exist_ok=True)
     ctx.part_dir.mkdir(parents=True, exist_ok=True)

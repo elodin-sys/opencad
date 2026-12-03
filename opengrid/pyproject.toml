@@ -1,0 +1,42 @@
+[build-system]
+requires = ["maturin==1.12.6"]
+build-backend = "maturin"
+
+[project]
+name = "opengrid"
+description = "Deterministic structured turbomachinery meshing for OpenFOAM and SU2"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { file = "LICENSE" }
+classifiers = [
+  "Programming Language :: Rust",
+  "Programming Language :: Python :: Implementation :: CPython",
+  "Topic :: Scientific/Engineering",
+]
+dependencies = ["numpy>=1.26"]
+dynamic = ["version"]
+
+[project.optional-dependencies]
+tests = [
+  "h5py>=3.12",
+  "jsonschema>=4.23",
+  "meshio>=5.3",
+  "pytest>=8.0",
+  "tomli>=2; python_version < '3.11'",
+]
+
+[tool.maturin]
+manifest-path = "crates/opengrid-py/Cargo.toml"
+python-source = "python"
+module-name = "opengrid._opengrid"
+features = ["publish"]
+# `just wheel` stages the release CLI here as the wheel's `opengrid` script; absent, nothing is added.
+include = [{ path = "opengrid-*.data/scripts/opengrid", format = "wheel" }]
+
+[tool.pytest.ini_options]
+pythonpath = ["python"]
+markers = [
+  "authority: verifies externally supplied original development CAD source bytes",
+  "native: requires a running container runtime and pinned native solver image",
+  "perf: repeat-based performance assertion that requires an idle machine",
+]

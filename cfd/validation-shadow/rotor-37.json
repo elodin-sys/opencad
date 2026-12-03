@@ -1,0 +1,444 @@
+{
+  "schema": 1,
+  "case": "rotor-37",
+  "arm": "supplied-cad",
+  "backend": "build123d",
+  "legacy_verdict": "FAIL",
+  "policy": {
+    "id": "cfd-evidence-v1",
+    "version": 1,
+    "status": "shadow",
+    "sha256": "0e35ffdf322ddc08da4ef2a646c6cb0a8c8de041fa37ee9f08ba998015714998"
+  },
+  "shadow_decision": "HOLD",
+  "performance": [
+    {
+      "id": "massFlowChoke",
+      "quantity": "mass_flow",
+      "required": true,
+      "legacy": true,
+      "decision": "PASS",
+      "reason": "qualified prediction interval is contained by adequacy region",
+      "prediction_interval": [
+        20.74813648005036,
+        20.801959544274407
+      ],
+      "acceptance_region": [
+        20.4773797817876,
+        21.282220218212398
+      ],
+      "k": 2.6828014547493244,
+      "u_prediction": 0.010031130728806837,
+      "adequacy_basis": "public compressor rig orifice uncertainty and 1% map-flow adequacy"
+    },
+    {
+      "id": "pressureRatioPeak",
+      "quantity": "total_pressure_ratio",
+      "required": true,
+      "legacy": null,
+      "decision": "HOLD",
+      "reason": "not resolved by its mesh ladder: the finest levels are divergent"
+    },
+    {
+      "id": "temperatureRatioPeak",
+      "quantity": "total_temperature_ratio",
+      "required": true,
+      "legacy": true,
+      "decision": "HOLD",
+      "reason": "intervals overlap without containment",
+      "prediction_interval": [
+        1.2278597233268294,
+        1.3054845989232582
+      ],
+      "acceptance_region": [
+        1.252944,
+        1.278256
+      ],
+      "k": 2.6828014547493244,
+      "u_prediction": 0.014467130144687087,
+      "adequacy_basis": "1% thermal map adequacy"
+    },
+    {
+      "id": "efficiencyPeak",
+      "quantity": "isentropic_efficiency",
+      "required": true,
+      "legacy": false,
+      "decision": "HOLD",
+      "reason": "intervals overlap without containment",
+      "prediction_interval": [
+        0.8560173082489873,
+        0.8660882129342378
+      ],
+      "acceptance_region": [
+        0.859,
+        0.899
+      ],
+      "k": 2.6828014547493244,
+      "u_prediction": 0.0018769381288768281,
+      "adequacy_basis": "two percentage-point map adequacy"
+    },
+    {
+      "id": "pressureRatioStall",
+      "quantity": "total_pressure_ratio",
+      "required": true,
+      "legacy": null,
+      "decision": "HOLD",
+      "reason": "not resolved by its mesh ladder: the finest levels are divergent; GCI 0.0842 > 0.05"
+    },
+    {
+      "id": "temperatureRatioStall",
+      "quantity": "total_temperature_ratio",
+      "required": true,
+      "legacy": null,
+      "decision": "HOLD",
+      "reason": "not resolved by its mesh ladder: the finest levels are divergent"
+    },
+    {
+      "id": "efficiencyStall",
+      "quantity": "isentropic_efficiency",
+      "required": true,
+      "legacy": true,
+      "decision": "HOLD",
+      "reason": "intervals overlap without containment",
+      "prediction_interval": [
+        0.8016770875142444,
+        0.8676187645317356
+      ],
+      "acceptance_region": [
+        0.83,
+        0.87
+      ],
+      "k": 2.6828014547493244,
+      "u_prediction": 0.012289705020987585,
+      "adequacy_basis": "two percentage-point map adequacy"
+    },
+    {
+      "id": "pressureRatioSpanPeak",
+      "quantity": "total_pressure_ratio",
+      "required": false,
+      "legacy": null,
+      "decision": "NOT_REQUIRED",
+      "reason": "optional output does not decide the case"
+    }
+  ],
+  "confidence_release": {
+    "ok": false,
+    "blockers": [
+      "policy_status",
+      "every_required_prediction_resolved",
+      "exact_measurement_operator",
+      "independent_solver_converged",
+      "method_freeze_hash",
+      "untouched_benchmark_after_freeze"
+    ]
+  },
+  "official": false,
+  "note": "shadow output never overwrites or changes the legacy scorecard",
+  "evidence": {
+    "schema": 1,
+    "keys": {
+      "every_required_prediction_resolved": {
+        "value": false,
+        "producer": "scorecard performance rows (status, resolved)",
+        "reason": "unresolved",
+        "detail": [
+          "pressureRatioPeak: unresolved",
+          "pressureRatioStall: unresolved",
+          "temperatureRatioStall: unresolved"
+        ]
+      },
+      "exact_measurement_operator": {
+        "value": false,
+        "producer": "opencad.sim.measurement audit records (results/<backend>/<design>/measurement)",
+        "reason": "operator_not_exact",
+        "detail": [
+          "nasa-rotor37-18-radius-rake: 15 bound solution file(s) changed since the reduction"
+        ]
+      },
+      "independent_solver_converged": {
+        "value": false,
+        "producer": null,
+        "reason": "no_producer",
+        "detail": "opencad records no converged solve by a second, independent solver"
+      },
+      "independent_native_mesh": {
+        "value": true,
+        "producer": "opencad.truth.native_mesh (D59 writer and the scorer's rerun)",
+        "reason": null,
+        "detail": [
+          "sim/rotorRans/level-0.64/choke",
+          "sim/rotorRans/level-0.64/nearstall",
+          "sim/rotorRans/level-0.64/peak",
+          "sim/rotorRans/level-0.8/choke",
+          "sim/rotorRans/level-0.8/nearstall",
+          "sim/rotorRans/level-0.8/peak",
+          "sim/rotorRans/level-1/choke",
+          "sim/rotorRans/level-1/nearstall",
+          "sim/rotorRans/level-1/peak"
+        ]
+      },
+      "method_freeze_hash": {
+        "value": false,
+        "producer": "cfd/method-freeze.json (frozen, file hashes and freeze_sha256 recomputed)",
+        "reason": "not_frozen",
+        "detail": [
+          "policy_status",
+          "every_required_prediction_resolved",
+          "exact_measurement_operator",
+          "independent_solver_converged"
+        ]
+      },
+      "untouched_benchmark_after_freeze": {
+        "value": false,
+        "producer": "cfd/holdout-registry.yaml against cfd/method-freeze.json",
+        "reason": "no_released_benchmark (not_frozen)",
+        "detail": {
+          "rotor-67": "scheduled"
+        }
+      }
+    },
+    "native_mesh": [
+      {
+        "solve_dir": "/Users/stdio/dev/opencad/results/build123d/rotor-37/sim/rotorRans/level-0.64/choke",
+        "solver": "su2",
+        "independent_native_mesh": true,
+        "clauses": {
+          "opengrid": true,
+          "native": true,
+          "hash": true,
+          "rerun": true,
+          "profile": true
+        },
+        "reasons": [],
+        "files": {
+          "mesh.su2": "63733bd468d2b01cfb2165b07e40de983969bc90bb7f21314e911729cac0c10c"
+        },
+        "generator": "opengrid",
+        "rerun": {
+          "status": "done",
+          "location": "local",
+          "image_digest": "sha256:9de8dcae94d05e70aa3046fd43d9fedccb763b86bda699a2a36746f182b5d826",
+          "passed": true,
+          "exit_status": 0,
+          "seconds": 110.33,
+          "transcript_sha256": "afcc038808e09b530767cafc88b9a27c7dee8718d4c6d61e6f3a375a8c943905"
+        }
+      },
+      {
+        "solve_dir": "/Users/stdio/dev/opencad/results/build123d/rotor-37/sim/rotorRans/level-0.64/nearstall",
+        "solver": "su2",
+        "independent_native_mesh": true,
+        "clauses": {
+          "opengrid": true,
+          "native": true,
+          "hash": true,
+          "rerun": true,
+          "profile": true
+        },
+        "reasons": [],
+        "files": {
+          "mesh.su2": "63733bd468d2b01cfb2165b07e40de983969bc90bb7f21314e911729cac0c10c"
+        },
+        "generator": "opengrid",
+        "rerun": {
+          "status": "done",
+          "location": "local",
+          "image_digest": "sha256:9de8dcae94d05e70aa3046fd43d9fedccb763b86bda699a2a36746f182b5d826",
+          "passed": true,
+          "exit_status": 0,
+          "seconds": 110.33,
+          "transcript_sha256": "afcc038808e09b530767cafc88b9a27c7dee8718d4c6d61e6f3a375a8c943905",
+          "reused_from": "/Users/stdio/dev/opencad/results/build123d/rotor-37/sim/rotorRans/level-0.64/choke"
+        }
+      },
+      {
+        "solve_dir": "/Users/stdio/dev/opencad/results/build123d/rotor-37/sim/rotorRans/level-0.64/peak",
+        "solver": "su2",
+        "independent_native_mesh": true,
+        "clauses": {
+          "opengrid": true,
+          "native": true,
+          "hash": true,
+          "rerun": true,
+          "profile": true
+        },
+        "reasons": [],
+        "files": {
+          "mesh.su2": "63733bd468d2b01cfb2165b07e40de983969bc90bb7f21314e911729cac0c10c"
+        },
+        "generator": "opengrid",
+        "rerun": {
+          "status": "done",
+          "location": "local",
+          "image_digest": "sha256:9de8dcae94d05e70aa3046fd43d9fedccb763b86bda699a2a36746f182b5d826",
+          "passed": true,
+          "exit_status": 0,
+          "seconds": 110.33,
+          "transcript_sha256": "afcc038808e09b530767cafc88b9a27c7dee8718d4c6d61e6f3a375a8c943905",
+          "reused_from": "/Users/stdio/dev/opencad/results/build123d/rotor-37/sim/rotorRans/level-0.64/choke"
+        }
+      },
+      {
+        "solve_dir": "/Users/stdio/dev/opencad/results/build123d/rotor-37/sim/rotorRans/level-0.8/choke",
+        "solver": "su2",
+        "independent_native_mesh": true,
+        "clauses": {
+          "opengrid": true,
+          "native": true,
+          "hash": true,
+          "rerun": true,
+          "profile": true
+        },
+        "reasons": [],
+        "files": {
+          "mesh.su2": "bf75dd0eccb510185e347c985b46275d69dd4af2e20b933ae4b474c8d12dfe92"
+        },
+        "generator": "opengrid",
+        "rerun": {
+          "status": "done",
+          "location": "local",
+          "image_digest": "sha256:9de8dcae94d05e70aa3046fd43d9fedccb763b86bda699a2a36746f182b5d826",
+          "passed": true,
+          "exit_status": 0,
+          "seconds": 50.6,
+          "transcript_sha256": "9679e630aa4b008413eae709bebac67f8030f44c32c7ae4f7ba34e3dd8c66454"
+        }
+      },
+      {
+        "solve_dir": "/Users/stdio/dev/opencad/results/build123d/rotor-37/sim/rotorRans/level-0.8/nearstall",
+        "solver": "su2",
+        "independent_native_mesh": true,
+        "clauses": {
+          "opengrid": true,
+          "native": true,
+          "hash": true,
+          "rerun": true,
+          "profile": true
+        },
+        "reasons": [],
+        "files": {
+          "mesh.su2": "bf75dd0eccb510185e347c985b46275d69dd4af2e20b933ae4b474c8d12dfe92"
+        },
+        "generator": "opengrid",
+        "rerun": {
+          "status": "done",
+          "location": "local",
+          "image_digest": "sha256:9de8dcae94d05e70aa3046fd43d9fedccb763b86bda699a2a36746f182b5d826",
+          "passed": true,
+          "exit_status": 0,
+          "seconds": 50.6,
+          "transcript_sha256": "9679e630aa4b008413eae709bebac67f8030f44c32c7ae4f7ba34e3dd8c66454",
+          "reused_from": "/Users/stdio/dev/opencad/results/build123d/rotor-37/sim/rotorRans/level-0.8/choke"
+        }
+      },
+      {
+        "solve_dir": "/Users/stdio/dev/opencad/results/build123d/rotor-37/sim/rotorRans/level-0.8/peak",
+        "solver": "su2",
+        "independent_native_mesh": true,
+        "clauses": {
+          "opengrid": true,
+          "native": true,
+          "hash": true,
+          "rerun": true,
+          "profile": true
+        },
+        "reasons": [],
+        "files": {
+          "mesh.su2": "bf75dd0eccb510185e347c985b46275d69dd4af2e20b933ae4b474c8d12dfe92"
+        },
+        "generator": "opengrid",
+        "rerun": {
+          "status": "done",
+          "location": "local",
+          "image_digest": "sha256:9de8dcae94d05e70aa3046fd43d9fedccb763b86bda699a2a36746f182b5d826",
+          "passed": true,
+          "exit_status": 0,
+          "seconds": 50.6,
+          "transcript_sha256": "9679e630aa4b008413eae709bebac67f8030f44c32c7ae4f7ba34e3dd8c66454",
+          "reused_from": "/Users/stdio/dev/opencad/results/build123d/rotor-37/sim/rotorRans/level-0.8/choke"
+        }
+      },
+      {
+        "solve_dir": "/Users/stdio/dev/opencad/results/build123d/rotor-37/sim/rotorRans/level-1/choke",
+        "solver": "su2",
+        "independent_native_mesh": true,
+        "clauses": {
+          "opengrid": true,
+          "native": true,
+          "hash": true,
+          "rerun": true,
+          "profile": true
+        },
+        "reasons": [],
+        "files": {
+          "mesh.su2": "50a26d7ef2db19f38a04e72e482bda72711ac616d7b16bcefe513336f80872f8"
+        },
+        "generator": "opengrid",
+        "rerun": {
+          "status": "done",
+          "location": "local",
+          "image_digest": "sha256:9de8dcae94d05e70aa3046fd43d9fedccb763b86bda699a2a36746f182b5d826",
+          "passed": true,
+          "exit_status": 0,
+          "seconds": 28.15,
+          "transcript_sha256": "e3cd8615a4a25df0608bfe2fa19bbc98cfb392fea454caa2c31397b14569a682"
+        }
+      },
+      {
+        "solve_dir": "/Users/stdio/dev/opencad/results/build123d/rotor-37/sim/rotorRans/level-1/nearstall",
+        "solver": "su2",
+        "independent_native_mesh": true,
+        "clauses": {
+          "opengrid": true,
+          "native": true,
+          "hash": true,
+          "rerun": true,
+          "profile": true
+        },
+        "reasons": [],
+        "files": {
+          "mesh.su2": "50a26d7ef2db19f38a04e72e482bda72711ac616d7b16bcefe513336f80872f8"
+        },
+        "generator": "opengrid",
+        "rerun": {
+          "status": "done",
+          "location": "local",
+          "image_digest": "sha256:9de8dcae94d05e70aa3046fd43d9fedccb763b86bda699a2a36746f182b5d826",
+          "passed": true,
+          "exit_status": 0,
+          "seconds": 28.15,
+          "transcript_sha256": "e3cd8615a4a25df0608bfe2fa19bbc98cfb392fea454caa2c31397b14569a682",
+          "reused_from": "/Users/stdio/dev/opencad/results/build123d/rotor-37/sim/rotorRans/level-1/choke"
+        }
+      },
+      {
+        "solve_dir": "/Users/stdio/dev/opencad/results/build123d/rotor-37/sim/rotorRans/level-1/peak",
+        "solver": "su2",
+        "independent_native_mesh": true,
+        "clauses": {
+          "opengrid": true,
+          "native": true,
+          "hash": true,
+          "rerun": true,
+          "profile": true
+        },
+        "reasons": [],
+        "files": {
+          "mesh.su2": "50a26d7ef2db19f38a04e72e482bda72711ac616d7b16bcefe513336f80872f8"
+        },
+        "generator": "opengrid",
+        "rerun": {
+          "status": "done",
+          "location": "local",
+          "image_digest": "sha256:9de8dcae94d05e70aa3046fd43d9fedccb763b86bda699a2a36746f182b5d826",
+          "passed": true,
+          "exit_status": 0,
+          "seconds": 28.15,
+          "transcript_sha256": "e3cd8615a4a25df0608bfe2fa19bbc98cfb392fea454caa2c31397b14569a682",
+          "reused_from": "/Users/stdio/dev/opencad/results/build123d/rotor-37/sim/rotorRans/level-1/choke"
+        }
+      }
+    ],
+    "evidence": "/Users/stdio/dev/opencad/results/_spikes/opengrid/_recovery-review/m9-takeover/final-evidence/original-rotor37-20261128T185239Z/native/evidence.json"
+  }
+}

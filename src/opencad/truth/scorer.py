@@ -593,7 +593,7 @@ def _profile2d(shape, ref_table: Path, o: Observable) -> dict[str, Any]:
 
             def _face_area(f) -> float:
                 props = GProp_GProps()
-                BRepGProp.SurfaceProperties_s(TopoDS.Face(f), props)
+                BRepGProp.SurfaceProperties_s(TopoDS.Face(f), props, 1e-7)
                 return float(props.Mass())
 
             biggest = TopoDS.Face(max(faces, key=_face_area))

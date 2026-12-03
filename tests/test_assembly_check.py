@@ -159,3 +159,59 @@ def test_assembly_integrity_two_solids_ok_if_combined_mesh_open(tmp_path: Path, 
     monkeypatch.setattr(assembly_agree.brep, "analyze_step", lambda p: {"valid": True, "solids": 1})
     one = assembly_agree.integrity(step, stl, expected_solids=1)
     assert one["ok"] is False
+
+
+def test_hausdorff_refines_a_tessellation_outlier_on_the_breps_and_keeps_a_real_offset(monkeypatch):
+    """axjet-c2 rotor_1: one mesh sample of 8000 read 0.365 mm between two tessellations of one solid, 0.000 on the B-reps. A
+    sample over the limit is measured again on the B-reps; a true 0.1 mm offset still reads 0.1 mm."""
+    import numpy as np
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
+    from OCP.gp import gp_Trsf, gp_Vec
+
+    from opencad.truth import assembly_agree
+
+    cyl = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)), 10, 20).Shape()
+    t = gp_Trsf()
+    t.SetTranslation(gp_Vec(0.1, 0, 0))
+    moved = BRepBuilderAPI_Transform(cyl, t, True).Shape()
+    real = assembly_agree.mesh.closest_point
+
+    def one_outlier(m, pts, chunk=2000):
+        c, d, tri = real(m, pts, chunk)
+        d = np.array(d, float)
+        d[0] = 0.4
+        return c, d, tri
+
+    monkeypatch.setattr(assembly_agree.mesh, "closest_point", one_outlier)
+    assert assembly_agree._hausdorff(cyl, cyl, 0.05, samples=500) < 0.05
+    assert assembly_agree._hausdorff(cyl, cyl, None, samples=500) == 0.4
+    assert abs(assembly_agree._hausdorff(cyl, moved, 0.05, samples=500) - 0.1) < 0.02
+
+
+def test_freeform_hausdorff_outlier_uses_bounded_fine_mesh(monkeypatch):
+    import numpy as np
+
+    from opencad.geomcheck import assembly as geo
+    from opencad.truth import assembly_agree
+
+    cyl = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1)), 10, 20).Shape()
+    real = assembly_agree.mesh.closest_point
+    calls = 0
+
+    def coarse_outlier(m, pts, chunk=2000):
+        nonlocal calls
+        closest, distance, triangle = real(m, pts, chunk)
+        distance = np.array(distance, float)
+        if calls == 0:
+            distance[0] = 0.4
+        calls += 1
+        return closest, distance, triangle
+
+    monkeypatch.setattr(assembly_agree.mesh, "closest_point", coarse_outlier)
+    monkeypatch.setattr(geo, "_distance_complexity", lambda shape: (6, True))
+
+    def fail_exact(*args):
+        raise AssertionError("exact freeform projection")
+
+    monkeypatch.setattr(assembly_agree, "_nearest", fail_exact)
+    assert assembly_agree._hausdorff(cyl, cyl, 0.05, samples=500) < 0.05

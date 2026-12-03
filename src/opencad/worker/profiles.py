@@ -1,4 +1,4 @@
-"""Per-role worker profiles: Cursor model, wall budget and Codex knobs. Drafts run on DRAFT_MODEL, every other role on WORK_MODEL.
+"""Worker turns inherit the coordinator model and effort. Each role retains its wall budget.
 
 Overrides: OPENCAD_MODEL / OPENCAD_MODEL_<ROLE> (`inherit` gives the Task the parent agent's model), OPENCAD_BUDGET_<ROLE> (seconds),
 OPENCAD_CODEX_EFFORT (every role) / OPENCAD_CODEX_EFFORT_<ROLE> (one role, and it wins), OPENCAD_LEAN_TURNS=0 (full-read briefs).
@@ -11,8 +11,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 INHERIT = "inherit"
-DRAFT_MODEL = "claude-opus-5-5-max"
-WORK_MODEL = "grok-4.7-xhigh-fast"
+DRAFT_MODEL = WORK_MODEL = INHERIT
 
 
 @dataclass(frozen=True)
@@ -20,24 +19,24 @@ class RoleProfile:
     role: str
     model: str
     budget_s: float
-    codex_effort: str
+    codex_effort: str | None = None
     codex_idle_s: float = 300.0
     description: str = ""
 
 
 _DEFAULTS: dict[str, RoleProfile] = {
-    "draft": RoleProfile("draft", DRAFT_MODEL, 900, "medium", description="contract.yaml + brief.md from sources; check-bundle is the critic"),
-    "asm-draft": RoleProfile("asm-draft", DRAFT_MODEL, 1500, "high", description="assembly.yaml + brief.md from sources; `assembly check` is the critic"),
-    "blockout": RoleProfile("blockout", WORK_MODEL, 600, "low", description="envelope-only KCL; measured by OpenCascade"),
-    "plan": RoleProfile("plan", WORK_MODEL, 480, "high", description="read-only construction plan"),
-    "model": RoleProfile("model", WORK_MODEL, 2700, "high", description="author main.kcl; the engine is the critic"),
-    "retry": RoleProfile("retry", WORK_MODEL, 1200, "high", description="bounded retry on the model thread with measured deltas"),
-    "correction": RoleProfile("correction", WORK_MODEL, 900, "medium", description="short targeted correction with exact deltas"),
-    "ecr": RoleProfile("ecr", WORK_MODEL, 1800, "high", description="engineering change request on the model thread"),
-    "assemble": RoleProfile("assemble", WORK_MODEL, 600, "medium", description="held-out assembly placement (bake-off p95 284 s)"),
-    "partition": RoleProfile("partition", WORK_MODEL, 480, "high", description="split a large contract into feature groups"),
-    "module": RoleProfile("module", WORK_MODEL, 1200, "medium", description="one feature-group module"),
-    "integrate": RoleProfile("integrate", WORK_MODEL, 1200, "high", description="merge modules and re-measure"),
+    "draft": RoleProfile("draft", DRAFT_MODEL, 900, description="contract.yaml + brief.md from sources; check-bundle is the critic"),
+    "asm-draft": RoleProfile("asm-draft", DRAFT_MODEL, 1500, description="assembly.yaml + brief.md from sources; `assembly check` is the critic"),
+    "blockout": RoleProfile("blockout", WORK_MODEL, 600, description="envelope-only KCL; measured by OpenCascade"),
+    "plan": RoleProfile("plan", WORK_MODEL, 480, description="read-only construction plan"),
+    "model": RoleProfile("model", WORK_MODEL, 2700, description="author main.kcl; the engine is the critic"),
+    "retry": RoleProfile("retry", WORK_MODEL, 1200, description="bounded retry on the model thread with measured deltas"),
+    "correction": RoleProfile("correction", WORK_MODEL, 900, description="short targeted correction with exact deltas"),
+    "ecr": RoleProfile("ecr", WORK_MODEL, 1800, description="engineering change request on the model thread"),
+    "assemble": RoleProfile("assemble", WORK_MODEL, 600, description="held-out assembly placement (bake-off p95 284 s)"),
+    "partition": RoleProfile("partition", WORK_MODEL, 480, description="split a large contract into feature groups"),
+    "module": RoleProfile("module", WORK_MODEL, 1200, description="one feature-group module"),
+    "integrate": RoleProfile("integrate", WORK_MODEL, 1200, description="merge modules and re-measure"),
 }
 
 ROLES = tuple(_DEFAULTS)
@@ -54,8 +53,8 @@ def profile(role: str) -> RoleProfile:
     model = os.environ.get(f"OPENCAD_MODEL_{key}") or os.environ.get("OPENCAD_MODEL") or base.model
     budget = os.environ.get(f"OPENCAD_BUDGET_{key}")
     effort = os.environ.get(f"OPENCAD_CODEX_EFFORT_{key}") or os.environ.get("OPENCAD_CODEX_EFFORT") or base.codex_effort
-    # a max-effort generation can sit silent for minutes; the 300 s watchdog would kill it
-    idle = 900.0 if effort == "max" else base.codex_idle_s
+    # Inherited effort can also be ultra. Give a quiet worker time to produce its first event.
+    idle = 900.0 if effort in {None, "max", "ultra"} else base.codex_idle_s
     return replace(base, model=model, budget_s=float(budget) if budget else base.budget_s, codex_effort=effort, codex_idle_s=idle)
 
 

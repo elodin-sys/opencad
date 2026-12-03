@@ -175,7 +175,8 @@ def turn_data(result: Any, *, budget_s: float | None) -> dict[str, Any]:
         d["usage_mode"] = s.get("usage_mode")
     # a Codex exec always carries usage; a Cursor/Prism-hosted turn does when the host recorded one (dispatch.json `usage`)
     if s.get("backend") == "codex" or any(usage.get(k) for k in ("input", "cached", "output")):
-        d.update(priced_usage(usage, s.get("model") or "gpt-6-astra"))
+        d.update(priced_usage(usage, s.get("model")))
+        d["reasoning_effort"] = m.get("reasoning_effort")
         d.update({"tool_seconds": tl.get("tool_seconds"), "model_seconds": tl.get("model_seconds"), "step_latency_s": tl.get("step_latency_s")})
     if s.get("thread_id"):
         est = transcript_usage(s.get("thread_id"), s.get("order_id"))

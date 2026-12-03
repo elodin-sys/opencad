@@ -521,7 +521,7 @@ class LocalPythonEngine:
         entry = Path(entry).resolve()  # the runner starts in entry.parent: a relative entry or output path would land under it
         argv = self._argv(
             entry,
-            analyze=Path(analyze).resolve() if analyze else out_json,
+            analyze=Path(analyze).resolve() if analyze else None,
             export_step=Path(export_step).resolve() if export_step else None,
             export_stl=Path(export_stl).resolve() if export_stl else None,
             out_json=out_json,
@@ -560,11 +560,32 @@ class LocalPythonEngine:
                 Path(p).parent.mkdir(parents=True, exist_ok=True)
         dest = Path(tempfile.mkdtemp(prefix="opencad-an-")) / "analyze.json"
         try:
-            row = self._run(entry, analyze=dest, export_step=step, export_stl=stl, timeout=timeout, lock=lock)
-            data = row["payload"].get("analyze") or (json.loads(dest.read_text(encoding="utf-8")) if dest.exists() else {})
+            row = self._run(
+                entry,
+                analyze=dest if analyze else None,
+                export_step=step,
+                export_stl=stl,
+                timeout=timeout,
+                lock=lock,
+            )
+            data = (
+                row["payload"].get("analyze")
+                or (json.loads(dest.read_text(encoding="utf-8")) if dest.exists() else {})
+                if analyze
+                else None
+            )
         finally:
             shutil.rmtree(dest.parent, ignore_errors=True)
-        return finish_build(Path(entry), row, data if analyze else None, step, stl, None, density_kg_m3=density_kg_m3, deterministic=deterministic)
+        return finish_build(
+            Path(entry),
+            row,
+            data,
+            step,
+            stl,
+            None,
+            density_kg_m3=density_kg_m3,
+            deterministic=deterministic,
+        )
 
     def export(
         self,

@@ -1,0 +1,746 @@
+{
+  "$defs": {
+    "CaseRef": {
+      "description": "A sealed blade row on disk: its path (relative to the machine specification's directory) and\nits semantic hash.",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "semantic_sha256": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "semantic_sha256"
+      ],
+      "type": "object"
+    },
+    "ClearanceTreatment": {
+      "description": "How a stacked row treats the blade row's declared tip or hub clearance.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "The blade span between root and tip only: a declared gap lies outside the domain, whose\nendwall there is the blade's own tip (or root) surface (M5).",
+          "properties": {
+            "kind": {
+              "const": "excluded",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The declared gap meshed (M6, D52): the passage array and the O-ring continue through the\ngap, the blade footprint is a hexahedral butterfly, and the gap layers follow the D30 law\n(their count follows the spacing). A row whose case declares no clearance is the M5 row.",
+          "properties": {
+            "kind": {
+              "const": "gap",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "EndwallFirstLayer": {
+      "description": "The endwall (hub and shroud) first layer of a stacked row.",
+      "oneOf": [
+        {
+          "description": "The blade's first layer (S-su2-3d).",
+          "properties": {
+            "kind": {
+              "const": "blade",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "`margin ×` the smallest height at which every planned endwall cell, extruded along its\nspanwise line, reaches the `openfoam` determinant (the 3-D D32; S-foam-3d: 1.25).",
+          "properties": {
+            "kind": {
+              "const": "d32_margin",
+              "type": "string"
+            },
+            "margin": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "margin"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "FilletSpec": {
+      "additionalProperties": false,
+      "description": "Fillets declared at the blade–endwall junctions of a stacked row (FR-13, order 067 §6): the\nradius at the hub and at the casing (a shrouded or hub-cantilevered row), each optional. The\nplanner honours them by making the O-ring at least `r_f + 2 h₁` thick at every span within\n`r_f` of that endwall (`h₁` the blade's first layer), so the fillet surface lies inside the\nring's wall layers, and refuses the row when R3's cap does not admit that thickness. The fillet\nsurface itself is not meshed: the wall stays the blade section.",
+      "properties": {
+        "hub_radius_m": {
+          "description": "Fillet radius at the hub junction (m).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "shroud_radius_m": {
+          "description": "Fillet radius at the casing junction (m); a row whose blade has a tip gap has none.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "FirstLayerRule": {
+      "description": "How the wall ring's first-layer height is set.",
+      "oneOf": [
+        {
+          "description": "The first layer is `spacing.first_layer_m`.",
+          "properties": {
+            "kind": {
+              "const": "spacing",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "`margin ×` the smallest first layer the `openfoam` determinant bound (D32) admits for the\ntangential wall spacing planned with `spacing.first_layer_m` (S-foam: 1.25).",
+          "properties": {
+            "kind": {
+              "const": "d32_margin",
+              "type": "string"
+            },
+            "margin": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "margin"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "HubLeak": {
+      "description": "The hub-leak strip (order 050 §4, legacy `passage.leak_strip`): the narrowest band of the\nstationary hub ending at `z_end_m` (where the rotating hub begins) whose free nodes, those on\nno wall face, carry at least the leak gap's area over the band. It becomes patch `hub_leak`\n(type `patch`); the band starts one gap wide and widens upstream by a quarter gap, and the row\nis refused when it reaches the inlet.",
+      "properties": {
+        "gap_m": {
+          "description": "The leak gap between the stationary and the rotating hub (m).",
+          "format": "double",
+          "type": "number"
+        },
+        "z_end_m": {
+          "description": "Axial end of the band (m).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "z_end_m",
+        "gap_m"
+      ],
+      "type": "object"
+    },
+    "MachineInterface": {
+      "description": "One inner station of a machine (between two consecutive rows).",
+      "properties": {
+        "datum_theta_rad": {
+          "description": "Sectors only: the angle (rad, about +z) at which every row's periodic line meets this\nstation; unset, the datum that minimizes the largest station shift of both rows.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "MachineRow": {
+      "description": "One row of a machine, upstream to downstream.",
+      "properties": {
+        "case": {
+          "$ref": "#/$defs/CaseRef"
+        },
+        "id": {
+          "description": "The row's label in the machine record and, for a rotating row, its OpenFOAM cell zone;\nunset, the row mesh's own cell-zone name.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "passages": {
+          "description": "Copies of the row's passage in the machine, 1 to the blade count.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "spec": {
+          "$ref": "#/$defs/MeshSpec",
+          "description": "The row's mesh specification in the blade-row form; the machine replaces its stations."
+        }
+      },
+      "required": [
+        "case",
+        "spec",
+        "passages"
+      ],
+      "type": "object"
+    },
+    "MeshBudget": {
+      "properties": {
+        "max_cells": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "wall_s": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "max_cells",
+        "wall_s"
+      ],
+      "type": "object"
+    },
+    "MeshSpec": {
+      "description": "Mesh specification, schema version 2 (D30, D31): a 2-D section, or with `row` the 3-D blade-row\nform. The `OH` algorithm constants are code defaults, not fields.",
+      "properties": {
+        "budget": {
+          "$ref": "#/$defs/MeshBudget"
+        },
+        "periodic": {
+          "$ref": "#/$defs/PeriodicSpec"
+        },
+        "profile": {
+          "$ref": "#/$defs/QualityProfile"
+        },
+        "refinement_factor": {
+          "format": "double",
+          "type": "number"
+        },
+        "row": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RowSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The 3-D blade-row form; absent for a section."
+        },
+        "schema_version": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "section": {
+          "$ref": "#/$defs/SectionSpec"
+        },
+        "spacing": {
+          "$ref": "#/$defs/SpacingSpec"
+        },
+        "stations": {
+          "$ref": "#/$defs/StationSpec"
+        },
+        "targets": {
+          "$ref": "#/$defs/QualityTargets"
+        },
+        "topology": {
+          "$ref": "#/$defs/TemplateKind"
+        }
+      },
+      "required": [
+        "schema_version",
+        "topology",
+        "profile",
+        "spacing",
+        "stations",
+        "refinement_factor",
+        "periodic",
+        "section",
+        "targets",
+        "budget"
+      ],
+      "type": "object"
+    },
+    "PeriodicSpec": {
+      "description": "Periodicity of the section, unwrapped into the (axial, r θ) plane.",
+      "oneOf": [
+        {
+          "description": "Translation by `pitch_m` in the pitchwise direction.",
+          "properties": {
+            "kind": {
+              "const": "translational",
+              "type": "string"
+            },
+            "pitch_m": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "pitch_m"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Rotation by `angle_rad` about the machine axis at `radius_m`: a translation by\n`radius_m * angle_rad` in the unwrapped section plane.",
+          "properties": {
+            "angle_rad": {
+              "format": "double",
+              "type": "number"
+            },
+            "kind": {
+              "const": "rotational",
+              "type": "string"
+            },
+            "radius_m": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "radius_m",
+            "angle_rad"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The blade row's own pitch at the selected section, `2π r_ref / blade_count` with `r_ref`\nthe section's mean radius.",
+          "properties": {
+            "kind": {
+              "const": "blade_row",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "QualityProfile": {
+      "description": "Consuming solver whose hard gates judge a mesh (GUIDE §5.3, D31). The\ngate and threshold constant sets live in `opengrid-quality`.",
+      "oneOf": [
+        {
+          "const": "openfoam",
+          "description": "OpenFOAM v2412: every solver threshold and literal `Mesh OK`.",
+          "type": "string"
+        },
+        {
+          "const": "su2",
+          "description": "SU2 8.5: positive, convex (2-D) or undistorted (3-D) elements; the\nOpenFOAM metrics are reported, not gated.",
+          "type": "string"
+        }
+      ]
+    },
+    "QualityTargets": {
+      "properties": {
+        "max_non_orthogonality_deg": {
+          "format": "double",
+          "type": "number"
+        },
+        "max_periodic_mismatch_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "max_skewness": {
+          "format": "double",
+          "type": "number"
+        },
+        "min_determinant": {
+          "format": "double",
+          "type": "number"
+        },
+        "min_scaled_corner_jacobian": {
+          "format": "double",
+          "type": "number"
+        },
+        "min_weight": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "max_non_orthogonality_deg",
+        "max_skewness",
+        "min_determinant",
+        "min_weight",
+        "min_scaled_corner_jacobian",
+        "max_periodic_mismatch_m"
+      ],
+      "type": "object"
+    },
+    "RowSpec": {
+      "description": "The 3-D blade-row form of the spec (M5): span-consistent `OH` sections on the stream surfaces\nbetween the blade's root and tip, solved warm from their neighbours and stacked into hexahedra\n(D46). The blade wall takes `spacing` and its `first_layer_rule` (`d32_margin`: the 3-D bound\nof the planned blade faces); the passage takes the rest of `spacing`.",
+      "properties": {
+        "clearance": {
+          "$ref": "#/$defs/ClearanceTreatment"
+        },
+        "confirm_refusal": {
+          "description": "On a failed 3-D D32 sliver test where thinner layers help, re-plan and rebuild with the\nestimated spanwise spacing until one passes: the passing rebuild is the mesh, its span cap\nrecorded (order 067 §3), and a refusal names the confirmed estimate; off, the row is\nrefused with the unconfirmed estimate and nothing is rebuilt.",
+          "type": "boolean"
+        },
+        "endwall_first_layer": {
+          "$ref": "#/$defs/EndwallFirstLayer"
+        },
+        "fillet": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FilletSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Fillets at the blade–endwall junctions the ring must clear; unset, the row has none."
+        },
+        "hub_leak": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HubLeak"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The hub-leak strip carved from the stationary hub (`hub_static`, or the whole hub when it\nis not split)."
+        },
+        "hub_rotating_m": {
+          "description": "Axial ranges `[z0, z1]` (m) of the rotating hub: hub faces whose centroid lies in one keep\nthe patch `hub`, the rest become `hub_static`. Unset, the hub is one patch.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "interior_stations_m": {
+          "description": "Ordered axial planes strictly inside the inlet and outlet where every stacked section\nmust carry one exact streamwise grid column. They are internal sampling surfaces, not\nboundary patches.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "max_span_spacing_m": {
+          "description": "Largest spanwise spacing at factor 1 (m), divided by the factor like every spacing; unset\ntakes the passage core spacing.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "outlet_break_columns": {
+          "description": "Put a grid column on each endwall slope break in the outlet block that the law's cap would\nsag past the fidelity screen over, instead of the break's marks (D77): on the endwall every\nrow has a node on the break, the column returns to the law's nodes within 10 % span of it,\nand the endwall polylines are unchanged.",
+          "type": "boolean"
+        },
+        "shroud_rotating_m": {
+          "description": "The same split of the casing: `shroud` inside the ranges, `shroud_static` outside.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "endwall_first_layer",
+        "clearance",
+        "confirm_refusal"
+      ],
+      "type": "object"
+    },
+    "SectionSpec": {
+      "description": "Which section of the source is meshed, and the one-cell extrusion of its OpenFOAM view.",
+      "properties": {
+        "extrusion_thickness_m": {
+          "description": "Extrusion thickness (metres); unset takes the analytic case's own.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "span_fraction": {
+          "description": "Stored span fraction of a blade row; analytic cases leave it unset.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "wall_deviation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WallDeviation"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Maximum displacement between a straight blade face and the canonical planar polyline at\ncorresponding arclength. Only independent, piecewise-linear planar sections support it."
+        }
+      },
+      "type": "object"
+    },
+    "SpacingSpec": {
+      "description": "The absolute spacing law (D30) in metres at refinement factor 1; a factor `f` divides every\nspacing and takes the growth to `growth^(1/f)`.",
+      "properties": {
+        "core_m": {
+          "description": "Passage core spacing.",
+          "format": "double",
+          "type": "number"
+        },
+        "first_layer_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "first_layer_rule": {
+          "$ref": "#/$defs/FirstLayerRule"
+        },
+        "growth": {
+          "description": "Wall-normal and tangential growth ratio.",
+          "format": "double",
+          "type": "number"
+        },
+        "inlet_outlet_m": {
+          "description": "Streamwise spacing at the inlet and outlet stations.",
+          "format": "double",
+          "type": "number"
+        },
+        "le_te_m": {
+          "description": "Tangential wall spacing at the LE, the TE and sharp corners.",
+          "format": "double",
+          "type": "number"
+        },
+        "max_tangential_m": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "first_layer_m",
+        "first_layer_rule",
+        "growth",
+        "le_te_m",
+        "max_tangential_m",
+        "core_m",
+        "inlet_outlet_m"
+      ],
+      "type": "object"
+    },
+    "StationSpec": {
+      "description": "Inlet and outlet stations of the passage.",
+      "oneOf": [
+        {
+          "description": "Stations as given. A machine's interface stations may also fix the angle `θ` (rad, about\n+z) at which the periodic line meets the station at every span, so the rows' sector arcs\ncoincide there (the machine picks the representative of its datum modulo the row's pitch).",
+          "properties": {
+            "inlet_m": {
+              "format": "double",
+              "type": "number"
+            },
+            "inlet_theta_rad": {
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "kind": {
+              "const": "explicit",
+              "type": "string"
+            },
+            "outlet_m": {
+              "format": "double",
+              "type": "number"
+            },
+            "outlet_theta_rad": {
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "inlet_m",
+            "outlet_m"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The source's declared stations, each moved to at least `min_axial_chords` axial chords from\nthe blade's axial extremes (the development-set rule uses 0.5).",
+          "properties": {
+            "kind": {
+              "const": "source",
+              "type": "string"
+            },
+            "min_axial_chords": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "min_axial_chords"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "TemplateKind": {
+      "description": "The section template (D28: one v1 template).",
+      "oneOf": [
+        {
+          "const": "OH",
+          "description": "Conventional O-H: an O-ring of wall layers inside one periodic passage array.",
+          "type": "string"
+        }
+      ]
+    },
+    "WallDeviation": {
+      "description": "An absolute allowance in metres, or a multiple of the resolved first-layer height.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "absolute",
+              "type": "string"
+            },
+            "metres": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "metres"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "fraction": {
+              "format": "double",
+              "type": "number"
+            },
+            "kind": {
+              "const": "first_layer",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "fraction"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Rows composed into a machine. `stations_m` holds the machine inlet, the interfaces between\nconsecutive rows and the machine outlet; row `k` meshes between `stations_m[k]` and\n`stations_m[k + 1]`. In a sector the periodic line of every row meets every station at a fixed\nangle: an interface's datum, and at the machine's own inlet and outlet the end datums.",
+  "properties": {
+    "inlet_datum_theta_rad": {
+      "description": "Sectors only: the angle at which the first row's periodic line meets the machine inlet;\nunset, the midrange of the row's own angles there at its probe spans.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "interfaces": {
+      "description": "One per inner station (`rows − 1`).",
+      "items": {
+        "$ref": "#/$defs/MachineInterface"
+      },
+      "type": "array"
+    },
+    "name": {
+      "type": "string"
+    },
+    "outlet_datum_theta_rad": {
+      "description": "Sectors only: the same at the machine outlet for the last row.",
+      "format": "double",
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "rows": {
+      "items": {
+        "$ref": "#/$defs/MachineRow"
+      },
+      "type": "array"
+    },
+    "schema_version": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "stations_m": {
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "schema_version",
+    "name",
+    "rows",
+    "stations_m",
+    "interfaces"
+  ],
+  "title": "MachineSpec",
+  "type": "object"
+}

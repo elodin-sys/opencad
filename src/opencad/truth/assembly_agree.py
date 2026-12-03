@@ -63,16 +63,71 @@ def match_solids(exported, expected: dict[str, Any]) -> dict[str, dict[str, Any]
     return out
 
 
-def _hausdorff(a, b) -> float:
-    from opencad.backends.local import write_stl
+EXACT_SAMPLES = 64
 
-    td = Path(tempfile.mkdtemp(prefix="opencad-agree-"))
-    try:
-        write_stl(a, td / "a.stl")
-        write_stl(b, td / "b.stl")
-        return float(mesh.deviation(td / "a.stl", td / "b.stl", samples=8000)["hausdorff_estimate"])
-    finally:
-        shutil.rmtree(td, ignore_errors=True)
+
+def _nearest(p, shape) -> tuple[float, list[float]] | None:
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
+    from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+    from OCP.gp import gp_Pnt
+
+    d = BRepExtrema_DistShapeShape(BRepBuilderAPI_MakeVertex(gp_Pnt(*map(float, p))).Vertex(), shape)
+    d.Perform()
+    if not d.IsDone() or d.NbSolution() < 1:
+        return None
+    q = d.PointOnShape2(1)
+    return float(d.Value()), [q.X(), q.Y(), q.Z()]
+
+
+def _hausdorff(a, b, limit: float | None = None, samples: int = 8000, seed: int = 0) -> float:
+    """Two-way sampled Hausdorff. Outliers use a fine mesh for freeform/high-face bodies and exact B-rep projection otherwise."""
+    import trimesh
+
+    from opencad.backends.local import write_stl
+    from opencad.geomcheck import assembly as geo
+
+    def tessellate(deflection: float):
+        td = Path(tempfile.mkdtemp(prefix="opencad-agree-"))
+        try:
+            write_stl(a, td / "a.stl", deflection=deflection, angular=0.2)
+            write_stl(b, td / "b.stl", deflection=deflection, angular=0.2)
+            return mesh.load_mesh(td / "a.stl"), mesh.load_mesh(td / "b.stl")
+        finally:
+            shutil.rmtree(td, ignore_errors=True)
+
+    ma, mb = tessellate(0.02)
+    ac, af = geo._distance_complexity(a)
+    bc, bf = geo._distance_complexity(b)
+    bounded_fine_fallback = af or bf or ac + bc > geo.EXACT_DISTANCE_FACES
+    fine = None
+    rng = np.random.default_rng(seed)
+    worst = 0.0
+    for direction, (m_from, m_to, s_from, s_to) in enumerate(((ma, mb, a, b), (mb, ma, b, a))):
+        pts, _ = trimesh.sample.sample_surface(m_from, samples, seed=int(rng.integers(0, 2**31)))
+        dist = np.asarray(mesh.closest_point(m_to, pts)[1], float)
+        if limit is None or dist.max() <= limit:
+            worst = max(worst, float(dist.max()))
+            continue
+        if bounded_fine_fallback:
+            fine = fine or tessellate(min(0.005, limit / 10))
+            fine_from, fine_to = fine if direction == 0 else fine[::-1]
+            fine_pts, _ = trimesh.sample.sample_surface(
+                fine_from,
+                max(samples, 16000),
+                seed=int(rng.integers(0, 2**31)),
+            )
+            fine_dist = np.asarray(mesh.closest_point(fine_to, fine_pts)[1], float)
+            worst = max(worst, float(fine_dist.max()))
+            continue
+        order = np.argsort(dist)[::-1]
+        flagged = [i for i in order[:EXACT_SAMPLES] if dist[i] > limit]
+        rest = float(dist[order[len(flagged)]]) if len(order) > len(flagged) else 0.0
+        for i in flagged:
+            own = _nearest(pts[i], s_from)
+            other = _nearest(own[1], s_to) if own is not None else None
+            rest = max(rest, other[0] if other is not None else float(dist[i]))
+        worst = max(worst, rest)
+    return worst
 
 
 def write_body_steps(matched: dict[str, dict[str, Any]], dest_dir: Path) -> dict[str, Path]:
@@ -120,7 +175,7 @@ def agree(
         ev = float(brep.volume_props(exp)["volume"])
         mv = float(row["volume"])
         vol_rel = abs(mv - ev) / ev if ev else float("inf")
-        haus = _hausdorff(row["solid"], exp)
+        haus = _hausdorff(row["solid"], exp, hausdorff_max)
         body_ok = vol_rel <= vol_rel_max and haus <= hausdorff_max
         bodies[name] = {
             "ok": body_ok,

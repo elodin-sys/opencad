@@ -1,0 +1,1635 @@
+{
+  "$defs": {
+    "ClearanceTreatment": {
+      "description": "How a stacked row treats the blade row's declared tip or hub clearance.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "The blade span between root and tip only: a declared gap lies outside the domain, whose\nendwall there is the blade's own tip (or root) surface (M5).",
+          "properties": {
+            "kind": {
+              "const": "excluded",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "The declared gap meshed (M6, D52): the passage array and the O-ring continue through the\ngap, the blade footprint is a hexahedral butterfly, and the gap layers follow the D30 law\n(their count follows the spacing). A row whose case declares no clearance is the M5 row.",
+          "properties": {
+            "kind": {
+              "const": "gap",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "D32Check": {
+      "description": "The D32 record of a wall plan under the `openfoam` profile.",
+      "properties": {
+        "bound_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "feasible": {
+          "type": "boolean"
+        },
+        "first_layer_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "growth": {
+          "format": "double",
+          "type": "number"
+        },
+        "interior_layer_bound_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "location_m": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "margin_m": {
+          "description": "`bound - planned`, negative when infeasible.",
+          "format": "double",
+          "type": "number"
+        },
+        "min_first_layer_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "planned_max_wall_spacing_m": {
+          "description": "Largest tangential wall interval and the midpoint of that interval.",
+          "format": "double",
+          "type": "number"
+        },
+        "wall_intervals": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "wall_layer_bound_m": {
+          "description": "`138.3 h_w` and `87.4 g h_w`; the bound is the smaller.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "first_layer_m",
+        "growth",
+        "planned_max_wall_spacing_m",
+        "location_m",
+        "wall_intervals",
+        "wall_layer_bound_m",
+        "interior_layer_bound_m",
+        "bound_m",
+        "margin_m",
+        "min_first_layer_m",
+        "feasible"
+      ],
+      "type": "object"
+    },
+    "EdgeKind": {
+      "enum": [
+        "round",
+        "sharp",
+        "blunt"
+      ],
+      "type": "string"
+    },
+    "EdgeLandmark": {
+      "description": "One edge as the rule found it.",
+      "properties": {
+        "converged": {
+          "description": "`false` when the bisector steps cycled; the cycle's lowest vertex is then the edge point.",
+          "type": "boolean"
+        },
+        "corners": {
+          "description": "Sharp corners (stored-loop vertices): one for a sharp edge, two for a blunt one, the lower\nside's first.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "direction": {
+          "description": "The unit direction the edge point is the extreme along: against the inlet flow for a round\nLE, the camber bisector for a round TE; zero for sharp and blunt edges.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "iterations": {
+          "description": "Camber-bisector steps of a round TE.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "kind": {
+          "$ref": "#/$defs/EdgeKind"
+        },
+        "point_m": {
+          "description": "The LE, a closed TE, or the midpoint of a blunt TE's closure.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "vertex": {
+          "description": "The stored-loop vertex of the edge point; `None` for a blunt LE whose flat midpoint falls\ninside a segment and for a blunt TE.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "point_m",
+        "corners",
+        "direction",
+        "iterations",
+        "converged"
+      ],
+      "type": "object"
+    },
+    "EndwallFirstLayer": {
+      "description": "The endwall (hub and shroud) first layer of a stacked row.",
+      "oneOf": [
+        {
+          "description": "The blade's first layer (S-su2-3d).",
+          "properties": {
+            "kind": {
+              "const": "blade",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "`margin ×` the smallest height at which every planned endwall cell, extruded along its\nspanwise line, reaches the `openfoam` determinant (the 3-D D32; S-foam-3d: 1.25).",
+          "properties": {
+            "kind": {
+              "const": "d32_margin",
+              "type": "string"
+            },
+            "margin": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "margin"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "FacingChoice": {
+      "description": "Choice of one passage-crossing corner pair.",
+      "properties": {
+        "beta": {
+          "format": "double",
+          "type": "number"
+        },
+        "s_m": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "shear_deg": {
+          "description": "Worst angle (degrees) between the crossing segment and the two wall normals, rounded to 1e-9.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "beta",
+        "shear_deg",
+        "s_m"
+      ],
+      "type": "object"
+    },
+    "FilletSpec": {
+      "additionalProperties": false,
+      "description": "Fillets declared at the blade–endwall junctions of a stacked row (FR-13, order 067 §6): the\nradius at the hub and at the casing (a shrouded or hub-cantilevered row), each optional. The\nplanner honours them by making the O-ring at least `r_f + 2 h₁` thick at every span within\n`r_f` of that endwall (`h₁` the blade's first layer), so the fillet surface lies inside the\nring's wall layers, and refuses the row when R3's cap does not admit that thickness. The fillet\nsurface itself is not meshed: the wall stays the blade section.",
+      "properties": {
+        "hub_radius_m": {
+          "description": "Fillet radius at the hub junction (m).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "shroud_radius_m": {
+          "description": "Fillet radius at the casing junction (m); a row whose blade has a tip gap has none.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "FirstLayerRule": {
+      "description": "How the wall ring's first-layer height is set.",
+      "oneOf": [
+        {
+          "description": "The first layer is `spacing.first_layer_m`.",
+          "properties": {
+            "kind": {
+              "const": "spacing",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "`margin ×` the smallest first layer the `openfoam` determinant bound (D32) admits for the\ntangential wall spacing planned with `spacing.first_layer_m` (S-foam: 1.25).",
+          "properties": {
+            "kind": {
+              "const": "d32_margin",
+              "type": "string"
+            },
+            "margin": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "margin"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "HoleCorners": {
+      "description": "Hole corners P1..P4 as loop arclengths, with the quantities that placed them.",
+      "properties": {
+        "channel_m": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        },
+        "extents_m": {
+          "description": "`[te_lo, te_up, le_lo, le_up]`.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        },
+        "feet_m": {
+          "description": "Channel feet: lower LE, lower TE, upper TE, upper LE.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        },
+        "le_cap_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "le_pair": {
+          "$ref": "#/$defs/FacingChoice"
+        },
+        "le_radius_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "legacy_m": {
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        },
+        "s_m": {
+          "description": "P1 (lower start), P2 (lower end), P3 (upper start), P4 (upper end).",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "maxItems": 4,
+          "minItems": 4,
+          "type": "array"
+        },
+        "te_cap_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "te_pair": {
+          "$ref": "#/$defs/FacingChoice"
+        },
+        "te_radius_m": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "s_m",
+        "legacy_m",
+        "channel_m",
+        "le_cap_m",
+        "te_cap_m",
+        "le_radius_m",
+        "te_radius_m",
+        "extents_m",
+        "feet_m",
+        "le_pair",
+        "te_pair"
+      ],
+      "type": "object"
+    },
+    "HubLeak": {
+      "description": "The hub-leak strip (order 050 §4, legacy `passage.leak_strip`): the narrowest band of the\nstationary hub ending at `z_end_m` (where the rotating hub begins) whose free nodes, those on\nno wall face, carry at least the leak gap's area over the band. It becomes patch `hub_leak`\n(type `patch`); the band starts one gap wide and widens upstream by a quarter gap, and the row\nis refused when it reaches the inlet.",
+      "properties": {
+        "gap_m": {
+          "description": "The leak gap between the stationary and the rotating hub (m).",
+          "format": "double",
+          "type": "number"
+        },
+        "z_end_m": {
+          "description": "Axial end of the band (m).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "z_end_m",
+        "gap_m"
+      ],
+      "type": "object"
+    },
+    "LoopLandmarks": {
+      "description": "The normalize stage's record of a planar loop's edges and sides.",
+      "properties": {
+        "canonical_deviation_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "canonical_side_points": {
+          "description": "Points of each side in the canonical form, and the largest distance of a cut vertex from\nits canonical side.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "chord_m": {
+          "description": "From the LE to the TE point (metres).",
+          "format": "double",
+          "type": "number"
+        },
+        "closure_offset_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "closure_vertices_dropped": {
+          "description": "Interior vertices of a blunt TE replaced by its straight closure, and their largest offset\nfrom it (at most the wall fidelity tolerance).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "counterclockwise": {
+          "description": "The stored vertices run counterclockwise.",
+          "type": "boolean"
+        },
+        "flow_extremes": {
+          "description": "Most upstream and most downstream vertices along the inlet flow: the legacy\n`split_profile` LE and TE, and the rule's anchors.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "leading_edge": {
+          "$ref": "#/$defs/EdgeLandmark"
+        },
+        "rule": {
+          "type": "string"
+        },
+        "side_points": {
+          "description": "Cut-loop points of the lower (pressure) and upper (suction) sides from the LE to the TE.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "trailing_edge": {
+          "$ref": "#/$defs/EdgeLandmark"
+        },
+        "window_m": {
+          "description": "Edge window half-width (metres of arclength).",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "rule",
+        "counterclockwise",
+        "window_m",
+        "flow_extremes",
+        "leading_edge",
+        "trailing_edge",
+        "side_points",
+        "canonical_side_points",
+        "canonical_deviation_m",
+        "chord_m",
+        "closure_vertices_dropped",
+        "closure_offset_m"
+      ],
+      "type": "object"
+    },
+    "MeshBudget": {
+      "properties": {
+        "max_cells": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "wall_s": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "max_cells",
+        "wall_s"
+      ],
+      "type": "object"
+    },
+    "MeshSpec": {
+      "description": "Mesh specification, schema version 2 (D30, D31): a 2-D section, or with `row` the 3-D blade-row\nform. The `OH` algorithm constants are code defaults, not fields.",
+      "properties": {
+        "budget": {
+          "$ref": "#/$defs/MeshBudget"
+        },
+        "periodic": {
+          "$ref": "#/$defs/PeriodicSpec"
+        },
+        "profile": {
+          "$ref": "#/$defs/QualityProfile"
+        },
+        "refinement_factor": {
+          "format": "double",
+          "type": "number"
+        },
+        "row": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RowSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The 3-D blade-row form; absent for a section."
+        },
+        "schema_version": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "section": {
+          "$ref": "#/$defs/SectionSpec"
+        },
+        "spacing": {
+          "$ref": "#/$defs/SpacingSpec"
+        },
+        "stations": {
+          "$ref": "#/$defs/StationSpec"
+        },
+        "targets": {
+          "$ref": "#/$defs/QualityTargets"
+        },
+        "topology": {
+          "$ref": "#/$defs/TemplateKind"
+        }
+      },
+      "required": [
+        "schema_version",
+        "topology",
+        "profile",
+        "spacing",
+        "stations",
+        "refinement_factor",
+        "periodic",
+        "section",
+        "targets",
+        "budget"
+      ],
+      "type": "object"
+    },
+    "OhCounts": {
+      "description": "Cell and node counts of the section mesh.",
+      "properties": {
+        "cells": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "i_max": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "j_max": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "passage_cells": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "points": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "ring_cells": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "ring_layers": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "wall_nodes": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "wall_nodes",
+        "ring_layers",
+        "i_max",
+        "j_max",
+        "ring_cells",
+        "passage_cells",
+        "cells",
+        "points"
+      ],
+      "type": "object"
+    },
+    "PassageLayout": {
+      "description": "Index layout of the passage array and its hole.",
+      "properties": {
+        "i_a": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "i_b": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "i_max": {
+          "description": "Last column index `I` (columns `0..=I`).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "j_a": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "j_b": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "j_max": {
+          "description": "Period `J` in rows (rows `0..=J`, row `J` = row 0 + τ).",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "n_e": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "n_in": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "n_lo": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "n_out": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "n_s": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "n_s",
+        "n_e",
+        "n_in",
+        "n_out",
+        "n_lo",
+        "i_a",
+        "i_b",
+        "j_a",
+        "j_b",
+        "i_max",
+        "j_max"
+      ],
+      "type": "object"
+    },
+    "PeriodicSpec": {
+      "description": "Periodicity of the section, unwrapped into the (axial, r θ) plane.",
+      "oneOf": [
+        {
+          "description": "Translation by `pitch_m` in the pitchwise direction.",
+          "properties": {
+            "kind": {
+              "const": "translational",
+              "type": "string"
+            },
+            "pitch_m": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "pitch_m"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Rotation by `angle_rad` about the machine axis at `radius_m`: a translation by\n`radius_m * angle_rad` in the unwrapped section plane.",
+          "properties": {
+            "angle_rad": {
+              "format": "double",
+              "type": "number"
+            },
+            "kind": {
+              "const": "rotational",
+              "type": "string"
+            },
+            "radius_m": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "radius_m",
+            "angle_rad"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The blade row's own pitch at the selected section, `2π r_ref / blade_count` with `r_ref`\nthe section's mean radius.",
+          "properties": {
+            "kind": {
+              "const": "blade_row",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "QualityProfile": {
+      "description": "Consuming solver whose hard gates judge a mesh (GUIDE §5.3, D31). The\ngate and threshold constant sets live in `opengrid-quality`.",
+      "oneOf": [
+        {
+          "const": "openfoam",
+          "description": "OpenFOAM v2412: every solver threshold and literal `Mesh OK`.",
+          "type": "string"
+        },
+        {
+          "const": "su2",
+          "description": "SU2 8.5: positive, convex (2-D) or undistorted (3-D) elements; the\nOpenFOAM metrics are reported, not gated.",
+          "type": "string"
+        }
+      ]
+    },
+    "QualityTargets": {
+      "properties": {
+        "max_non_orthogonality_deg": {
+          "format": "double",
+          "type": "number"
+        },
+        "max_periodic_mismatch_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "max_skewness": {
+          "format": "double",
+          "type": "number"
+        },
+        "min_determinant": {
+          "format": "double",
+          "type": "number"
+        },
+        "min_scaled_corner_jacobian": {
+          "format": "double",
+          "type": "number"
+        },
+        "min_weight": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "max_non_orthogonality_deg",
+        "max_skewness",
+        "min_determinant",
+        "min_weight",
+        "min_scaled_corner_jacobian",
+        "max_periodic_mismatch_m"
+      ],
+      "type": "object"
+    },
+    "RingSummary": {
+      "description": "Ring layer plan and throat check of the section.",
+      "properties": {
+        "clearance_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "growth": {
+          "format": "double",
+          "type": "number"
+        },
+        "layers": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "outer_layer_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "ring_gap_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "thickness_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "throat_cap_m": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "wall_gap_m": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "layers",
+        "thickness_m",
+        "outer_layer_m",
+        "growth",
+        "ring_gap_m",
+        "wall_gap_m",
+        "clearance_m"
+      ],
+      "type": "object"
+    },
+    "RowSpec": {
+      "description": "The 3-D blade-row form of the spec (M5): span-consistent `OH` sections on the stream surfaces\nbetween the blade's root and tip, solved warm from their neighbours and stacked into hexahedra\n(D46). The blade wall takes `spacing` and its `first_layer_rule` (`d32_margin`: the 3-D bound\nof the planned blade faces); the passage takes the rest of `spacing`.",
+      "properties": {
+        "clearance": {
+          "$ref": "#/$defs/ClearanceTreatment"
+        },
+        "confirm_refusal": {
+          "description": "On a failed 3-D D32 sliver test where thinner layers help, re-plan and rebuild with the\nestimated spanwise spacing until one passes: the passing rebuild is the mesh, its span cap\nrecorded (order 067 §3), and a refusal names the confirmed estimate; off, the row is\nrefused with the unconfirmed estimate and nothing is rebuilt.",
+          "type": "boolean"
+        },
+        "endwall_first_layer": {
+          "$ref": "#/$defs/EndwallFirstLayer"
+        },
+        "fillet": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FilletSpec"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Fillets at the blade–endwall junctions the ring must clear; unset, the row has none."
+        },
+        "hub_leak": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HubLeak"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The hub-leak strip carved from the stationary hub (`hub_static`, or the whole hub when it\nis not split)."
+        },
+        "hub_rotating_m": {
+          "description": "Axial ranges `[z0, z1]` (m) of the rotating hub: hub faces whose centroid lies in one keep\nthe patch `hub`, the rest become `hub_static`. Unset, the hub is one patch.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "interior_stations_m": {
+          "description": "Ordered axial planes strictly inside the inlet and outlet where every stacked section\nmust carry one exact streamwise grid column. They are internal sampling surfaces, not\nboundary patches.",
+          "items": {
+            "format": "double",
+            "type": "number"
+          },
+          "type": "array"
+        },
+        "max_span_spacing_m": {
+          "description": "Largest spanwise spacing at factor 1 (m), divided by the factor like every spacing; unset\ntakes the passage core spacing.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "outlet_break_columns": {
+          "description": "Put a grid column on each endwall slope break in the outlet block that the law's cap would\nsag past the fidelity screen over, instead of the break's marks (D77): on the endwall every\nrow has a node on the break, the column returns to the law's nodes within 10 % span of it,\nand the endwall polylines are unchanged.",
+          "type": "boolean"
+        },
+        "shroud_rotating_m": {
+          "description": "The same split of the casing: `shroud` inside the ranges, `shroud_static` outside.",
+          "items": {
+            "items": {
+              "format": "double",
+              "type": "number"
+            },
+            "maxItems": 2,
+            "minItems": 2,
+            "type": "array"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "endwall_first_layer",
+        "clearance",
+        "confirm_refusal"
+      ],
+      "type": "object"
+    },
+    "SectionSelection": {
+      "properties": {
+        "authority": {
+          "type": "string"
+        },
+        "landmarks": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LoopLandmarks"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The edge rule's record of a planar loop (the LE, the TE and the sides as identified)."
+        },
+        "reference_radius_m": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "source_kind": {
+          "$ref": "#/$defs/SectionSourceKind"
+        },
+        "source_name": {
+          "type": "string"
+        },
+        "source_semantic_sha256": {
+          "type": "string"
+        },
+        "sources": {
+          "items": {
+            "$ref": "#/$defs/SourceFile"
+          },
+          "type": "array"
+        },
+        "span_fraction": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "source_kind",
+        "source_name",
+        "source_semantic_sha256",
+        "authority",
+        "sources"
+      ],
+      "type": "object"
+    },
+    "SectionSourceKind": {
+      "enum": [
+        "synthetic_cascade",
+        "blade_row_spec",
+        "planar_loop"
+      ],
+      "type": "string"
+    },
+    "SectionSpec": {
+      "description": "Which section of the source is meshed, and the one-cell extrusion of its OpenFOAM view.",
+      "properties": {
+        "extrusion_thickness_m": {
+          "description": "Extrusion thickness (metres); unset takes the analytic case's own.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "span_fraction": {
+          "description": "Stored span fraction of a blade row; analytic cases leave it unset.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "wall_deviation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WallDeviation"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Maximum displacement between a straight blade face and the canonical planar polyline at\ncorresponding arclength. Only independent, piecewise-linear planar sections support it."
+        }
+      },
+      "type": "object"
+    },
+    "SmoothingTelemetry": {
+      "description": "The elliptic solve as recorded in the mesh and its manifest.",
+      "properties": {
+        "backtracks": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "converged": {
+          "type": "boolean"
+        },
+        "factorizations": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "feedback_updates": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "final_step": {
+          "description": "`ω max|ΔX| / chord` of the last step.",
+          "format": "double",
+          "type": "number"
+        },
+        "initial_min_scj": {
+          "format": "double",
+          "type": "number"
+        },
+        "iterations": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_relative_residual": {
+          "format": "double",
+          "type": "number"
+        },
+        "refinement_sweeps": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "residual_history_sha256": {
+          "description": "SHA-256 of the step history as little-endian binary64 (byte-exact, per platform).",
+          "type": "string"
+        },
+        "termination": {
+          "$ref": "#/$defs/Termination"
+        },
+        "untangle_steps": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "termination",
+        "converged",
+        "iterations",
+        "untangle_steps",
+        "backtracks",
+        "feedback_updates",
+        "final_step",
+        "initial_min_scj",
+        "max_relative_residual",
+        "factorizations",
+        "refinement_sweeps",
+        "residual_history_sha256"
+      ],
+      "type": "object"
+    },
+    "SourceFile": {
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "sha256",
+        "role"
+      ],
+      "type": "object"
+    },
+    "SpacingLaw": {
+      "description": "Spacing law (D30) as used: absolute spacings divided by the refinement factor, growth\n`g^(1/f)`, and the chord the algorithm's chord-relative constants scale with.",
+      "properties": {
+        "chord_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "core_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "factor": {
+          "format": "double",
+          "type": "number"
+        },
+        "first_layer_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "growth": {
+          "format": "double",
+          "type": "number"
+        },
+        "inlet_outlet_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "le_te_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "max_tangential_m": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "chord_m",
+        "factor",
+        "first_layer_m",
+        "le_te_m",
+        "max_tangential_m",
+        "core_m",
+        "inlet_outlet_m",
+        "growth"
+      ],
+      "type": "object"
+    },
+    "SpacingSpec": {
+      "description": "The absolute spacing law (D30) in metres at refinement factor 1; a factor `f` divides every\nspacing and takes the growth to `growth^(1/f)`.",
+      "properties": {
+        "core_m": {
+          "description": "Passage core spacing.",
+          "format": "double",
+          "type": "number"
+        },
+        "first_layer_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "first_layer_rule": {
+          "$ref": "#/$defs/FirstLayerRule"
+        },
+        "growth": {
+          "description": "Wall-normal and tangential growth ratio.",
+          "format": "double",
+          "type": "number"
+        },
+        "inlet_outlet_m": {
+          "description": "Streamwise spacing at the inlet and outlet stations.",
+          "format": "double",
+          "type": "number"
+        },
+        "le_te_m": {
+          "description": "Tangential wall spacing at the LE, the TE and sharp corners.",
+          "format": "double",
+          "type": "number"
+        },
+        "max_tangential_m": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "first_layer_m",
+        "first_layer_rule",
+        "growth",
+        "le_te_m",
+        "max_tangential_m",
+        "core_m",
+        "inlet_outlet_m"
+      ],
+      "type": "object"
+    },
+    "StationSpec": {
+      "description": "Inlet and outlet stations of the passage.",
+      "oneOf": [
+        {
+          "description": "Stations as given. A machine's interface stations may also fix the angle `θ` (rad, about\n+z) at which the periodic line meets the station at every span, so the rows' sector arcs\ncoincide there (the machine picks the representative of its datum modulo the row's pitch).",
+          "properties": {
+            "inlet_m": {
+              "format": "double",
+              "type": "number"
+            },
+            "inlet_theta_rad": {
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "kind": {
+              "const": "explicit",
+              "type": "string"
+            },
+            "outlet_m": {
+              "format": "double",
+              "type": "number"
+            },
+            "outlet_theta_rad": {
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "inlet_m",
+            "outlet_m"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The source's declared stations, each moved to at least `min_axial_chords` axial chords from\nthe blade's axial extremes (the development-set rule uses 0.5).",
+          "properties": {
+            "kind": {
+              "const": "source",
+              "type": "string"
+            },
+            "min_axial_chords": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "min_axial_chords"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "StructuredBlock2": {
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "ni": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "nj": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "point_labels": {
+          "description": "Global point labels in deterministic `(i, j)` order.",
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "ni",
+        "nj",
+        "point_labels"
+      ],
+      "type": "object"
+    },
+    "TemplateKind": {
+      "description": "The section template (D28: one v1 template).",
+      "oneOf": [
+        {
+          "const": "OH",
+          "description": "Conventional O-H: an O-ring of wall layers inside one periodic passage array.",
+          "type": "string"
+        }
+      ]
+    },
+    "Termination": {
+      "enum": [
+        "converged",
+        "max_iterations",
+        "untangle_failed",
+        "positivity_limited"
+      ],
+      "type": "string"
+    },
+    "WallDeviation": {
+      "description": "An absolute allowance in metres, or a multiple of the resolved first-layer height.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "absolute",
+              "type": "string"
+            },
+            "metres": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "kind",
+            "metres"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "fraction": {
+              "format": "double",
+              "type": "number"
+            },
+            "kind": {
+              "const": "first_layer",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "fraction"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "WallDeviationBasis": {
+      "description": "Geometry and correspondence used for the reported displacement.",
+      "enum": [
+        "canonical_planar_polyline_at_equal_arclength"
+      ],
+      "type": "string"
+    },
+    "WallDeviationReport": {
+      "description": "Maximum equal-arclength displacement from the canonical polyline on all final straight wall faces.",
+      "properties": {
+        "basis": {
+          "$ref": "#/$defs/WallDeviationBasis"
+        },
+        "correction_rounds": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "limit_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "maximum_m": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "basis",
+        "limit_m",
+        "maximum_m",
+        "correction_rounds"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A section mesh of the `OH` template: points, counterclockwise quads, the five structured\nregions (`ring`, `inlet`, `lower`, `upper`, `outlet`), boundary edges oriented with the domain\non their left, and the translated periodic pairs.",
+  "properties": {
+    "block_interfaces": {
+      "description": "Pairs of blocks that share an edge (`[ring, ring]` is the ring's seam at P1).",
+      "items": {
+        "items": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maxItems": 2,
+        "minItems": 2,
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "blocks": {
+      "items": {
+        "$ref": "#/$defs/StructuredBlock2"
+      },
+      "type": "array"
+    },
+    "boundaries": {
+      "additionalProperties": {
+        "items": {
+          "items": {
+            "format": "uint",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maxItems": 2,
+          "minItems": 2,
+          "type": "array"
+        },
+        "type": "array"
+      },
+      "type": "object"
+    },
+    "case_semantic_sha256": {
+      "type": "string"
+    },
+    "chord_m": {
+      "format": "double",
+      "type": "number"
+    },
+    "corners": {
+      "$ref": "#/$defs/HoleCorners"
+    },
+    "counts": {
+      "$ref": "#/$defs/OhCounts"
+    },
+    "d32": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/D32Check"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "extrusion_thickness_m": {
+      "format": "double",
+      "type": "number"
+    },
+    "inlet_m": {
+      "format": "double",
+      "type": "number"
+    },
+    "law": {
+      "$ref": "#/$defs/SpacingLaw"
+    },
+    "layout": {
+      "$ref": "#/$defs/PassageLayout"
+    },
+    "outlet_m": {
+      "format": "double",
+      "type": "number"
+    },
+    "periodic_pairs": {
+      "items": {
+        "items": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maxItems": 2,
+        "minItems": 2,
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "pitch_m": {
+      "format": "double",
+      "type": "number"
+    },
+    "points": {
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "maxItems": 2,
+        "minItems": 2,
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "quad_blocks": {
+      "items": {
+        "format": "uint",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "type": "array"
+    },
+    "quads": {
+      "items": {
+        "items": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "maxItems": 4,
+        "minItems": 4,
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "ring": {
+      "$ref": "#/$defs/RingSummary"
+    },
+    "schema_version": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "semantic_sha256": {
+      "type": "string"
+    },
+    "smoothing": {
+      "$ref": "#/$defs/SmoothingTelemetry"
+    },
+    "source": {
+      "$ref": "#/$defs/SectionSelection"
+    },
+    "spec": {
+      "$ref": "#/$defs/MeshSpec"
+    },
+    "spec_semantic_sha256": {
+      "type": "string"
+    },
+    "wall_deviation": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/WallDeviationReport"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "required": [
+    "schema_version",
+    "semantic_sha256",
+    "case_semantic_sha256",
+    "source",
+    "spec_semantic_sha256",
+    "spec",
+    "chord_m",
+    "pitch_m",
+    "inlet_m",
+    "outlet_m",
+    "extrusion_thickness_m",
+    "law",
+    "corners",
+    "ring",
+    "layout",
+    "counts",
+    "points",
+    "quads",
+    "quad_blocks",
+    "blocks",
+    "block_interfaces",
+    "boundaries",
+    "periodic_pairs",
+    "smoothing"
+  ],
+  "title": "SectionMesh",
+  "type": "object"
+}

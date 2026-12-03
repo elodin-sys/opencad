@@ -26,6 +26,7 @@ class Mesh:
     tris: dict[str, np.ndarray] = field(default_factory=dict)  # "body:label" -> (K, 3) corner node ids
     face_nodes: dict[str, np.ndarray] = field(default_factory=dict)  # "body:label" -> every node on it, mid-edge nodes included
     unmatched: dict[str, list[int]] = field(default_factory=dict)
+    straightened: dict[str, int] = field(default_factory=dict)  # body -> tet10s whose curved mid-edge nodes inverted them
 
     def index(self) -> dict[int, int]:
         return {int(t): k for k, t in enumerate(self.ids)}
@@ -47,7 +48,74 @@ class Mesh:
 
     @property
     def size(self) -> dict[str, int]:
-        return {"nodes": int(len(self.ids)), **{f"elements:{b}": int(len(e)) for b, e in self.elements.items()}}
+        return {"nodes": int(len(self.ids)), **{f"elements:{b}": int(len(e)) for b, e in self.elements.items()},
+                **{f"straightened:{b}": n for b, n in self.straightened.items() if n}}
+
+
+TET10_EDGES = ((0, 1, 4), (1, 2, 5), (2, 0, 6), (0, 3, 7), (1, 3, 8), (2, 3, 9))  # CalculiX order: corners a, b and their mid-edge node
+_TET_POINTS = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1], *([[0.1381966, 0.1381966, 0.1381966], [0.5854102, 0.1381966, 0.1381966],
+                        [0.1381966, 0.5854102, 0.1381966], [0.1381966, 0.1381966, 0.5854102]])])  # corners and C3D10 integration points
+
+
+def tet10_jacobians(p: np.ndarray) -> np.ndarray:
+    """det J of C3D10 elements (M, 10, 3) at their corners and integration points (M, 8), signed by the corner tet's orientation."""
+    r, s, t = _TET_POINTS.T
+    lam = np.stack([1 - r - s - t, r, s, t], axis=1)  # (P, 4) barycentric
+    dlam = np.array([[-1, -1, -1], [1, 0, 0], [0, 1, 0], [0, 0, 1]], float)
+    dn = np.zeros((len(r), 10, 3))
+    for i in range(4):
+        dn[:, i] = (4 * lam[:, i] - 1)[:, None] * dlam[i]
+    for a, b, m in TET10_EDGES:
+        dn[:, m] = 4 * (lam[:, a, None] * dlam[b] + lam[:, b, None] * dlam[a])
+    jac = np.einsum("mkx,pky->mpxy", p, dn)
+    lin = np.linalg.det(np.stack([p[:, 1] - p[:, 0], p[:, 2] - p[:, 0], p[:, 3] - p[:, 0]], axis=2))
+    return np.linalg.det(jac) * np.sign(lin)[:, None]
+
+
+def periodic_pairs(mesh: Mesh, master: str, slave: str, aff: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Node rows (master, slave) with slave = aff x master, over every node of the two surfaces."""
+    from scipy.spatial import cKDTree
+
+    idx = mesh.index()
+    m = np.array([idx[int(n)] for n in mesh.face_nodes.get(master, [])], int)
+    s = np.array([idx[int(n)] for n in mesh.face_nodes.get(slave, [])], int)
+    if not len(m) or not len(s):
+        return np.array([], int), np.array([], int)
+    img = mesh.nodes[m] @ aff[:3, :3].T + aff[:3, 3]
+    d, k = cKDTree(mesh.nodes[s]).query(img)
+    ok = d <= 1e-6 * max(1.0, float(np.abs(mesh.nodes).max()))
+    return m[ok], s[k[ok]]
+
+
+def straighten_inverted(mesh: Mesh, body: str, rounds: int = 50, periodic: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None) -> int:
+    """Move the mid-edge nodes of every tet10 with a nonpositive Jacobian onto its straight edges (a valid corner tet is then valid);
+    the rest of the mesh keeps the curved geometry. `periodic` (master rows, slave rows, affine) keeps a moved node's image in step.
+    Repeats until none is inverted: straightening one sliver can invert a neighbour sharing its edge (axjet-c2 rotor_1 sector at
+    2.1 mm still had one after 3 rounds, none after 10). Returns how many elements were straightened."""
+    el = mesh.elements[body]
+    if el.shape[1] != 10:
+        return 0
+    idx = mesh.index()
+    rows = np.vectorize(idx.__getitem__)(el)
+    done: set[int] = set()
+    for _ in range(rounds):
+        bad = np.flatnonzero((tet10_jacobians(mesh.nodes[rows]) <= 0).any(axis=1))
+        if not len(bad):
+            break
+        done.update(int(k) for k in bad)
+        before = mesh.nodes.copy()
+        for a, b, m in TET10_EDGES:
+            mesh.nodes[rows[bad, m]] = 0.5 * (mesh.nodes[rows[bad, a]] + mesh.nodes[rows[bad, b]])
+        if periodic is not None and len(periodic[0]):
+            pm, ps, aff = periodic
+            moved_m = np.any(mesh.nodes[pm] != before[pm], axis=1)
+            moved_s = np.any(mesh.nodes[ps] != before[ps], axis=1)
+            mesh.nodes[ps[moved_m]] = mesh.nodes[pm[moved_m]] @ aff[:3, :3].T + aff[:3, 3]
+            inv = np.linalg.inv(aff)
+            only_s = moved_s & ~moved_m
+            mesh.nodes[pm[only_s]] = mesh.nodes[ps[only_s]] @ inv[:3, :3].T + inv[:3, 3]
+    mesh.straightened[body] = len(done)
+    return len(done)
 
 
 def _match(gm: Any, surfaces: list[int], faces: list[dict[str, Any]], scale: float) -> dict[int, int]:
@@ -64,9 +132,12 @@ def _match(gm: Any, surfaces: list[int], faces: list[dict[str, Any]], scale: flo
 
 
 def tet_mesh(bodies: dict[str, Path], labels: dict[str, dict[str, list[dict[str, Any]]]], *, size: float, size_min: float | None = None,
-             refine: dict[str, float] | None = None, order: int = 2, threads: int = 8) -> Mesh:
+             refine: dict[str, float] | None = None, order: int = 2, threads: int = 8,
+             periodic: dict[str, tuple[str, str, np.ndarray]] | None = None) -> Mesh:
     """bodies: name -> placed STEP (mm); labels: body -> label -> B-rep face rows (id, centroid, area) from the domains stage.
-    refine: "body:label" -> element size at that surface (distance-threshold field growing to `size`)."""
+    refine: "body:label" -> element size at that surface (distance-threshold field growing to `size`).
+    periodic: body -> (master label, slave label, 4 x 4 affine taking the master to the slave): each slave surface is meshed as the
+    image of the master surface it pairs with (a cyclic sector's cut faces)."""
     import gmsh
 
     gmsh.initialize(interruptible=False)
@@ -94,6 +165,18 @@ def tet_mesh(bodies: dict[str, Path], labels: dict[str, dict[str, list[dict[str,
             matched = _match(gmsh.model, surfs, rows, scale)
             surf_label[name] = {s: by_face[fid] for s, fid in matched.items()}
             unmatched[name] = sorted(set(by_face) - set(matched.values()))
+        for name, (lab_m, lab_s, aff) in (periodic or {}).items():
+            masters = [s for s, lab in surf_label.get(name, {}).items() if lab == lab_m]
+            slaves = [s for s, lab in surf_label.get(name, {}).items() if lab == lab_s]
+            if not masters or len(masters) != len(slaves):
+                raise RuntimeError(f"{name}: periodic surfaces do not pair ({len(masters)} {lab_m}, {len(slaves)} {lab_s})")
+            com = {s: np.asarray(gmsh.model.occ.getCenterOfMass(2, s)) for s in masters + slaves}
+            for s in masters:
+                c = aff[:3, :3] @ com[s] + aff[:3, 3]
+                m = min(slaves, key=lambda t: float(np.linalg.norm(com[t] - c)))
+                if np.linalg.norm(com[m] - c) > 1e-3 * max(1.0, float(np.linalg.norm(c))):
+                    raise RuntimeError(f"{name}: no {lab_s} surface is the image of {lab_m} surface {s}")
+                gmsh.model.mesh.setPeriodic(2, [m], [s], [float(x) for x in np.asarray(aff).ravel()])
         fields = []
         for key, h in (refine or {}).items():
             body, label = key.split(":", 1)
@@ -147,6 +230,9 @@ def tet_mesh(bodies: dict[str, Path], labels: dict[str, dict[str, list[dict[str,
                     mesh.tris[key] = np.vstack([mesh.tris[key], tri]) if key in mesh.tris else tri
                     mesh.face_nodes[key] = np.union1d(mesh.face_nodes.get(key, np.array([], int)), np.asarray(en, int))
                     mesh.faces.setdefault(key, []).extend(lookup[frozenset(map(int, t))] for t in tri)
+            per = (periodic or {}).get(name)
+            pairs = (*periodic_pairs(mesh, f"{name}:{per[0]}", f"{name}:{per[1]}", np.asarray(per[2], float)), np.asarray(per[2], float)) if per else None
+            straighten_inverted(mesh, name, periodic=pairs)
         return mesh
     finally:
         gmsh.finalize()
@@ -157,10 +243,9 @@ def check_tet10(mesh: Mesh, body: str, sample: int = 50) -> float:
     el = mesh.elements[body]
     if el.shape[1] != 10:
         return 0.0
-    edges = ((0, 1, 4), (1, 2, 5), (2, 0, 6), (0, 3, 7), (1, 3, 8), (2, 3, 9))
     worst = 0.0
     for row in el[: sample]:
         p = mesh.coords(row)
-        for a, b, m in edges:
+        for a, b, m in TET10_EDGES:
             worst = max(worst, float(np.linalg.norm(p[m] - (p[a] + p[b]) / 2)) / (float(np.linalg.norm(p[a] - p[b])) or 1.0))
     return worst

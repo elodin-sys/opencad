@@ -1,0 +1,266 @@
+schema_version: 1
+kind: assembly
+name: ls-89
+intent: >-
+  Analyse the VKI LS89 nozzle guide vane cascade from its supplied CAD. Place the vane as supplied (mm, x axial, y pitchwise, z spanwise, the leading edge at the origin) on a fixed joint. Build a sealed fluid validation enclosure around the whole vane, between the stated inlet and outlet measurement planes, with named inlet, outlet, lateral, span and vane boundaries. SU2 independently builds the physical one-periodic-passage mesh with the stated 57.5 mm pitch; the enclosing CAD body's lateral width is not the cascade pitch. Declare the three operating conditions of the packet (MUR43, MUR47, MUR235) with their inlet total pressure and temperature, exit static pressure, turbulence intensity and, for MUR235, the wall temperature; air as an ideal gas. Predict the blade isentropic Mach number distributions at MUR43 and MUR47 and the heat-transfer coefficient distribution at MUR235 as series against the signed surface distance from the leading edge, with a steady compressible RANS analysis (SU2) of one periodic passage on a three-level mesh ladder.
+units: {length: mm, angle: deg}
+release_status: reconstruction
+frame:
+  origin: Supplied vane leading-edge datum at (0, 0, 0); passage uses this same untransformed CAD frame.
+  axes:
+    x: Axial, positive downstream along the inlet flow.
+    y: Pitchwise, with adjacent vanes separated by a positive 57.5 mm translation.
+    z: Spanwise, along the supplied extrusion from 0 to 100 mm; right-handed with x and y.
+  datums:
+    - {name: leadingEdge, description: "Supplied leading-edge line x = y = 0; z = 0..100 mm, mid-span z = 50 mm."}
+    - {name: inletStation, description: "Free-stream measurement plane x = -55 mm."}
+    - {name: outletStation, description: "Exit pressure measurement plane x = 53 mm, nominally 16 mm aft of the trailing-edge plane."}
+envelope: {min: [-55.0, -60.0, 0.0], max: [53.0, 20.0, 100.0], tolerance: 0.05}
+datum_part: passage
+parts:
+  - name: passage
+    kind: derived
+    role: fluid
+    material: air, ideal gas
+    description: >-
+      Build the closed axis-aligned box -55 <= x <= 53, -60 <= y <= 20, 0 <= z <= 100 mm,
+      then subtract the unchanged supplied vane exactly once, yielding one connected fluid solid.
+      The gross box contains the whole vane; its 80 mm width is a validation-enclosure dimension,
+      not the 57.5 mm cascade pitch. SU2 builds its own translation-periodic mesh from the vane,
+      pitch and inlet/outlet planes. Build this derived body in the assembly source in the source
+      CAD frame, which fixes vaneFixed. No casing or additional physical solid is introduced.
+  - name: vane
+    kind: purchased
+    role: solid
+    catalog:
+      name: suppliedLS89Vane
+      kind: step
+      path: sources/ls89-vane.step
+      scale: 1.0
+      translate: [0.0, 0.0, 0.0]
+      min: [-0.004811297, -52.344081153, 0.0]
+      max: [36.985153182, 9.938003092, 100.0]
+      description: >-
+        Supplied physical vane imported in mm without refit, rescale, rotation or recentering.
+        Purchased denotes direct catalog STEP import, not a new part design. Preserve its complete
+        manufacturing profile and extrusion z = 0..100 mm, including source rounding differences.
+    description: >-
+      Fixed no-slip physical vane in the supplied frame. Solid material and density are unspecified
+      and unnecessary for this fluid-only analysis; impose adiabatic or isothermal wall conditions
+      without solving solid heat conduction. The authoritative STEP is never reconstructed from CSV.
+parameters:
+  - {name: pitch, tolerance: 0.01, value: 57.5, unit: mm, provenance: stated, source: "sources/ls89-packet.md, The vane and the cascade", description: Exact pitch used by geometry and SU2.}
+  - {name: chord, tolerance: 0.001, value: 67.647, unit: mm, provenance: stated, source: "sources/ls89-packet.md, The vane and the cascade"}
+  - {name: axialChord, tolerance: 0.01, value: 36.99, unit: mm, provenance: stated, source: "sources/ls89-packet.md, The vane and the cascade", description: Rounded descriptor; do not stretch the STEP.}
+  - {name: stagger, tolerance: 0.01, value: 55.0, unit: deg, provenance: stated, source: "sources/ls89-packet.md, The vane and the cascade", description: Already embodied in the STEP; do not apply another rotation.}
+  - {name: span, tolerance: 0.01, value: 100.0, unit: mm, provenance: stated, source: "sources/ls89-packet.md, The vane and the cascade"}
+  - {name: pitchChordRatio, tolerance: 0.0005, value: 0.850, unit: "", provenance: stated, source: "sources/ls89-packet.md, The vane and the cascade", description: Rounded descriptor; the explicit 57.5 mm pitch governs.}
+  - {name: throatChordRatio, tolerance: 5e-05, value: 0.2207, unit: "", provenance: stated, source: "sources/ls89-packet.md, The vane and the cascade"}
+  - {name: trailingEdgeRadiusChordRatio, tolerance: 5e-05, value: 0.0105, unit: "", provenance: stated, source: "sources/ls89-packet.md, The vane and the cascade"}
+  - {name: trailingEdgeRadius, tolerance: 0.001, value: 0.7102935, unit: mm, provenance: derived, formula: "0.0105 * 67.647", source: "sources/ls89-packet.md, The vane and the cascade", description: Nominal descriptor; preserve the supplied trailing edge.}
+  - {name: inletX, tolerance: 0.01, value: -55.0, unit: mm, provenance: stated, source: "sources/ls89-packet.md, Measurement stations"}
+  - {name: outletX, tolerance: 0.01, value: 53.0, unit: mm, provenance: stated, source: "sources/ls89-packet.md, Measurement stations"}
+  - {name: outletOffsetFromTrailingEdgePlane, tolerance: 0.01, value: 16.0, unit: mm, provenance: stated, source: "sources/ls89-packet.md, Measurement stations", description: Explicit x = 53 mm governs over the approximate trailing-edge point.}
+  - {name: enclosureYMin, tolerance: 0.01, value: -60.0, unit: mm, provenance: inferred, rationale: "Amendment 1: axis-aligned validation cap, 7.655918847 mm below the unchanged vane's y minimum; avoids the oblique-cap domain construction failure."}
+  - {name: enclosureYMax, tolerance: 0.01, value: 20.0, unit: mm, provenance: inferred, rationale: "Amendment 1: axis-aligned validation cap, 10.061996908 mm above the unchanged vane's y maximum; this computational extent does not replace pitch."}
+  - {name: enclosureWidth, tolerance: 0.01, value: 80.0, unit: mm, provenance: derived, formula: "enclosureYMax - enclosureYMin", source: "Amendment 1 computational enclosure bounds; SU2 retains the source pitch of 57.5 mm."}
+joints:
+  - name: vaneFixed
+    kind: rigid
+    parent: passage
+    child: vane
+    parent_frame: {origin: [0.0, 0.0, 0.0], axis: [0.0, 0.0, 1.0], ref: [1.0, 0.0, 0.0]}
+    child_frame: {origin: [0.0, 0.0, 0.0], axis: [0.0, 0.0, 1.0], ref: [1.0, 0.0, 0.0]}
+    offset: 0.0
+    angle: 0.0
+    position_tolerance: 0.01
+    angle_tolerance_deg: 0.01
+    description: Identity placement; fully fixed with no drive or motion range.
+transmissions: []
+fluid_volumes:
+  - name: passageAir
+    body: passage
+    walls: [vane]
+    minus: []
+    caps:
+      - {name: inletCap, point: [-55.0, -20.0, 50.0], normal: [-1.0, 0.0, 0.0]}
+      - {name: outletCap, point: [53.0, -20.0, 50.0], normal: [1.0, 0.0, 0.0]}
+      - {name: periodicLowCap, point: [-1.0, -60.0, 50.0], normal: [0.0, -1.0, 0.0]}
+      - {name: periodicHighCap, point: [-1.0, 20.0, 50.0], normal: [0.0, 1.0, 0.0]}
+      - {name: spanLowCap, point: [-1.0, -20.0, 0.0], normal: [0.0, 0.0, -1.0]}
+      - {name: spanHighCap, point: [-1.0, -20.0, 100.0], normal: [0.0, 0.0, 1.0]}
+    seed: [-30.0, -20.0, 50.0]
+    volume:
+      expected: 803030.390840501
+      tolerance_rel: 0.0001
+      provenance: derived
+      note: "(53 - (-55)) * (20 - (-60)) * 100 - 60969.609159499 = 803030.390840501 mm3; the enclosing box is 864000 mm3. Vane volume is measured from sources/ls89-vane.step with adaptive OpenCascade integration at eps = 1e-7, as used by the domains evaluator, and confirmed at eps = 1e-5, 1e-9 and 1e-11. This is the CAD validation volume, not a one-pitch solver volume."
+    hausdorff_max: 0.1
+    description: >-
+      Axis-aligned validation enclosure closed by six mathematical caps; vane is the only physical
+      wall, subtracted once, with no invented casing or additional internal body. All six cap points
+      are on their corresponding box faces, so the padded construction box contains the enclosure.
+      The seed is upstream of the vane, with a minimum cap distance of 25 mm. Require one sealed
+      connected fluid solid and agreement with passage at the unchanged 0.1 mm limit. Lateral
+      faces are 80 mm apart; their periodic labels identify the logical sides only. SU2 independently
+      constructs the physical periodic pair with translation (0, 57.5, 0) mm and never meshes this body.
+boundaries:
+  - {name: inlet, role: inlet, body: passage, select: plane, point: [-55.0, -20.0, 50.0], normal: [-1.0, 0.0, 0.0], tolerance: 0.01, description: "Uniform case total pressure, total temperature, turbulence and axial flow at x = -55 mm."}
+  - {name: outlet, role: outlet, body: passage, select: plane, point: [53.0, -20.0, 50.0], normal: [1.0, 0.0, 0.0], tolerance: 0.01, description: "CAD outlet and source exit measurement plane at x = 53 mm; SU2 imposes the unchanged case exit static pressure 50 mm farther downstream via outlet_extension_mm."}
+  - {name: periodicLow, role: periodic, body: passage, select: plane, point: [-1.0, -60.0, 50.0], normal: [0.0, -1.0, 0.0], tolerance: 0.01, description: "Lower validation-enclosure face y = -60 mm; logical periodic-side label only. SU2 generates its actual periodic pair from pitch_mm = 57.5, independent of this 80 mm wide enclosure."}
+  - {name: periodicHigh, role: periodic, body: passage, select: plane, point: [-1.0, 20.0, 50.0], normal: [0.0, 1.0, 0.0], tolerance: 0.01, description: "Upper validation-enclosure face y = 20 mm; logical periodic-side label only. The 80 mm separation from periodicLow is not the physical 57.5 mm cascade periodicity and is not supplied to SU2 as pitch."}
+  - {name: spanLow, role: symmetry, body: passage, select: plane, point: [-1.0, -20.0, 0.0], normal: [0.0, 0.0, -1.0], tolerance: 0.01, description: "Span cap z = 0 mm; symmetry for the mid-span 2-D approximation."}
+  - {name: spanHigh, role: symmetry, body: passage, select: plane, point: [-1.0, -20.0, 100.0], normal: [0.0, 0.0, 1.0], tolerance: 0.01, description: "Span cap z = 100 mm; no physical endwall model."}
+  - {name: vaneSurface, role: wall, body: passage, select: touching, touching: vane, tolerance: 0.01, description: "Entire wetted vane surface, no slip; adiabatic for MUR43/MUR47, isothermal 301.15 K for MUR235."}
+operating_cases:
+  - id: MUR43
+    values: {inletTotalPressurePa: 143500.0, inletTotalTemperatureK: 420.0, outletStaticPressurePa: 90400.0, inletTurbulencePct: 1.0, inletFlowAngleDeg: 0.0, exitIsentropicMach: 0.840, exitReynolds: 1000000.0}
+    units: {inletTotalPressurePa: Pa, inletTotalTemperatureK: K, outletStaticPressurePa: Pa, inletTurbulencePct: "%", inletFlowAngleDeg: deg, exitIsentropicMach: "-", exitReynolds: "-"}
+    source: "sources/ls89-packet.md, Operating conditions (air), MUR43; The vane and the cascade, inlet angle."
+    description: >-
+      Stated packet inputs; pressures converted by 1 bar = 100000 Pa. Adiabatic wall:
+      wallTemperatureK is absent. Nominal exit Mach and Reynolds are condition metadata,
+      not extra solver constraints or measured blade distributions.
+  - id: MUR47
+    values: {inletTotalPressurePa: 159600.0, inletTotalTemperatureK: 420.0, outletStaticPressurePa: 82360.0, inletTurbulencePct: 1.0, inletFlowAngleDeg: 0.0, exitIsentropicMach: 1.020, exitReynolds: 1000000.0}
+    units: {inletTotalPressurePa: Pa, inletTotalTemperatureK: K, outletStaticPressurePa: Pa, inletTurbulencePct: "%", inletFlowAngleDeg: deg, exitIsentropicMach: "-", exitReynolds: "-"}
+    source: "sources/ls89-packet.md, Operating conditions (air), MUR47; The vane and the cascade, inlet angle."
+    description: >-
+      Stated packet inputs; pressures converted by 1 bar = 100000 Pa. Adiabatic wall:
+      wallTemperatureK is absent. Use the absolute exit pressure; rounded pressure ratio,
+      exit Mach and Reynolds are documentation, not additional targets.
+  - id: MUR235
+    values: {inletTotalPressurePa: 182800.0, inletTotalTemperatureK: 413.3, outletStaticPressurePa: 104900.0, inletTurbulencePct: 6.0, inletFlowAngleDeg: 0.0, wallTemperatureK: 301.15, exitIsentropicMach: 0.927, exitReynolds: 1150000.0}
+    units: {inletTotalPressurePa: Pa, inletTotalTemperatureK: K, outletStaticPressurePa: Pa, inletTurbulencePct: "%", inletFlowAngleDeg: deg, wallTemperatureK: K, exitIsentropicMach: "-", exitReynolds: "-"}
+    source: "sources/ls89-packet.md, Operating conditions (air), MUR235; The vane and the cascade, inlet angle."
+    description: >-
+      Stated packet inputs, including its measured exit static pressure; bar converted to Pa
+      by 100000. Isothermal vane at 301.15 K; T01 - Tw = 112.15 K. Nominal exit Mach and Reynolds
+      are condition metadata, not measured blade heat-transfer results.
+observables:
+  - id: isentropicMachMUR43
+    quantity: isentropic_mach
+    unit: "-"
+    simulation: cascadeRans
+    case: MUR43
+    body: vane
+    location: [0.0, 0.0, 50.0]
+    averaging: steady
+    description: >-
+      Full vane-surface series at mid-span z = 50 mm, not one sample. Abscissa is signed surface
+      distance S in mm from the supplied leading edge, positive suction side and negative pressure
+      side, with side identity from sources/ls89-profile.csv. M_is = sqrt(2/(gamma-1)*
+      ((p01/p)^((gamma-1)/gamma)-1)), gamma = 1.4, using local wall static p and case inlet total p01.
+  - id: isentropicMachMUR47
+    quantity: isentropic_mach
+    unit: "-"
+    simulation: cascadeRans
+    case: MUR47
+    body: vane
+    location: [0.0, 0.0, 50.0]
+    averaging: steady
+    description: >-
+      Full vane-surface series at mid-span z = 50 mm against signed S in mm from the supplied
+      leading edge, positive suction side and negative pressure side. M_is = sqrt(2/(gamma-1)*
+      ((p01/p)^((gamma-1)/gamma)-1)), gamma = 1.4, using local wall static p and case inlet total p01.
+      Do not substitute local velocity Mach or normalize S by chord.
+  - id: heatTransferMUR235
+    quantity: heat_transfer_coefficient
+    unit: W/m2/K
+    simulation: cascadeRans
+    case: MUR235
+    body: vane
+    location: [0.0, 0.0, 50.0]
+    averaging: steady
+    description: >-
+      Full vane-surface series at mid-span z = 50 mm against signed S in mm from the supplied
+      leading edge, positive suction side and negative pressure side. h = q_w/(T01-Tw) =
+      q_w/112.15 K, q_w positive from hot gas into cold wall, T01 = 413.3 K and Tw = 301.15 K.
+      Use free-stream total temperature in the denominator.
+simulations:
+  - id: cascadeRans
+    physics: cfd_compressible
+    solver: su2
+    cases: [MUR43, MUR47, MUR235]
+    bodies: [passage, vane]
+    inputs:
+      gamma: {value: 1.4, unit: "-", provenance: stated, source: "sources/ls89-packet.md, Measurement stations, isentropic Mach definition."}
+      gasConstant: {value: 287.058, unit: J/kg/K, provenance: defaulted, rationale: "Ideal-gas air constant from the supplied SU2 adapter specification; packet gives no composition. Provisional standard uncertainty is 0.1 percent, not measured.", uncertainty: 0.287058}
+      muRef: {value: 1.716e-5, unit: Pa s, provenance: defaulted, rationale: "SU2 adapter air reference viscosity, absent from packet. Provisional standard uncertainty is 2 percent, not measured.", uncertainty: 3.432e-7}
+      tRef: {value: 273.15, unit: K, provenance: defaulted, rationale: "SU2 adapter Sutherland reference-temperature convention paired with muRef. Zero uncertainty applies to this defined normalization temperature, not to gas temperature.", uncertainty: 0.0}
+      sutherlandConstant: {value: 110.4, unit: K, provenance: defaulted, rationale: "SU2 adapter air Sutherland constant, absent from packet. Provisional standard uncertainty is 5 percent, not measured.", uncertainty: 5.52}
+      prandtl: {value: 0.72, unit: "-", provenance: defaulted, rationale: "SU2 adapter constant molecular Prandtl number for air, absent from packet. Provisional standard uncertainty 0.02 is not measured.", uncertainty: 0.02}
+    settings:
+      passage: cascade
+      blade_body: vane
+      pitch_mm: 57.5
+      pitch_axis: y
+      span_axis: z
+      machine: turbine
+      p0_key: inletTotalPressurePa
+      t0_key: inletTotalTemperatureK
+      outlet_key: outletStaticPressurePa
+      outlet_extension_mm: 50
+      wall_temperature_key: wallTemperatureK
+      wall_um: 2.0
+      hmax_mm: 1.0
+      growth: 1.18
+      le_mm: 0.05
+      inlet_mm: 2.0
+      iterations: 8000
+      min_iterations: 1500
+      cauchy_window: 1000
+      cauchy_eps: 1.0e-7
+      limiter: VAN_ALBADA_EDGE
+      cfl: 10.0
+      cfl_max: 20.0
+    refinement: [1.0, 0.8, 0.64]
+    outputs: [isentropicMachMUR43, isentropicMachMUR47, heatTransferMUR235]
+    description: >-
+      SU2 v8 steady compressible RANS, fully turbulent k-omega SST,
+      ideal-gas air with Sutherland viscosity,
+      no-slip vane resolved toward y+ about 1. The adapter generates a 2-D structured passage
+      from the placed vane at z = 50 mm and the named inlet/outlet planes with 57.5 mm translation
+      periodicity, extending only the analysis passage 50 mm beyond the outlet plane to impose
+      the unchanged case exit static pressure at x = 103 mm. The CAD outlet and source measurement
+      plane remain at x = 53 mm; the adapter does not mesh the fluid body. The fluid is a sealed validation enclosure
+      containing the whole vane, with the stated measurement planes; its 80 mm width is not used
+      for solver periodicity. wallTemperatureK makes only MUR235 isothermal. All spacings refine
+      globally on factors 1.0/0.8/0.64 within the adapter's tested 1.25..0.64 range; growth scales
+      as growth**factor. Nominal first cells are 2.0/1.6/1.28 micrometres, largest passage cells
+      1.0/0.8/0.64 mm, edge spacings 0.05/0.04/0.032 mm and inlet spacings 2.0/1.6/1.28 mm.
+      Use the finest prediction and all three levels for GCI. Numerical settings are computational
+      choices, not source measurements. Convergence, y+ and validation coverage require execution.
+acceptance:
+  bbox_tolerance: 0.05
+  solid_count: 2
+  agreement_volume_rel: 0.00001
+  agreement_hausdorff: 0.05
+  clearances: []
+  motions: []
+references:
+  - {path: sources/ls89-packet.md, kind: text, role: authoritative, sha256: 338114005ee047aa64da09c0aa9e43da4f7e72720749e03332cef5f48ac01650, note: "Supplied TN 174 / ASME 90-GT-358 geometry and condition packet; no measured distributions."}
+  - {path: sources/ls89-profile.csv, kind: table, role: authoritative, sha256: e01492c2ad4b46a39468afbdb02cd35800e30925d4f8952aa265ea0e1416214d, units: mm, note: "Manufacturing profile with side-specific cumulative polygon distance S; positive suction / negative pressure for predictions. Do not refit the STEP."}
+  - {path: sources/ls89-vane.step, kind: cad, role: authoritative, sha256: 20aa8af197a211780ee68682f5089af41d5f1250b3cecf260f4991c20919c05e, units: mm, note: "Authoritative physical vane, 100 mm span, in the supplied axial/pitchwise/spanwise frame."}
+open_questions:
+  - "The packet does not specify air composition or gasConstant. Use the adapter default 287.058 J/kg/K with provisional standard uncertainty 0.287058 J/kg/K; this uncertainty is assumed, not measured."
+  - "The packet does not specify muRef. Use the adapter default 1.716e-5 Pa s with provisional standard uncertainty 3.432e-7 Pa s; transport-property uncertainty remains unvalidated."
+  - "The packet does not specify the viscosity reference-temperature convention. Use tRef = 273.15 K paired with muRef, with zero uncertainty for this defined normalization temperature."
+  - "The packet does not specify sutherlandConstant. Use the adapter default 110.4 K with provisional standard uncertainty 5.52 K; confirm the transport law if additional source data become available."
+  - "The packet does not specify prandtl. Use the adapter default 0.72 with provisional standard uncertainty 0.02; the heat-transfer sensitivity is unverified."
+  - "Amendment 1, passage construction: replace the inferred oblique prism (-25 <= x+y <= 32.5) with a rectangular validation enclosure (-55 <= x <= 53, -60 <= y <= 20, 0 <= z <= 100 mm), minus the unchanged vane once. Evaluator evidence: the old derived fluid leaked to y-/y+, had 3 pieces and measured 496272 mm3, with 12.8 percent volume disagreement and 26.7 mm Hausdorff distance. domains.derive_fluid sizes its padded box from walls and cap points and treats oblique caps as local plugs when the fluid AABB crosses their planes. Axis-aligned caps avoid both problems. The supplied vane spans y = -52.344081153..9.938003092 mm, wider than a 57.5 mm axis-aligned strip; the new bounds leave 7.655918847 and 10.061996908 mm clearances without modifying the vane."
+  - "Amendment 1, envelope and cap bookkeeping: update the envelope to [-55,-60,0]..[53,20,100], replace the three inferred oblique-cut parameters with enclosureYMin/enclosureYMax/enclosureWidth, and update all six cap points and matching boundary selectors. Move the seed from [-30,30,50] (outside the new enclosure) to [-30,-20,50], at least 25 mm from every cap and upstream of the whole vane. Keep boundary coverage, the identity vaneFixed frames/offset, all tolerances and the two-body acceptance count. There is no evaluator evidence to change the source vane placement or the observables on vane."
+  - "Amendment 1, fluid-volume expectation: replace 576740.999097682 mm3 by 803030.390840501 mm3, derived as 108 * 80 * 100 - 60969.609159499. The old vane-volume estimate 44259.000902318 mm3 is reproduced only by non-adaptive OpenCascade integration; the evaluator's adaptive integration gives 60969.609159499 mm3 and is stable within 2e-10 mm3 across eps = 1e-5, 1e-7, 1e-9 and 1e-11. The native domains.derive_fluid check measures 803030.390840503 mm3, one valid sealed piece with no leaks and all seven boundary labels assigned without conflicts. Correct the derived expectation without changing any source geometry or stated value. Volume tolerance_rel remains 0.0001 and fluid/body Hausdorff limit remains 0.1 mm; retain walls [vane], minus [], body passage and the full agreement check."
+  - "Amendment 1, analysis-domain meaning: the widened CAD enclosure is a geometric validation body, not a new cascade pitch. Retain the packet's 57.5 mm pitch in the stated parameter and cascadeRans.settings.pitch_mm. The inlet remains x = -55 mm, outlet x = 53 mm and span 100 mm. SU2's documented adapter builds its own one-pitch mesh from the unchanged vane and these planes and never meshes passage. The periodicLow/periodicHigh CAD labels are logical side labels; their 80 mm separation is not a physical periodic translation. The revised assembly intent and descriptions make that distinction explicit. The original brief.md's oblique construction and ladder describe the pre-amendment draft; assembly.yaml governs this amendment."
+  - "Turbulence length scale or viscosity ratio, wall roughness and case-specific transition data are not supplied. Amendment 3 returns to the adapter's default fully turbulent k-omega SST by omitting transition_model, superseding amendment 2's Langtry-Menter choice because the supplied scored-run evidence shows unresolved transition-model mesh ladders and failed passage conservation. TN 174 section 7's late-transition explanation for low subsonic losses at 1 percent freestream turbulence remains a source statement; the fully turbulent model's effect on loss and MUR235 heat transfer remains unverified."
+  - "The CSV S coordinate is cumulative polygon distance, whereas a solver may integrate its discretized CAD section. Verify the leading-edge zero, pressure/suction signs and distance mapping without refitting, shifting or rescaling the supplied vane."
+  - "The full-span passage uses symmetry caps to represent the source's two-dimensional mid-span flow; physical endwall and finite five-vane effects are outside this requested one-periodic-passage model."
+  - "Amendment 1, cascadeRans ladder: replace [1.0,0.7,0.5] with the globally refining [1.0,0.8,0.64]. The evaluator reports NaNs at level 0.5 despite time-step/limiter retries, 451 non-convex cells before repair, 3403 cells below 5 degrees afterward and 0.12 degree minimum orthogonality; MUR47 also failed its convergence ceiling. The adapter documents a tested 1.25..0.64 range and this exact three-level ladder. With unchanged inlet/outlet planes, evaluator runs completed MUR43 and MUR47 on all new levels without retry in 170..290 s per case and resolved the MUR43 series. Every spacing scales with each factor (successive ratios 0.8, 0.8), including wall, passage, edge and inlet spacings; no local-only refinement or weaker convergence criterion is introduced."
+  - "Amendment 1 validation limits: the reported ladder evidence covers successful MUR43/MUR47 solves and resolved MUR43 grid convergence; it does not establish resolved MUR47 uncertainty or a converged/resolved MUR235 heat-transfer series. Achieved wall y+, conservation, iterative and discretization uncertainty and solver/quantity validation-envelope coverage still require the evaluator's checks. Re-place the revised passage and rerun the domains stage before claiming the published assembly passes."
+  - "Amendment 2, downstream pressure boundary: set cascadeRans.settings.outlet_extension_mm to 50. Physical basis: at transonic MUR47, trailing-edge shocks cross the CAD outlet only 16 mm behind the trailing-edge plane, so imposing a one-dimensional pressure there displaces the suction-side shock. Evaluator single-level (1.0) SU2-adapter runs against the published LS89-RANS-data 2-D SST solution report Mach-series RMS difference 0.040 and peak S = 53 mm versus published S = 71 mm; halving the largest passage cell leaves RMS 0.040. A 50 mm extension gives RMS 0.015 and peak S = 66 mm; 100 and 150 mm give 0.019 and 0.021, supporting 50 mm as sufficient for the outlet-boundary effect. MUR43 RMS improves from 0.0065 to 0.0047; exit isentropic Mach stays 0.840 and 1.020. This is a computational boundary-location correction based on shock interference, not a change to measured source pressures or a fit to measured blade Mach distributions. Clarify the outlet boundary and simulation descriptions: only the analysis passage continues to x = 103 mm; the CAD fluid body, outlet selector and stated measurement plane stay at x = 53 mm."
+  - "Amendment 2, laminar boundary layer (historical; superseded by amendment 3): set cascadeRans.settings.transition_model to LM, retaining the adapter's default k-omega SST turbulence model. TN 174 section 7 attributes the low subsonic losses at 1 percent freestream turbulence to late transition below exit isentropic Mach 1.0; fully turbulent SST omits that laminar boundary layer. The adapter emits KIND_TRANS_MODEL= LM for Langtry-Menter transition on SST. Evaluator level-1.0 MUR43 runs reduce computed total-pressure loss from 0.057 to 0.032 while keeping blade Mach within 0.003 of fully turbulent SST, consistent with the published SST-intermittency solution. Update the simulation description and the earlier turbulence open question to specify LM. Heat transfer for MUR235 at the unchanged 6 percent turbulence especially depends on transition, but its result is not established by this evidence."
+  - "Amendment 2 scope and validation limits: the supplied evidence comprises single-level 1.0 runs, one case each, taking 80 to 170 seconds on the Studio; it does not establish convergence of the combined settings on the full ladder. Retain refinement [1.0, 0.8, 0.64], all spacings and solver convergence criteria, operating cases, inputs, outputs, source values, part intents, joint frames and offsets, clearances, tolerances, envelope, fluid boundary geometry and observable bodies. The unchanged three-level ladder must still resolve each requested series with achieved y+, conservation, iterative/discretization uncertainty and solver/quantity validation-envelope coverage checked before performance is claimed."
+  - "Amendment 3, turbulence-model correction: remove cascadeRans.settings.transition_model, restoring the adapter's default fully turbulent k-omega SST; update the simulation description and active turbulence open question accordingly and mark amendment 2's LM choice as superseded history. Supplied evaluator evidence from amendment 2's scored run on refinement [1.0, 0.8, 0.64] reports GCI 0.166 for MUR43 blade isentropic Mach, 0.220 for MUR47 and 9.7 for MUR235 heat transfer, with worst passage mass imbalance increasing from 0.12 percent to 1.7 percent and failing conservation. The evaluator attributes the unresolved ladders to intermittency-equation transition onset moving with mesh spacing, so the levels do not compute the same boundary-layer flow. This correction uses numerical convergence and conservation evidence, not measured blade Mach distributions."
+  - "Amendment 3, retained outlet extension and mesh ladder: keep outlet_extension_mm = 50 and refinement [1.0, 0.8, 0.64]. Supplied single-level SU2-adapter runs on the Studio, 80 to 170 seconds each, with transition_model = none and the 50 mm extension give blade-Mach series arc-length means 0.56143 / 0.56212 / 0.56129 for MUR43 (reported spread 0.15 percent, GCI 0.008) and 0.64355 / 0.64306 / 0.64248 for MUR47 (reported spread 0.17 percent, GCI 0.005). The evaluator reports both Mach ladders resolved against the unchanged 5 percent refinement tolerance. These are supplied computational results, not measurements made by this contract amendment; no source value or numerical acceptance criterion is changed."
+  - "Amendment 3, retained two-dimensional analysis and scope: supplied three-dimensional SU2-adapter runs extrude half the 100 mm span with 1.3 to 2.3 million cells, a no-slip endwall, mid-span symmetry, a plain total-conditions inlet and static-pressure outlet because turbomachinery averaging does not run on the 3-D linear cascade. With the endwall starting at the inlet plane, mid-span Mach agrees with the 2-D passage within 0.003 at every tapping; a 300 mm upstream endwall mainly changes the forward pressure side and leading edge, while a 2-D passage with the same 300 mm inlet extension changes within 0.005. Retain the existing 2-D passage, without an inlet extension or added endwalls, and retain all other spacings, solver controls, operating cases, inputs, outputs, source values, part designs and intents, joint frames and offsets, clearances, tolerances, envelope, fluid boundary geometry and observable bodies. The supplied evidence does not establish fully turbulent MUR235 heat-transfer resolution or a new full scored acceptance result; achieved y+, conservation, iterative/discretization uncertainty and solver/quantity validation-envelope coverage still require evaluator checks."
+  - "Changed (revision 1, reviewer notes): in cascadeRans.settings, add limiter = VAN_ALBADA_EDGE and remove limiter_freeze. Evidence is prospectively registered as LS-89 attempt 157 in truth/calibration-log.yaml, method results/_spikes/opengrid-consultancy-ls89-limiter/METHOD.md. Controlled same-mesh diagnostics found that the frozen node-based Venkatakrishnan limiter makes curved wall nodes first order and creates the MUR235 mesh-dependent wall-temperature/heat sawtooth; the edge limiter removed that response on two independent mesh families and converged without a frozen limiter. Formal Azure evidence is still required. Every other contract value is retained."

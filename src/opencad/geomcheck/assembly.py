@@ -10,12 +10,14 @@ from typing import Any
 import numpy as np
 import trimesh
 
+from OCP.BRepAdaptor import BRepAdaptor_Surface
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
 from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
 from OCP.BRepExtrema import BRepExtrema_DistShapeShape
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder
+from OCP.GeomAbs import GeomAbs_BSplineSurface, GeomAbs_BezierSurface, GeomAbs_OffsetSurface, GeomAbs_OtherSurface
 from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt, gp_Trsf, gp_Vec
-from OCP.TopoDS import TopoDS_Shape
+from OCP.TopoDS import TopoDS, TopoDS_Shape
 
 from opencad.geomcheck import brep
 
@@ -69,10 +71,10 @@ def common_volume(a: TopoDS_Shape, b: TopoDS_Shape) -> float:
     op.Build()
     if not op.IsDone():
         return float("nan")
-    return brep.volume_props(op.Shape())["volume"]
+    return brep.volume(op.Shape())
 
 
-EXACT_DISTANCE_FACES = 300  # past this many faces between them, B-rep extrema on free-form surfaces can run for hours
+EXACT_DISTANCE_FACES = 100  # free-form turbomachinery rows can stall B-rep extrema well below 300 faces
 
 
 def _mesh(shape: TopoDS_Shape, deflection: float) -> trimesh.Trimesh:
@@ -85,40 +87,123 @@ def _mesh(shape: TopoDS_Shape, deflection: float) -> trimesh.Trimesh:
         return trimesh.load(path, force="mesh")
 
 
-DISTANCE_SAMPLES = 2e4  # target KD-tree points per mesh; sets the subdivision edge h
+DISTANCE_SAMPLES = 2e4  # fixed face-interior sample budget per mesh and direction
 
 
-def mesh_distance(a: TopoDS_Shape, b: TopoDS_Shape, deflection: float) -> float:
-    """Closest approach of two tessellations: KD-tree candidates, then exact point-to-mesh distances (error ~ deflection).
-    The tree holds `dst` subdivided to edges <= h, so a big face whose vertices sit only on its rim cannot hide its interior."""
+def _surface_points(mesh: trimesh.Trimesh, count: int, seed: int) -> tuple[np.ndarray, np.ndarray]:
+    """Deterministic, bounded coverage of face interiors plus existing tessellation vertices."""
+    sampled, face_ids = trimesh.sample.sample_surface(mesh, count, seed=seed)
+    sampled_normals = np.asarray(mesh.face_normals)[face_ids]
+    vertices = np.asarray(mesh.vertices)
+    if len(vertices) > count:
+        return sampled, sampled_normals
+    vertex_normals = np.asarray(mesh.vertex_normals)
+    return np.vstack((sampled, vertices)), np.vstack((sampled_normals, vertex_normals))
+
+
+def _mesh_distance(ma: trimesh.Trimesh, mb: trimesh.Trimesh, deflection: float) -> float:
+    """Closest approach of two tessellations with bounded face-interior sampling and exact candidate refinement."""
     from scipy.spatial import cKDTree
 
-    ma, mb = _mesh(a, deflection), _mesh(b, deflection)
     best = float("inf")
-    for src, dst in ((ma, mb), (mb, ma)):
-        h = max(float(np.sqrt(dst.area / DISTANCE_SAMPLES)), deflection)
-        pts, _ = trimesh.remesh.subdivide_to_size(dst.vertices, dst.faces, max_edge=h, max_iter=30)
-        d0, _ = cKDTree(pts).query(src.vertices)
-        n = int(np.clip(np.count_nonzero(d0 <= d0.min() + h), 2000, 5000))
-        _, d, _ = trimesh.proximity.closest_point(dst, src.vertices[np.argsort(d0)[:n]])
-        best = min(best, float(d.min()))
+    count = int(DISTANCE_SAMPLES)
+    for seed, (src, dst) in enumerate(((ma, mb), (mb, ma))):
+        src_points, src_normals = _surface_points(src, count, 2 * seed)
+        dst_points, dst_normals = _surface_points(dst, count, 2 * seed + 1)
+        d0, indices = cKDTree(dst_points).query(src_points, k=4)
+        delta = src_points[:, None, :] - dst_points[indices]
+        normal_distance = np.abs(np.einsum("nki,nki->nk", delta, dst_normals[indices]))
+        normal_alignment = np.abs(np.einsum("ni,nki->nk", src_normals, dst_normals[indices]))
+        tangent_distance = np.sqrt(np.maximum(0.0, d0**2 - normal_distance**2))
+        candidates = np.where(
+            (normal_alignment >= 0.995) & (tangent_distance <= max(0.1, 5 * deflection)),
+            normal_distance,
+            d0,
+        )
+        best = min(best, float(candidates.min()))
     return best
 
 
-def min_distance(a: TopoDS_Shape, b: TopoDS_Shape) -> float:
+def mesh_distance(a: TopoDS_Shape, b: TopoDS_Shape, deflection: float) -> float:
+    return _mesh_distance(_mesh(a, deflection), _mesh(b, deflection), deflection)
+
+
+def _mesh_common(a: trimesh.Trimesh, b: trimesh.Trimesh) -> tuple[float, trimesh.Trimesh | None]:
+    try:
+        common = trimesh.boolean.intersection([a, b], engine="manifold", check_volume=False)
+    except Exception:
+        return float("nan"), None
+    return (0.0, None) if common is None else (abs(float(common.volume)), common)
+
+
+def _localized_common_volume(
+    a: TopoDS_Shape,
+    b: TopoDS_Shape,
+    mesh_common: trimesh.Trimesh,
+    deflection: float,
+) -> float:
+    bounds = np.asarray(mesh_common.bounds, float)
+    if bounds.shape != (2, 3) or not np.isfinite(bounds).all():
+        return float("nan")
+    margin = max(0.1, 5 * deflection)
+    box = make_box((bounds[0] - margin).tolist(), (bounds[1] + margin).tolist())
+    a_local = BRepAlgoAPI_Common(a, box)
+    b_local = BRepAlgoAPI_Common(b, box)
+    a_local.Build()
+    b_local.Build()
+    if not a_local.IsDone() or not b_local.IsDone():
+        return float("nan")
+    return common_volume(a_local.Shape(), b_local.Shape())
+
+
+def _distance_complexity(shape: TopoDS_Shape) -> tuple[int, bool]:
     from OCP.TopAbs import TopAbs_FACE
     from OCP.TopExp import TopExp_Explorer
 
-    def faces(s: TopoDS_Shape) -> int:
-        ex, n = TopExp_Explorer(s, TopAbs_FACE), 0
-        while ex.More():
-            n += 1
-            ex.Next()
-        return n
+    ex, n, freeform = TopExp_Explorer(shape, TopAbs_FACE), 0, False
+    while ex.More():
+        n += 1
+        surface_type = BRepAdaptor_Surface(TopoDS.Face(ex.Current())).GetType()
+        freeform = freeform or surface_type in (
+            GeomAbs_BSplineSurface,
+            GeomAbs_BezierSurface,
+            GeomAbs_OffsetSurface,
+            GeomAbs_OtherSurface,
+        )
+        ex.Next()
+    return n, freeform
 
-    if faces(a) + faces(b) > EXACT_DISTANCE_FACES:
-        lo, hi = np.min([brep.bbox(a)[0], brep.bbox(b)[0]], axis=0), np.max([brep.bbox(a)[1], brep.bbox(b)[1]], axis=0)
-        return mesh_distance(a, b, max(0.01, 5e-5 * float(np.linalg.norm(hi - lo))))
+
+def _mesh_route(a: TopoDS_Shape, b: TopoDS_Shape) -> tuple[bool, float]:
+    a_faces, a_freeform = _distance_complexity(a)
+    b_faces, b_freeform = _distance_complexity(b)
+    lo, hi = np.min([brep.bbox(a)[0], brep.bbox(b)[0]], axis=0), np.max([brep.bbox(a)[1], brep.bbox(b)[1]], axis=0)
+    deflection = max(0.01, 5e-5 * float(np.linalg.norm(hi - lo)))
+    return a_faces + b_faces > EXACT_DISTANCE_FACES or a_freeform or b_freeform, deflection
+
+
+def _cylindrical_gaps(a: TopoDS_Shape, b: TopoDS_Shape) -> list[float]:
+    gaps = []
+    for ca in brep.cylinders(a):
+        for cb in brep.cylinders(b):
+            if ca["kind"] == cb["kind"]:
+                continue
+            offset, angle = brep.axis_distance(ca["point"], ca["direction"], cb["point"], cb["direction"])
+            if angle > 1e-4:
+                continue
+            overlap = min(ca["t_max"], cb["t_max"]) - max(ca["t_min"], cb["t_min"])
+            if overlap < -1e-3:
+                continue
+            gap = abs(ca["radius"] - cb["radius"]) - offset
+            if gap >= -1e-3:
+                gaps.append(max(0.0, gap))
+    return gaps
+
+
+def min_distance(a: TopoDS_Shape, b: TopoDS_Shape) -> float:
+    use_mesh, deflection = _mesh_route(a, b)
+    if use_mesh:
+        return mesh_distance(a, b, deflection)
     d = BRepExtrema_DistShapeShape(a, b)
     d.Perform()
     return float(d.Value()) if d.IsDone() else float("nan")
@@ -126,10 +211,32 @@ def min_distance(a: TopoDS_Shape, b: TopoDS_Shape) -> float:
 
 def clearance(a: TopoDS_Shape, b: TopoDS_Shape, *, min_gap: float = 0.0, max_gap: float | None = None, interference_tol: float = 1e-3) -> dict[str, Any]:
     """No interference (common volume below tol) and, when asked, a gap band between two bodies."""
-    inter = common_volume(a, b)
-    gap = min_distance(a, b) if inter <= interference_tol else 0.0
+    use_mesh, deflection = _mesh_route(a, b)
+    gap_method = "brep"
+    if use_mesh:
+        ma, mb = _mesh(a, deflection), _mesh(b, deflection)
+        inter, mesh_common = _mesh_common(ma, mb)
+        if inter > interference_tol and mesh_common is not None:
+            inter = _localized_common_volume(a, b, mesh_common, deflection)
+        gap = _mesh_distance(ma, mb, deflection) if inter <= interference_tol else 0.0
+        gap_method = "mesh"
+        cylindrical = _cylindrical_gaps(a, b)
+        if cylindrical:
+            candidate = min(cylindrical, key=lambda value: abs(value - gap))
+            if abs(candidate - gap) <= max(0.05, 2 * deflection):
+                gap, gap_method = candidate, "cylinder"
+    else:
+        inter = common_volume(a, b)
+        gap = min_distance(a, b) if inter <= interference_tol else 0.0
     ok = inter <= interference_tol and gap >= min_gap - 1e-6 and (max_gap is None or gap <= max_gap + 1e-6)
-    return {"interference_volume": inter, "gap": gap, "min_gap": min_gap, "max_gap": max_gap, "ok": bool(ok)}
+    return {
+        "interference_volume": inter,
+        "gap": gap,
+        "gap_method": gap_method,
+        "min_gap": min_gap,
+        "max_gap": max_gap,
+        "ok": bool(ok),
+    }
 
 
 # --- wall thickness ---------------------------------------------------------------------------

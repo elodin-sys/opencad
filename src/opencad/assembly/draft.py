@@ -332,15 +332,16 @@ def _changed(staged: Path, published: Path) -> bool:
 
 def revise(turn: Any, name: str, note: str, *, timeout: float | None = None) -> dict[str, Any]:
     """A revision before anything is built, from the reviewer's notes: one asm-draft turn on the drafter's thread may edit the assembly and
-    any part contract (all staged), the frames are cross-checked again, and each changed bundle is republished (its previous version kept
-    as designs/.amended-<name>-N) with that part's blockout and build results removed, so the checkpoint redoes them."""
+    any existing part contract (all staged), add modelled part intents whose contracts are drafted in a second pass, cross-check all frames,
+    and republish each changed bundle (keeping the previous version in designs/.amended-<name>-N). Changed parts lose stale blockout/build
+    results so the checkpoint redoes them."""
     from opencad.worker import orders
 
     if not (DESIGNS / name / ASSEMBLY_FILE).exists():
         return {"ok": False, "problems": [f"{DESIGNS / name} is not published; draft it first (`assembly drive {name} --stop-after draft`)"]}
     stage, results_dir = staging(name), RESULTS / name
-    designs = load_assembly(DESIGNS / name).designs()
-    everything = [name, *designs]
+    original_designs = load_assembly(DESIGNS / name).designs()
+    everything = [name, *original_designs]
     marker = results_dir / "revise-pending.json"
     done = [int(o.key.rsplit("-", 1)[1]) for o in orders.list_orders(results_dir) if re.fullmatch(r"asm-revise-\d+", o.key) and o.status != "superseded"]
     pending = load_json(marker).get("revision") if marker.exists() and stage.exists() else None
@@ -353,30 +354,77 @@ def revise(turn: Any, name: str, note: str, *, timeout: float | None = None) -> 
     msg = (f"Revision before anything is built. The reviewer read the drafted assembly `{name}`, its part contracts and their blockouts, and asks "
            f"for these changes:\n\n{note}\n\n"
            f"Edit only the staged copies: the assembly `{stage / ASSEMBLY_FILE}` and `{stage / BRIEF_FILE}`, and for a change that concerns a part, "
-           f"that part's `{CONTRACT_FILE}` and `{BRIEF_FILE}` in its staged directory ({', '.join(f'`{staging(d)}`' for d in designs)}), keeping the "
+           f"that part's `{CONTRACT_FILE}` and `{BRIEF_FILE}` in its staged directory ({', '.join(f'`{staging(d)}`' for d in original_designs)}), keeping the "
            "part's `intent` in the assembly and its contract in agreement. Keep every stated source value the notes do not correct. Record each change "
-           f"and its reason under that file's `open_questions` (\"Changed (revision {n}, reviewer notes): ...\"). Re-run `.venv/bin/python -m opencad "
+           "and its reason under that file's `open_questions`. You may add a new modelled part to the assembly: give it a unique design name and a "
+           "complete intent, but do not create its bundle; the pipeline drafts new part bundles after this turn. Do not remove an existing modelled design. "
+           f"Use the note form \"Changed (revision {n}, reviewer notes): ...\". Re-run `.venv/bin/python -m opencad "
            f"assembly check {stage} --name {name}`, and `.venv/bin/python -m opencad check-bundle <staged dir> --name <part>` for every part you "
            "touched, until each prints ok.")
     thread = drafter_thread(results_dir)
     r = turn(lambda: worker.dispatch(msg, role="asm-draft", key=f"asm-revise-{n}", results_dir=results_dir, part=name, cd=stage,
                                      run_dir=stage.parent / f".codex-draft-{name}" / f"revise-{n}", resume=thread, timeout=timeout,
-                                     add_dirs=[staging(d) for d in designs], deliverables=[stage / ASSEMBLY_FILE]))
-    cross, fixes, _ = _cross_check(turn, name, stage, designs, r.thread_id or thread, timeout=timeout, key=f"asm-revise-{n}-fix")
-    problems = cross or check_assembly_bundle(stage, name)
-    out: dict[str, Any] = {"revision": n, "worker": r.summary(), "fixes": fixes}
-    if problems:
+                                     add_dirs=[staging(d) for d in original_designs], deliverables=[stage / ASSEMBLY_FILE]))
+    revised = load_assembly(stage)
+    active_designs = revised.designs()
+    removed = sorted(set(original_designs) - set(active_designs))
+    if removed:
         for d in everything:
+            shutil.rmtree(staging(d), ignore_errors=True)
+        marker.unlink(missing_ok=True)
+        return {"revision": n, "worker": r.summary(), "ok": False,
+                "problems": [f"a pre-build revision may add modelled designs but may not remove existing design {d!r}" for d in removed]}
+
+    new_designs = [d for d in active_designs if d not in original_designs]
+    part_rounds: dict[str, list[dict[str, Any]]] = {d: [] for d in new_designs}
+    part_problems: dict[str, list[str]] = {d: ["not yet drafted"] for d in new_designs}
+    threads: dict[str, str | None] = {d: None for d in new_designs}
+    src_files = [p for p in sorted((stage / "sources").iterdir()) if p.is_file()] if (stage / "sources").is_dir() else []
+    for i in range(1, MAX_ROUNDS + 1):
+        batch = [d for d in new_designs if part_problems[d]]
+        if not batch:
+            break
+        specs = []
+        for d in batch:
+            st = _stage_part(d, src_files)
+            part = next(p for p in revised.parts if p.design == d)
+            copied = [{"path": f"sources/{p.name}", "sha256": sha256_file(st / "sources" / p.name), "suffix": p.suffix.lower()} for p in src_files]
+            brief = (draft_brief(st, d, part.intent, sources=copied, images=[], notes=part_notes(revised, d)) if threads[d] is None else
+                     "The bundle is not yet publishable. `python -m opencad check-bundle` reports:\n- " + "\n- ".join(part_problems[d])
+                     + "\nFix contract.yaml and/or brief.md in place and re-run the check until it prints ok.")
+            specs.append({"brief": brief, "role": "draft", "key": f"revision-{n}-draft-{i}", "results_dir": results_of(d), "part": d, "cd": st,
+                          "run_dir": DESIGNS / f".codex-draft-{d}" / f"revision-{n}-round-{i}", "resume": threads[d],
+                          "timeout": timeout, "deliverables": [st / CONTRACT_FILE, st / BRIEF_FILE],
+                          "budget": worker.scaled_budget("draft", len(src_files))})
+        results = turn(lambda specs=specs: worker.dispatch_many(specs))
+        for d, result in zip(batch, results):
+            threads[d] = result.thread_id or threads[d]
+            part_problems[d] = check_bundle(staging(d), d)
+            part_rounds[d].append({"round": i, "worker": result.summary(), "problems": part_problems[d]})
+    failed = {d: problems for d, problems in part_problems.items() if problems}
+    if failed:
+        for d in [*everything, *new_designs]:
+            shutil.rmtree(staging(d), ignore_errors=True)
+        marker.unlink(missing_ok=True)
+        return {"revision": n, "worker": r.summary(), "parts": part_rounds, "ok": False,
+                "problems": [f"{d}: {problem}" for d, problems in failed.items() for problem in problems]}
+
+    cross, fixes, _ = _cross_check(turn, name, stage, active_designs, r.thread_id or thread, timeout=timeout, key=f"asm-revise-{n}-fix")
+    problems = cross or check_assembly_bundle(stage, name)
+    out: dict[str, Any] = {"revision": n, "worker": r.summary(), "parts": part_rounds, "fixes": fixes}
+    if problems:
+        for d in [*everything, *new_designs]:
             shutil.rmtree(staging(d), ignore_errors=True)
         marker.unlink(missing_ok=True)
         return {**out, "ok": False, "problems": problems}
     changed, previous = [], {}
-    for d in designs:
+    for d in active_designs:
         if not _changed(staging(d), design_dir(d)):
             shutil.rmtree(staging(d))
             continue
-        previous[d] = str(_backup(d))
-        _retire(d, Path(previous[d]))
+        if (design_dir(d) / CONTRACT_FILE).exists():
+            previous[d] = str(_backup(d))
+            _retire(d, Path(previous[d]))
         publish_bundle(staging(d), d)
         for art in PART_STALE:
             p = results_of(d) / art
@@ -395,6 +443,8 @@ def revise(turn: Any, name: str, note: str, *, timeout: float | None = None) -> 
         shutil.rmtree(stage)
     marker.unlink(missing_ok=True)
     shutil.rmtree(DESIGNS / f".codex-draft-{name}", ignore_errors=True)
+    for d in new_designs:
+        shutil.rmtree(DESIGNS / f".codex-draft-{d}", ignore_errors=True)
     return {**out, "ok": True, "changed": changed, "previous": previous}
 
 

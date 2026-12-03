@@ -1,6 +1,6 @@
 # Smoke test campaign
 
-Proves this machine is ready for agentic CAD work with Zoo: CLI, REST API, MCP server, Zoo Design Studio, the Zoo skill packs in `.agents/skills/backends/zoo`, and the opt-in Codex worker (GPT-6 Astra; CAD turns go to the Cursor `cad-worker` by default), all exercised against small KCL 2 parts with analytic answers.
+Proves this machine is ready for agentic CAD work with Zoo: CLI, REST API, MCP server, Zoo Design Studio, the Zoo skill packs in `.agents/skills/backends/zoo`, and the opt-in Codex worker (ordinary CAD turns use the `cad-worker` Task), all exercised against small KCL 2 parts with analytic answers.
 
 ```bash
 python3 smoke/run.py                 # everything: 44 checks, ~1 min plus a few minutes for the two Codex tasks
@@ -9,7 +9,7 @@ python3 smoke/run.py --sections codex   # only the Codex worker
 python3 smoke/run.py --studio        # also opens smoke/parts/bracket in Zoo Design Studio
 ```
 
-Prerequisites: `zoo` CLI logged in (`zoo auth login`), `uv`/`uvx`, Python 3, `codex` CLI logged in (`codex login`) with `model = "gpt-6-astra"` in `~/.codex/config.toml`. The MCP server reads `ZOO_API_TOKEN`; the runner takes it from the environment or from `zoo auth status -t`. Every hosted execution is billed as API usage (including the ones Codex runs itself); the count is printed at the end. The codex section consumes Codex plan usage; token counts are in the evidence.
+Prerequisites: `zoo` CLI logged in (`zoo auth login`), `uv`/`uvx`, Python 3, an authenticated Codex CLI (`codex login`) with a configured model. The MCP server reads `ZOO_API_TOKEN`; the runner takes it from the environment or from `zoo auth status -t`. Every hosted execution is billed as API usage (including the ones Codex runs itself); the count is printed at the end. The codex section consumes Codex plan usage; token counts are in the evidence.
 
 ## What runs
 
@@ -21,7 +21,7 @@ Prerequisites: `zoo` CLI logged in (`zoo auth login`), `uv`/`uvx`, Python 3, `co
 | REST API | A1-A3 | `zoo api /user`, `/ping`, file API volume of the exported STEP |
 | MCP | M1-M10 | handshake, 46 tools vs `backends/zoo/zoo-tooling/mcp.md`, format/lint/mock, error surfacing, `assert`, all 126 samples mock-executed, physical properties, docs and sample search |
 | Agent loop | L1-L8 | the primer's bounded loop through MCP only: check source, execute in a session, snapshot, measure, export STEP, convert to STL, re-measure with a real density, close the session |
-| Codex worker | X1-X5 | `codex` CLI, `codex doctor` (gpt-6-astra via openai, ChatGPT auth), read-only round trip at max effort, a CAD task dispatched through `.agents/skills/codex-worker/scripts/codex_exec.py` (40 x 30 x 5 mm plate with a centred 10 mm hole, written by Codex into `smoke/out/codex/plate`, measured independently with `zoo kcl analyze`), then a resumed thread that changes the hole to 12 mm |
+| Codex worker | X1-X5 | `codex` CLI, `codex doctor` (configured model, provider and authentication), X3 read-only round trip with an explicit `max` effort override, a CAD task dispatched through `.agents/skills/codex-worker/scripts/codex_exec.py` (40 x 30 x 5 mm plate with a centred 10 mm hole, written by Codex into `smoke/out/codex/plate`, measured independently with `zoo kcl analyze`), then a resumed thread that changes the hole to 12 mm |
 
 ## Parts
 

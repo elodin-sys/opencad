@@ -1,0 +1,177 @@
+{
+  "$defs": {
+    "LengthUnit": {
+      "enum": [
+        "m"
+      ],
+      "type": "string"
+    },
+    "PlanarLoopProvenance": {
+      "properties": {
+        "authority": {
+          "type": "string"
+        },
+        "extractor": {
+          "description": "The code that cut the loop.",
+          "type": "string"
+        },
+        "input_length_unit": {
+          "description": "Unit of the loop as cut, and its scale to metres.",
+          "type": "string"
+        },
+        "input_scale_to_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "section_plane": {
+          "$ref": "#/$defs/SectionPlane"
+        },
+        "sources": {
+          "description": "The cut CAD and its role, uniquely sorted by path.",
+          "items": {
+            "$ref": "#/$defs/SourceFile"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "sources",
+        "section_plane",
+        "authority",
+        "extractor",
+        "input_length_unit",
+        "input_scale_to_m"
+      ],
+      "type": "object"
+    },
+    "Point3": {
+      "properties": {
+        "x": {
+          "format": "double",
+          "type": "number"
+        },
+        "y": {
+          "format": "double",
+          "type": "number"
+        },
+        "z": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "z"
+      ],
+      "type": "object"
+    },
+    "SectionPlane": {
+      "description": "The plane a loop was cut in, in the source's frame.",
+      "properties": {
+        "axial": {
+          "$ref": "#/$defs/Point3",
+          "description": "Unit directions of the loop's first (axial) and second (pitchwise) coordinates."
+        },
+        "normal": {
+          "$ref": "#/$defs/Point3",
+          "description": "Unit normal (the span direction)."
+        },
+        "origin_m": {
+          "$ref": "#/$defs/Point3",
+          "description": "A point of the plane (metres)."
+        },
+        "pitchwise": {
+          "$ref": "#/$defs/Point3"
+        }
+      },
+      "required": [
+        "origin_m",
+        "normal",
+        "axial",
+        "pitchwise"
+      ],
+      "type": "object"
+    },
+    "SourceFile": {
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "role": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "sha256",
+        "role"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "A closed blade section polyline with its translation pitch and inlet flow direction.",
+  "properties": {
+    "flow_direction": {
+      "description": "Unit inlet flow direction (axial, pitchwise), with a positive axial component.",
+      "items": {
+        "format": "double",
+        "type": "number"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "type": "array"
+    },
+    "length_unit": {
+      "$ref": "#/$defs/LengthUnit"
+    },
+    "name": {
+      "type": "string"
+    },
+    "pitch_m": {
+      "description": "Translation pitch along the pitchwise coordinate.",
+      "format": "double",
+      "type": "number"
+    },
+    "points_m": {
+      "description": "The loop's vertices (axial, pitchwise) in metres, the first not repeated at the end.",
+      "items": {
+        "items": {
+          "format": "double",
+          "type": "number"
+        },
+        "maxItems": 2,
+        "minItems": 2,
+        "type": "array"
+      },
+      "type": "array"
+    },
+    "provenance": {
+      "$ref": "#/$defs/PlanarLoopProvenance"
+    },
+    "schema_version": {
+      "format": "uint32",
+      "minimum": 0,
+      "type": "integer"
+    },
+    "semantic_sha256": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "schema_version",
+    "semantic_sha256",
+    "name",
+    "points_m",
+    "pitch_m",
+    "flow_direction",
+    "length_unit",
+    "provenance"
+  ],
+  "title": "PlanarLoop",
+  "type": "object"
+}

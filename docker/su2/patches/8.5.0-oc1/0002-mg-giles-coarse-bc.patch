@@ -1,0 +1,284 @@
+diff --git a/Common/include/option_structure.hpp b/Common/include/option_structure.hpp
+index 73266c7..1dd9bca 100644
+--- a/Common/include/option_structure.hpp
++++ b/Common/include/option_structure.hpp
+@@ -1107,6 +1107,18 @@ inline SST_ParsedOptions ParseSSTOptions(const SST_OPTIONS *SST_Options, unsigne
+   return SSTParsedOptions;
+ }
+ 
++/*!
++ * \brief Boundary treatment of Giles markers on the coarse multigrid levels.
++ */
++enum class MG_GILES_COARSE {
++  NONE,          /*!< \brief No boundary flux on coarse levels (the Giles flux enters only through the forcing term). */
++  FROZEN_STATE,  /*!< \brief Upwind flux against the fine level's Giles boundary state, restricted to the coarse vertices. */
++};
++static const MapType<std::string, MG_GILES_COARSE> MG_Giles_Coarse_Map = {
++  MakePair("NONE", MG_GILES_COARSE::NONE)
++  MakePair("FROZEN_STATE", MG_GILES_COARSE::FROZEN_STATE)
++};
++
+ /*!
+  * \brief Structure containing multigrid options.
+  */
+@@ -1120,6 +1132,7 @@ struct CMGOptions {
+   bool MG_Smooth_EarlyExit{false};        /*!< \brief Enable early exit for MG smoothing iterations. */
+   bool MG_Smooth_Output{false};           /*!< \brief Output compact per-cycle smoothing summary. */
+   bool MG_Implicit_Lines{false};          /*!< \brief Enable implicit-lines agglomeration from walls. */
++  MG_GILES_COARSE MG_Giles_Coarse{MG_GILES_COARSE::NONE}; /*!< \brief Giles markers on coarse levels. */
+ };
+ 
+ /*!
+diff --git a/Common/src/CConfig.cpp b/Common/src/CConfig.cpp
+index 0f7a5c6..493d668 100644
+--- a/Common/src/CConfig.cpp
++++ b/Common/src/CConfig.cpp
+@@ -1991,6 +1991,8 @@ void CConfig::SetConfig_Options() {
+   addUnsignedLongOption("MG_MIN_MESHSIZE", MGOptions.MG_Min_MeshSize, 500);
+   /*!\brief MG_IMPLICIT_LINES\n DESCRIPTION: Enable agglomeration along implicit lines from wall seeds. DEFAULT: NO \ingroup Config*/
+   addBoolOption("MG_IMPLICIT_LINES", MGOptions.MG_Implicit_Lines, false);
++  /*!\brief MG_GILES_COARSE_BC\n DESCRIPTION: Boundary condition of Giles markers on the coarse multigrid levels. OPTIONS: See \link MG_Giles_Coarse_Map \endlink. DEFAULT: NONE \ingroup Config*/
++  addEnumOption("MG_GILES_COARSE_BC", MGOptions.MG_Giles_Coarse, MG_Giles_Coarse_Map, MG_GILES_COARSE::NONE);
+ 
+   /*!\par CONFIG_CATEGORY: Spatial Discretization \ingroup Config*/
+   /*--- Options related to the spatial discretization ---*/
+@@ -4796,6 +4798,11 @@ void CConfig::SetPostprocessing(SU2_COMPONENT val_software, unsigned short val_i
+ 
+   if (Restart) Kind_MGCycle = MG_CYCLE::V;
+ 
++  if (MGOptions.MG_Giles_Coarse == MG_GILES_COARSE::FROZEN_STATE && Kind_MGCycle == MG_CYCLE::FULL) {
++    SU2_MPI::Error("MG_GILES_COARSE_BC= FROZEN_STATE needs a fine-level Giles state, which FULLMG_CYCLE does not have "
++                   "while it iterates a coarse level as the finest. Use V_CYCLE or W_CYCLE.", CURRENT_FUNCTION);
++  }
++
+   if (ContinuousAdjoint) {
+     if (Kind_Solver == MAIN_SOLVER::EULER) Kind_Solver = MAIN_SOLVER::ADJ_EULER;
+     if (Kind_Solver == MAIN_SOLVER::NAVIER_STOKES) Kind_Solver = MAIN_SOLVER::ADJ_NAVIER_STOKES;
+diff --git a/SU2_CFD/include/solvers/CEulerSolver.hpp b/SU2_CFD/include/solvers/CEulerSolver.hpp
+index 46eed00..2040928 100644
+--- a/SU2_CFD/include/solvers/CEulerSolver.hpp
++++ b/SU2_CFD/include/solvers/CEulerSolver.hpp
+@@ -606,6 +606,34 @@ public:
+                 CConfig *config,
+                 unsigned short val_marker) final;
+ 
++  /*!
++   * \brief Giles marker on a coarse multigrid level (MG_GILES_COARSE_BC= FROZEN_STATE): inviscid upwind flux,
++   *        with its Jacobian, between the coarse interior state and the boundary state restricted from the
++   *        fine level by RestrictGilesState. Vertices without a restricted state get no flux.
++   * \param[in] geometry - Geometry of the coarse level.
++   * \param[in] conv_numerics - Description of the numerical method.
++   * \param[in] config - Definition of the particular problem.
++   * \param[in] val_marker - Surface marker where the boundary condition is applied.
++   */
++  void BC_Giles_Coarse(CGeometry *geometry,
++                       CNumerics *conv_numerics,
++                       const CConfig *config,
++                       unsigned short val_marker) final;
++
++  /*!
++   * \brief Restrict the fine level's Giles boundary state (CharacPrimVar, written by BC_Giles on the finest
++   *        level or by this function on an intermediate level) to the coarse vertices of every Giles marker:
++   *        face-area weighted average of velocity, pressure and density over the children on the same marker.
++   * \param[in] geo_fine - Geometry of the fine level.
++   * \param[in] sol_fine - Solver of the fine level.
++   * \param[in] geo_coarse - Geometry of the coarse level.
++   * \param[in] config - Definition of the particular problem.
++   */
++  void RestrictGilesState(const CGeometry *geo_fine,
++                          CSolver *sol_fine,
++                          const CGeometry *geo_coarse,
++                          const CConfig *config) final;
++
+   /*!
+    * \brief Impose a subsonic inlet boundary condition.
+    * \param[in] geometry - Geometrical definition of the problem.
+diff --git a/SU2_CFD/include/solvers/CSolver.hpp b/SU2_CFD/include/solvers/CSolver.hpp
+index 6161e2f..aa58cf5 100644
+--- a/SU2_CFD/include/solvers/CSolver.hpp
++++ b/SU2_CFD/include/solvers/CSolver.hpp
+@@ -1106,6 +1106,30 @@ public:
+                                CConfig *config,
+                                unsigned short val_marker) { }
+ 
++  /*!
++   * \brief A virtual member.
++   * \param[in] geometry - Geometrical definition of the problem (a coarse multigrid level).
++   * \param[in] conv_numerics - Description of the numerical method.
++   * \param[in] config - Definition of the particular problem.
++   * \param[in] val_marker - Surface marker where the boundary condition is applied.
++   */
++  inline virtual void BC_Giles_Coarse(CGeometry *geometry,
++                                      CNumerics *conv_numerics,
++                                      const CConfig *config,
++                                      unsigned short val_marker) { }
++
++  /*!
++   * \brief A virtual member.
++   * \param[in] geo_fine - Geometry of the fine level.
++   * \param[in] sol_fine - Solver of the fine level.
++   * \param[in] geo_coarse - Geometry of the coarse level.
++   * \param[in] config - Definition of the particular problem.
++   */
++  inline virtual void RestrictGilesState(const CGeometry *geo_fine,
++                                         CSolver *sol_fine,
++                                         const CGeometry *geo_coarse,
++                                         const CConfig *config) { }
++
+   /*!
+    * \brief A virtual member.
+    * \param[in] geometry - Geometrical definition of the problem.
+diff --git a/SU2_CFD/src/integration/CIntegration.cpp b/SU2_CFD/src/integration/CIntegration.cpp
+index 21024a3..3533bb3 100644
+--- a/SU2_CFD/src/integration/CIntegration.cpp
++++ b/SU2_CFD/src/integration/CIntegration.cpp
+@@ -136,6 +136,9 @@ void CIntegration::Space_Integration(CGeometry *geometry,
+         if (iMesh == MESH_0) {
+           solver_container[MainSolver]->BC_Giles(geometry, solver_container, conv_bound_numerics, visc_bound_numerics, config, iMarker);
+         }
++        else if (config->GetMGOptions().MG_Giles_Coarse == MG_GILES_COARSE::FROZEN_STATE) {
++          solver_container[MainSolver]->BC_Giles_Coarse(geometry, conv_bound_numerics, config, iMarker);
++        }
+         break;
+       case RIEMANN_BOUNDARY:
+         /*--- TurboRiemann uses turbo geometry data only available on the fine grid. ---*/
+diff --git a/SU2_CFD/src/integration/CMultiGridIntegration.cpp b/SU2_CFD/src/integration/CMultiGridIntegration.cpp
+index cf1bcd3..c03afc9 100644
+--- a/SU2_CFD/src/integration/CMultiGridIntegration.cpp
++++ b/SU2_CFD/src/integration/CMultiGridIntegration.cpp
+@@ -508,6 +508,11 @@ void CMultiGridIntegration::MultiGrid_Cycle(CGeometry ****geometry,
+ 
+     SetRestricted_Solution(RunTime_EqSystem, solver_fine, solver_coarse, geometry_fine, geometry_coarse, config);
+ 
++    /*--- The fine Space_Integration above refreshed the fine Giles boundary state; carry it to the coarse level. ---*/
++
++    if (config->GetMGOptions().MG_Giles_Coarse == MG_GILES_COARSE::FROZEN_STATE && config->GetBoolGiles())
++      solver_coarse->RestrictGilesState(geometry_fine, solver_fine, geometry_coarse, config);
++
+     solver_coarse->Preprocessing(geometry_coarse, solver_container_coarse, config, iMesh+1, NO_RK_ITER, RunTime_EqSystem, false);
+ 
+     Space_Integration(geometry_coarse, solver_container_coarse, numerics_coarse, config, iMesh+1, NO_RK_ITER, RunTime_EqSystem);
+diff --git a/SU2_CFD/src/solvers/CEulerSolver.cpp b/SU2_CFD/src/solvers/CEulerSolver.cpp
+index c58f96c..e4c694e 100644
+--- a/SU2_CFD/src/solvers/CEulerSolver.cpp
++++ b/SU2_CFD/src/solvers/CEulerSolver.cpp
+@@ -6951,6 +6951,103 @@ void CEulerSolver::BC_Giles(CGeometry *geometry, CSolver **solver_container, CNu
+   delete [] turboVelocity;
+ }
+ 
++void CEulerSolver::RestrictGilesState(const CGeometry *geo_fine, CSolver *sol_fine,
++                                      const CGeometry *geo_coarse, const CConfig *config) {
++  SU2_ZONE_SCOPED
++
++  for (auto iMarker = 0u; iMarker < config->GetnMarker_All(); iMarker++) {
++    if (config->GetMarker_All_KindBC(iMarker) != GILES_BOUNDARY) continue;
++
++    SU2_OMP_FOR_STAT(OMP_MIN_SIZE)
++    for (auto iVertex = 0ul; iVertex < geo_coarse->nVertex[iMarker]; iVertex++) {
++      const auto Point_Coarse = geo_coarse->vertex[iMarker][iVertex]->GetNode();
++      su2double* V_coarse = CharacPrimVar[iMarker][iVertex];
++      for (auto iVar = 0u; iVar < nPrimVar; iVar++) V_coarse[iVar] = 0.0;
++      if (!geo_coarse->nodes->GetDomain(Point_Coarse)) continue;
++
++      /*--- Face-area weighted average over the children that lie on this marker and have a boundary state
++       *    (halo children and vertices BC_Giles did not visit keep a zero density and are skipped). ---*/
++
++      su2double Area = 0.0, Pressure = 0.0, Density = 0.0, Velocity[MAXNDIM] = {0.0};
++      for (auto iChildren = 0u; iChildren < geo_coarse->nodes->GetnChildren_CV(Point_Coarse); iChildren++) {
++        const auto Point_Fine = geo_coarse->nodes->GetChildren_CV(Point_Coarse, iChildren);
++        const auto Vertex_Fine = geo_fine->nodes->GetVertex(Point_Fine, iMarker);
++        if (Vertex_Fine < 0 || !geo_fine->nodes->GetDomain(Point_Fine)) continue;
++        const su2double* V_fine = sol_fine->GetCharacPrimVar(iMarker, Vertex_Fine);
++        if (V_fine[nDim+1] <= 0.0 || V_fine[nDim+2] <= 0.0) continue;
++        su2double Normal_Fine[MAXNDIM] = {0.0};
++        geo_fine->vertex[iMarker][Vertex_Fine]->GetNormal(Normal_Fine);
++        const su2double Area_Fine = GeometryToolbox::Norm(nDim, Normal_Fine);
++        Area += Area_Fine;
++        for (auto iDim = 0u; iDim < nDim; iDim++) Velocity[iDim] += Area_Fine * V_fine[iDim+1];
++        Pressure += Area_Fine * V_fine[nDim+1];
++        Density += Area_Fine * V_fine[nDim+2];
++      }
++      if (Area <= 0.0) continue;
++
++      Pressure /= Area;
++      Density /= Area;
++      su2double Velocity2 = 0.0;
++      for (auto iDim = 0u; iDim < nDim; iDim++) {
++        Velocity[iDim] /= Area;
++        Velocity2 += Velocity[iDim] * Velocity[iDim];
++      }
++
++      GetFluidModel()->SetTDState_Prho(Pressure, Density);
++      V_coarse[0] = GetFluidModel()->GetTemperature();
++      for (auto iDim = 0u; iDim < nDim; iDim++) V_coarse[iDim+1] = Velocity[iDim];
++      V_coarse[nDim+1] = Pressure;
++      V_coarse[nDim+2] = Density;
++      V_coarse[nDim+3] = GetFluidModel()->GetStaticEnergy() + Pressure / Density + 0.5 * Velocity2;
++      V_coarse[nDim+4] = GetFluidModel()->GetSoundSpeed();
++    }
++    END_SU2_OMP_FOR
++  }
++}
++
++void CEulerSolver::BC_Giles_Coarse(CGeometry *geometry, CNumerics *conv_numerics,
++                                   const CConfig *config, unsigned short val_marker) {
++  SU2_ZONE_SCOPED
++
++  const bool implicit = (config->GetKind_TimeIntScheme() == EULER_IMPLICIT);
++  const bool ideal_gas = config->GetKind_FluidModel() == STANDARD_AIR ||
++                         config->GetKind_FluidModel() == IDEAL_GAS;
++
++  SU2_OMP_FOR_DYN(OMP_MIN_SIZE)
++  for (auto iVertex = 0ul; iVertex < geometry->nVertex[val_marker]; iVertex++) {
++    const auto iPoint = geometry->vertex[val_marker][iVertex]->GetNode();
++    if (!geometry->nodes->GetDomain(iPoint)) continue;
++
++    su2double* V_boundary = CharacPrimVar[val_marker][iVertex];
++    if (V_boundary[nDim+2] <= 0.0) continue;
++
++    /*--- Normal vector for this vertex (negate for outward convention). ---*/
++
++    su2double Normal[MAXNDIM] = {0.0};
++    for (auto iDim = 0u; iDim < nDim; iDim++) Normal[iDim] = -geometry->vertex[val_marker][iVertex]->GetNormal(iDim);
++    conv_numerics->SetNormal(Normal);
++
++    GetFluidModel()->SetTDState_Prho(V_boundary[nDim+1], V_boundary[nDim+2]);
++    su2double S_boundary[8] = {0.0};
++    S_boundary[0] = GetFluidModel()->GetdPdrho_e();
++    S_boundary[1] = GetFluidModel()->GetdPde_rho();
++
++    conv_numerics->SetPrimitive(nodes->GetPrimitive(iPoint), V_boundary);
++    conv_numerics->SetSecondary(ideal_gas ? nullptr : nodes->GetSecondary(iPoint), S_boundary);
++
++    if (dynamic_grid)
++      conv_numerics->SetGridVel(geometry->nodes->GetGridVel(iPoint), geometry->nodes->GetGridVel(iPoint));
++
++    auto residual = conv_numerics->ComputeResidual(config);
++
++    LinSysRes.AddBlock(iPoint, residual);
++
++    if (implicit)
++      Jacobian.AddBlock2Diag(iPoint, residual.jacobian_i);
++  }
++  END_SU2_OMP_FOR
++}
++
+ void CEulerSolver::BC_Inlet(CGeometry *geometry, CSolver **solver_container,
+                             CNumerics *conv_numerics, CNumerics *visc_numerics,
+                             CConfig *config, unsigned short val_marker) {
+diff --git a/config_template.cfg b/config_template.cfg
+index b801ef9..b2821a0 100644
+--- a/config_template.cfg
++++ b/config_template.cfg
+@@ -1702,6 +1702,11 @@ MG_MIN_MESHSIZE= 500
+ %
+ % Enable agglomeration along implicit lines seeded from viscous walls (NO, YES)
+ MG_IMPLICIT_LINES= NO
++%
++% Boundary condition of Giles markers on the coarse levels (NONE, FROZEN_STATE).
++% NONE: no boundary flux on the coarse levels. FROZEN_STATE: an upwind flux against
++% the fine level's Giles boundary state, restricted to the coarse vertices.
++MG_GILES_COARSE_BC= NONE
+ 
+ % -------------------------- MESH SMOOTHING -----------------------------%
+ %

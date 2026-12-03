@@ -1,0 +1,47 @@
+# VKI LS89 high-pressure turbine nozzle guide vane, linear cascade: the scored reference series and their uncertainties.
+source: >-
+  Arts T., Lambert de Rouvroit M., Rutherford A. W. (1990) Aero-thermal investigation of a highly loaded transonic linear turbine
+  guide vane cascade. VKI Technical Note 174 (Appendix 1: tabulated velocity distributions; Appendix 2: tabulated heat transfer
+  distributions; section 2.6: measurement uncertainty). Text pinned as truth/raw/VKI-TN-174-text.txt; the Appendix 1 tables also
+  as the pavanakumar/LS89 transcription under truth/raw/pavanakumar-LS89.
+transcription: >-
+  scripts/transcribe_ls89_series.py writes the three CSVs from the pinned files. Isentropic Mach numbers come from the
+  pavanakumar tables; 26 of 27 (MUR43) and 25 of 27 (MUR47) values are found verbatim in the OCR text (MUR43 pressure side
+  S 33.833: the OCR dropped the value; MUR47 suction side S 33.817: the OCR reads 1.011, the table 1.006, which its own tabulated
+  pressure 0.837 bar and p01 1.596 bar reproduce). Above Mach 0.3 every tabulated Mach number matches its tabulated pressure to
+  0.0013; below it, by the leading-edge stagnation point, the printed values sit up to 0.006 lower, within the rounding of the
+  printed pressures. Heat-transfer coefficients are read from the OCR text of Appendix 2 and each matches its own wall heat flux
+  as H = q / (T01 - Tw) to 0.02 %; the two gauges printed as 0.0 (pressure side S 25.101 and 51.841, failed) are left out.
+units_note: >-
+  The pavanakumar FST.dat files give the inlet total pressure as 1.435e6 and 1.596e6 "Pa"; those are dyn/cm2: TN 174 prints
+  1.435 and 1.596 bar, the tabulated surface pressures are in bar and the outlet Reynolds number of 1e6 needs about 1.4 bar.
+series:
+  MUR43:
+    file: truth/mur43-isentropic-mach.csv
+    x: signed surface distance from the leading edge, mm (+ suction side, - pressure side)
+    y: blade isentropic Mach number, from the local wall static pressure and the inlet total pressure
+    conditions: {p01_bar: 1.435, T01_K: 420, M2_is: 0.840, Re2: 1.0e6, Tu_pct: 1.0, incidence_deg: 0.0}
+  MUR47:
+    file: truth/mur47-isentropic-mach.csv
+    x: signed surface distance from the leading edge, mm (+ suction side, - pressure side)
+    y: blade isentropic Mach number
+    conditions: {p01_bar: 1.596, T01_K: 420, M2_is: 1.020, Re2: 1.0e6, Tu_pct: 1.0, incidence_deg: 0.0}
+  MUR235:
+    file: truth/mur235-heat-transfer.csv
+    x: signed surface distance from the leading edge, mm (+ suction side, - pressure side)
+    y: wall heat-transfer coefficient H = q / (T01 - Tw), W/m2/K
+    conditions: {p01_bar: 1.828, T01_K: 413.30, p2_bar: 1.049, Tw_K: 301.15, M2_is: 0.927, Re2: 1.152e6, Tu_pct: 6.0, incidence_deg: 0.0}
+uncertainty:
+  stated: >-
+    TN 174 section 2.6, 20:1 confidence interval: pressure about +-0.5 %, temperature about +-1.5 K, heat-transfer coefficient
+    about +-5 %, integrated loss coefficient +-0.2 points, exit flow angle +-0.5 deg; repeatability of the velocity
+    distributions within 0.5 %, of the heat transfer within 1 %.
+  isentropic_mach_1sigma: 0.005
+  isentropic_mach_derivation: >-
+    Half the stated 95 % pressure band (0.25 %) on the wall static and on the inlet total pressure, combined (0.35 % on their
+    ratio), through dM/d(ln p) = (1 + 0.2 M^2) / (1.4 M): 0.003 at M 0.9, 0.0045 at M 0.6, 0.0085 at M 0.3. One value applies to
+    every point of a series; 0.005 represents the suction side and the pressure side beyond the stagnation region.
+  heat_transfer_coefficient_1sigma_relative: 0.025
+  heat_transfer_coefficient_1sigma: 12.0
+  heat_transfer_derivation: >-
+    Half the stated 5 % (95 %) band; 0.025 x 480 W/m2/K (the series mean) = 12 W/m2/K, applied to every point.

@@ -198,9 +198,9 @@ per part. `.cursor/skills/create-assembly/SKILL.md` is the full machine referenc
    ```
 
    Give the Shell call `block_until_ms: 20000`, note its PID, and run the event loop of `.cursor/skills/regress/SKILL.md`
-   section 3: `python -m opencad next --watch --pid <pid> --backend <be>`, one worker Task per `NEXT` line on its `model`
-   (all of a pass in one message), each recorded with `python -m opencad dispatch` before watching again. Roles: `asm-draft`
-   and `draft` on Opus, `blockout` on Grok. The command exits 0 when every part's blockout passed and 1 when one failed; the log
+   section 3: `python -m opencad next --watch --pid <pid> --backend <be>`, one worker Task per `NEXT` line
+   (all of a pass in one message). The `asm-draft`, `draft` and `blockout` roles inherit the coordinator's settings by default.
+   Record each agent id and actual model with `python -m opencad dispatch` before watching again. The command exits 0 when every part's blockout passed and 1 when one failed; the log
    ends with the checkpoint list (each part design, its blockout verdict and `blockout-four-ways.png`) and the build command.
    `--stop-after draft` stops after the drafts alone.
 4. **Review and report:**
@@ -216,6 +216,8 @@ per part. `.cursor/skills/create-assembly/SKILL.md` is the full machine referenc
      and any question that changes geometry;
    - per simulation, a rough cost: how many mesh levels, the finest cell size against the fluid volume, and whether it needs
      the container; CFD ladders on large domains run for hours.
+   - for a planned cloud run, include the VM size and usable cores in the draft brief. For an expensive run, plan the
+     [short diagnostic](../create-assembly/SKILL.md#cloud-cores-and-short-diagnostics) to run once representative geometry is available.
 5. **Revise** when the review asks for changes: write the notes to a markdown file and run
 
    ```bash

@@ -41,6 +41,20 @@ def test_recorded_coupon_run_passes_all_applicable_gates(tmp_path):
     assert fb["retryable_failed"] == []
 
 
+def test_worker_reported_incomplete_cannot_pass_feature_gate(tmp_path):
+    ctx = make_ctx(tmp_path)
+    model = json.loads(ctx.stage_file("model").read_text())
+    model["self_reported_incomplete"] = True
+    ctx.stage_file("model").write_text(json.dumps(model))
+
+    fb = gates.evaluate(ctx)
+    feature = next(g for g in fb["gates"] if g["id"] == "features")
+
+    assert feature["ok"] is False
+    assert feature["details"]["worker_incomplete"] is True
+    assert any("self_reported_incomplete = true" in line for line in feature["evidence"])
+
+
 def test_gates_reject_tampered_evidence(tmp_path):
     ctx = make_ctx(tmp_path)
     ins = json.loads(ctx.stage_file("inspect").read_text())

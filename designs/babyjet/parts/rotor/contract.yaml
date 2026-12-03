@@ -1,0 +1,1516 @@
+schema_version: 1
+name: babyjet-rotor
+intent: 'Own frame equals the assembly frame: origin on the axis at nominal rotor-row front z=0; +z downstream,
+  +x up, +y completes a right-handed frame, positive theta from +x toward +y. Dimensions are mm and deg. One valid
+  fused solid. Hub cylinder diameter 40, z=-5..25. Six identical flat untwisted blades at theta=0,60,120,180,240,300
+  deg: seed rectangular section chord 24 and TRUE NORMAL thickness 4, centered at z=10; chord direction (e_z-e_theta)/sqrt(2),
+  thickness direction (e_z+e_theta)/sqrt(2), so signed pitch is -45 deg from +z toward +theta. Extrude seed radially
+  over coordinate 16..51, fuse with hub and pattern, trim the entire rotor to radius 50 (diameter 100). Actual plate
+  axial envelope is 0.100505..19.899495; root corner radius 18.8149 is below hub radius 20, giving positive-volume
+  overlap. Retain six distinct blades, never a disc or hub-only substitute. Rear sleeve pocket diameter 20.5, z=5..22;
+  open rear flange pocket diameter 34.5, z=22..25. Three diameter-3.5 axial attachment holes on PCD28 at theta=0,120,240
+  deg, z=-5..22; no threads. Adapter sleeve is nominal diameter20 z=10..22, flange diameter34 z=22..25 with diameter6
+  shaft interface; flange shoulder at z=22 is an intended seating face. The rotor is rigid on drive-train; no bearing
+  or motor housing is built into it. General fabrication tolerances +/-0.5 mm and blade pitch +/-2 deg, minimum
+  as-built blade thickness3.5; nominal CAD tip diameter must reproduce the 3 mm radial gap to ID106 within0.1 mm.
+  Pocket dimensions are provisional catalog exceptions to the general tolerance: actual adapter must have at least0.3
+  mm DIAMETRAL free clearance and permit centered seating, access and positive retention. No precision fillet, airfoil,
+  twist or root-radius family. One CAD-only bladeThickness +0.25 mm regeneration check (4 to 4.25 mm; +0.5 mm
+  violates the existing interblade-gap assertion) expects volume increase 1094.888052187 mm3 with 10% relative
+  tolerance and bbox size delta [0,0.057321573804,0] mm; one valid solid, unchanged hub, pockets, attachment holes
+  and six blades. This check adds no aerodynamic, performance or hardware-release requirement. Proposed spinning
+  article is one-piece machined virgin POM, with1420
+  kg/m3 an illustrative unconfirmed density; printed fit/display rotor is not released to spin. All dimensions frozen
+  from guide sections4-5, originally inferred BabyJet choices; hardware qualification remains pending.'
+units:
+  length: mm
+  angle: deg
+material: Virgin POM, proposed; grade and batch unconfirmed
+density_kg_m3: 1420
+process: Proposed one-piece machining from virgin POM; printed copies fit/display only
+release_status: prototype
+frame:
+  origin: On the rotation axis at nominal rotor-row front z=0, identical to assembly origin; not physical hub front
+    -5 or blade front0.100505. Rigid rotorAttachment uses own-frame point [0,0,0], axis [0,0,1].
+  axes:
+    x: Up; theta0 seed radial direction and first attachment hole.
+    y: Completes right-handed frame, x cross y = z; positive theta from +x toward +y.
+    z: Downstream along hub, pockets and axial attachment holes.
+  datums:
+  - name: axis
+    description: Common hub/pocket axis x=y=0, positive +z.
+  - name: front
+    description: Hub front at z=-5, outward normal -z.
+  - name: seat
+    description: Flange seating shoulder z=22, outward +z into rear pocket.
+  - name: rear
+    description: Hub rear annular land and flange mouth z=25, outward +z.
+  - name: clocking
+    description: Theta0 along +x, first hole axis [14,0,z]; theta increases toward +y.
+envelope:
+  min:
+  - -50
+  - -47.3938283277
+  - -5
+  max:
+  - 50
+  - 47.3938283277
+  - 25
+  tolerance: 0.05
+parameters:
+- name: hubDiameter
+  value: 40
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  source: sources/babyjet_design_and_implementation_guide.md, sections 4-5 and dispatched intent; frozen dimensions
+    originally inferred as BabyJet choices (design-decisions.md, Source and provenance).
+  description: Hub outside diameter.
+- name: hubFrontZ
+  value: -5
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  source: sources/babyjet_design_and_implementation_guide.md, sections 4-5 and dispatched intent; frozen dimensions
+    originally inferred as BabyJet choices (design-decisions.md, Source and provenance).
+  description: Upstream hub face.
+- name: hubRearZ
+  value: 25
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  source: sources/babyjet_design_and_implementation_guide.md, sections 4-5 and dispatched intent; frozen dimensions
+    originally inferred as BabyJet choices (design-decisions.md, Source and provenance).
+  description: Downstream hub face and flange-pocket mouth.
+- name: bladeCount
+  value: 6
+  unit: ''
+  provenance: stated
+  tolerance: 0.01
+  source: sources/babyjet_design_and_implementation_guide.md, sections 4-5 and dispatched intent; frozen dimensions
+    originally inferred as BabyJet choices (design-decisions.md, Source and provenance).
+  description: Exactly six identical fused blades; integral count.
+- name: bladeChord
+  value: 24
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  source: sources/babyjet_design_and_implementation_guide.md, sections 4-5 and dispatched intent; frozen dimensions
+    originally inferred as BabyJet choices (design-decisions.md, Source and provenance).
+  description: Section chord along its inclined direction.
+- name: bladeThickness
+  value: 4
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  source: sources/babyjet_design_and_implementation_guide.md, sections 4-5 and dispatched intent; frozen dimensions
+    originally inferred as BabyJet choices (design-decisions.md, Source and provenance).
+  description: TRUE NORMAL thickness, not axial or tangential thickness.
+  edit_test:
+    delta: 0.25
+    expect:
+      volume_delta: 1094.888052187
+      direction: increase
+      bbox_delta: [0, 0.057321573804, 0]
+      tolerance_rel: 0.1
+- name: bladePitch
+  value: -45
+  unit: deg
+  provenance: stated
+  tolerance: 0.1
+  source: sources/babyjet_design_and_implementation_guide.md, sections 4-5 and dispatched intent; frozen dimensions
+    originally inferred as BabyJet choices (design-decisions.md, Source and provenance).
+  description: Signed chord angle from +z toward +theta; no twist.
+- name: bladeCenterZ
+  value: 10
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  source: sources/babyjet_design_and_implementation_guide.md, sections 4-5 and dispatched intent; frozen dimensions
+    originally inferred as BabyJet choices (design-decisions.md, Source and provenance).
+  description: Section centre axial station.
+- name: bladeRootCoordinate
+  value: 16
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  source: sources/babyjet_design_and_implementation_guide.md, sections 4-5 and dispatched intent; frozen dimensions
+    originally inferred as BabyJet choices (design-decisions.md, Source and provenance).
+  description: Inner radial extrusion coordinate before fusion.
+- name: bladeTipCoordinate
+  value: 51
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  source: sources/babyjet_design_and_implementation_guide.md, sections 4-5 and dispatched intent; frozen dimensions
+    originally inferred as BabyJet choices (design-decisions.md, Source and provenance).
+  description: Outer radial extrusion coordinate before trim.
+- name: bladeStartAngle
+  value: 0
+  unit: deg
+  provenance: stated
+  tolerance: 0.1
+  source: sources/babyjet_design_and_implementation_guide.md, sections 4-5 and dispatched intent; frozen dimensions
+    originally inferred as BabyJet choices (design-decisions.md, Source and provenance).
+  description: Seed blade along +x.
+- name: tipDiameter
+  value: 100
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  source: sources/babyjet_design_and_implementation_guide.md, sections 4-5 and dispatched intent; frozen dimensions
+    originally inferred as BabyJet choices (design-decisions.md, Source and provenance).
+  description: Final cylindrical trim and swept diameter.
+- name: sleevePocketDiameter
+  value: 20.5
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  source: sources/babyjet_design_and_implementation_guide.md, sections 4-5 and dispatched intent; frozen dimensions
+    originally inferred as BabyJet choices (design-decisions.md, Source and provenance).
+  description: Provisional catalog exception to general fabrication tolerance.
+- name: sleevePocketFrontZ
+  value: 5
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  source: sources/babyjet_design_and_implementation_guide.md, sections 4-5 and dispatched intent; frozen dimensions
+    originally inferred as BabyJet choices (design-decisions.md, Source and provenance).
+  description: Blind sleeve floor, opening downstream.
+- name: flangePocketDiameter
+  value: 34.5
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  source: sources/babyjet_design_and_implementation_guide.md, sections 4-5 and dispatched intent; frozen dimensions
+    originally inferred as BabyJet choices (design-decisions.md, Source and provenance).
+  description: Provisional open rear counterbore.
+- name: flangeShoulderZ
+  value: 22
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  source: sources/babyjet_design_and_implementation_guide.md, sections 4-5 and dispatched intent; frozen dimensions
+    originally inferred as BabyJet choices (design-decisions.md, Source and provenance).
+  description: Intended flange seating face and sleeve-pocket rear.
+- name: attachmentHoleDiameter
+  value: 3.5
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  source: sources/babyjet_design_and_implementation_guide.md, sections 4-5 and dispatched intent; frozen dimensions
+    originally inferred as BabyJet choices (design-decisions.md, Source and provenance).
+  description: Plain axial M3 clearance holes; no threads.
+- name: attachmentPcd
+  value: 28
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  source: sources/babyjet_design_and_implementation_guide.md, sections 4-5 and dispatched intent; frozen dimensions
+    originally inferred as BabyJet choices (design-decisions.md, Source and provenance).
+  description: Attachment pitch-circle diameter.
+- name: attachmentCount
+  value: 3
+  unit: ''
+  provenance: stated
+  tolerance: 0.01
+  source: sources/babyjet_design_and_implementation_guide.md, sections 4-5 and dispatched intent; frozen dimensions
+    originally inferred as BabyJet choices (design-decisions.md, Source and provenance).
+  description: Exactly three holes; integral count.
+- name: attachmentStartAngle
+  value: 0
+  unit: deg
+  provenance: stated
+  tolerance: 0.1
+  source: sources/babyjet_design_and_implementation_guide.md, sections 4-5 and dispatched intent; frozen dimensions
+    originally inferred as BabyJet choices (design-decisions.md, Source and provenance).
+  description: First hole along +x.
+- name: hubLength
+  value: 30
+  unit: mm
+  provenance: derived
+  tolerance: 0.01
+  source: sources/babyjet_design_and_implementation_guide.md, sections 4-5.
+  formula: hubRearZ - hubFrontZ
+  description: Overall axial length.
+- name: bladeRadialSpan
+  value: 35
+  unit: mm
+  provenance: derived
+  tolerance: 0.01
+  source: sources/babyjet_design_and_implementation_guide.md, sections 4-5.
+  formula: bladeTipCoordinate - bladeRootCoordinate
+  description: Untrimmed extrusion length.
+- name: bladeSpacing
+  value: 60
+  unit: deg
+  provenance: derived
+  tolerance: 0.01
+  source: sources/babyjet_design_and_implementation_guide.md, sections 4-5.
+  formula: 360 / bladeCount
+  description: Blade step; not complete-part rotational symmetry.
+- name: attachmentSpacing
+  value: 120
+  unit: deg
+  provenance: derived
+  tolerance: 0.01
+  source: sources/babyjet_design_and_implementation_guide.md, sections 4-5.
+  formula: 360 / attachmentCount
+  description: Hole pattern step.
+- name: bladeAxialProjection
+  value: 19.79898987322333
+  unit: mm
+  provenance: derived
+  tolerance: 0.01
+  source: sources/babyjet_design_and_implementation_guide.md, sections 4-5.
+  formula: (bladeChord + bladeThickness) / sqrt(2)
+  description: Axial projection at fixed -45deg pitch.
+- name: bladeFrontZ
+  value: 0.10050506338833
+  unit: mm
+  provenance: derived
+  tolerance: 0.01
+  source: sources/babyjet_design_and_implementation_guide.md, sections 4-5.
+  formula: bladeCenterZ - bladeAxialProjection / 2
+  description: Actual front plate envelope.
+- name: bladeRearZ
+  value: 19.89949493661167
+  unit: mm
+  provenance: derived
+  tolerance: 0.01
+  source: sources/babyjet_design_and_implementation_guide.md, sections 4-5.
+  formula: bladeCenterZ + bladeAxialProjection / 2
+  description: Actual rear plate envelope.
+- name: rootCornerRadius
+  value: 18.8148877222
+  unit: mm
+  provenance: derived
+  tolerance: 0.01
+  source: sources/babyjet_design_and_implementation_guide.md, sections 4-5.
+  formula: sqrt(bladeRootCoordinate**2 + (bladeAxialProjection / 2)**2)
+  description: Largest inner corner radius at fixed -45deg pitch; below hub radius20.
+features:
+- id: hub
+  kind: extrude
+  description: Diameter40 cylinder z-5..25, fused to six blades before subtracting pockets/holes.
+  parameters:
+  - hubDiameter
+  - hubFrontZ
+  - hubRearZ
+  - hubLength
+  verify:
+  - method: cylinder
+    cylinder: hubOuter
+  - method: face
+    face: hubFront
+  - method: face
+    face: hubRearLand
+  - method: solid
+    points:
+    - - 0
+      - 0
+      - 0
+  - method: section
+    section: frontWeb
+- id: seedBlade
+  kind: extrude
+  description: 'Section24x4 at z10: chord=(ez-eTheta)/sqrt2 and true-normal thickness direction=(ez+eTheta)/sqrt2.
+    Radial coordinate16..51; positive-volume hub overlap. Flat, untwisted.'
+  parameters:
+  - bladeChord
+  - bladeThickness
+  - bladePitch
+  - bladeCenterZ
+  - bladeRootCoordinate
+  - bladeTipCoordinate
+  - bladeRadialSpan
+  - bladeAxialProjection
+  - bladeFrontZ
+  - bladeRearZ
+  - rootCornerRadius
+  verify:
+  - method: section
+    section: seedRectangle
+  - method: dimension
+    dimension: spanY
+  - method: plane
+    plane: blade0ThicknessPlus
+  - method: plane
+    plane: blade0ThicknessMinus
+  - method: plane
+    plane: blade0ChordPlus
+  - method: plane
+    plane: blade0ChordMinus
+  - method: solid
+    points: &id022
+    - - 35.0
+      - -5.0
+      - 15
+    - - 21.830127019
+      - 27.810889132
+      - 15
+    - - -13.169872981
+      - 32.810889132
+      - 15
+    - - -35.0
+      - 5.0
+      - 15
+    - - -21.830127019
+      - -27.810889132
+      - 15
+    - - 13.169872981
+      - -32.810889132
+      - 15
+    - - 35.0
+      - 5.0
+      - 5
+    - - 13.169872981
+      - 32.810889132
+      - 5
+    - - -21.830127019
+      - 27.810889132
+      - 5
+    - - -35.0
+      - -5.0
+      - 5
+    - - -13.169872981
+      - -32.810889132
+      - 5
+    - - 21.830127019
+      - -27.810889132
+      - 5
+  - method: void
+    points: &id023
+    - - 35.0
+      - 5.0
+      - 15
+    - - 13.169872981
+      - 32.810889132
+      - 15
+    - - -21.830127019
+      - 27.810889132
+      - 15
+    - - -35.0
+      - -5.0
+      - 15
+    - - -13.169872981
+      - -32.810889132
+      - 15
+    - - 21.830127019
+      - -27.810889132
+      - 15
+    - - 35.0
+      - -5.0
+      - 5
+    - - 21.830127019
+      - 27.810889132
+      - 5
+    - - -13.169872981
+      - 32.810889132
+      - 5
+    - - -35.0
+      - 5.0
+      - 5
+    - - -21.830127019
+      - -27.810889132
+      - 5
+    - - 13.169872981
+      - -32.810889132
+      - 5
+- id: sixBlades
+  kind: pattern
+  count: 6
+  description: Exactly six identical fused blades at theta0,60,120,180,240,300. Independent three-island sections
+    and six interblade voids reject disc or hub-only substitutes.
+  parameters:
+  - bladeCount
+  - bladeStartAngle
+  - bladeSpacing
+  verify:
+  - method: count
+    section: positiveBladeCount
+    count: 3
+  - method: count
+    section: negativeBladeCount
+    count: 3
+  - method: solid
+    points:
+    - &id004
+      - 35.0
+      - 0.0
+      - 10
+    - &id005
+      - 17.5
+      - 30.310889132
+      - 10
+    - &id006
+      - -17.5
+      - 30.310889132
+      - 10
+    - &id007
+      - -35.0
+      - 0.0
+      - 10
+    - &id008
+      - -17.5
+      - -30.310889132
+      - 10
+    - &id009
+      - 17.5
+      - -30.310889132
+      - 10
+    - &id010
+      - 18.0
+      - 0.0
+      - 10
+    - &id011
+      - 9.0
+      - 15.588457268
+      - 10
+    - &id012
+      - -9.0
+      - 15.588457268
+      - 10
+    - &id013
+      - -18.0
+      - 0.0
+      - 10
+    - &id014
+      - -9.0
+      - -15.588457268
+      - 10
+    - &id015
+      - 9.0
+      - -15.588457268
+      - 10
+    - &id016
+      - 48.0
+      - 0.0
+      - 10
+    - &id017
+      - 24.0
+      - 41.569219382
+      - 10
+    - &id018
+      - -24.0
+      - 41.569219382
+      - 10
+    - &id019
+      - -48.0
+      - 0.0
+      - 10
+    - &id020
+      - -24.0
+      - -41.569219382
+      - 10
+    - &id021
+      - 24.0
+      - -41.569219382
+      - 10
+  - method: void
+    points: &id024
+    - - 30.310889132
+      - 17.5
+      - 10
+    - - 0.0
+      - 35.0
+      - 10
+    - - -30.310889132
+      - 17.5
+      - 10
+    - - -30.310889132
+      - -17.5
+      - 10
+    - - -0.0
+      - -35.0
+      - 10
+    - - 30.310889132
+      - -17.5
+      - 10
+- id: tipTrim
+  kind: cut
+  description: Trim entire fused rotor to radius50; nominal3 radial gap to ID106. Static y span differs from swept
+    diameter.
+  parameters:
+  - tipDiameter
+  verify:
+  - method: bbox
+  - method: cylinder
+    cylinder: bladeTipTrim
+  - method: dimension
+    dimension: tipSpanX
+- id: sleevePocket
+  kind: pocket
+  description: Diameter20.5 z5..22, blind floor with outward +z normal; opens downstream. Provisional catalog-clearance
+    exception.
+  parameters:
+  - sleevePocketDiameter
+  - sleevePocketFrontZ
+  - flangeShoulderZ
+  verify:
+  - method: cylinder
+    cylinder: sleevePocket
+  - method: face
+    face: sleeveFloor
+  - method: section
+    section: sleeveOnly
+  - method: void
+    points:
+    - - 0
+      - 0
+      - 10
+- id: flangePocket
+  kind: pocket
+  description: Diameter34.5 z22..25, open rear; flange shoulder z22 is an intended seat for nominal diameter34 flange.
+  parameters:
+  - flangePocketDiameter
+  - flangeShoulderZ
+  - hubRearZ
+  verify:
+  - method: cylinder
+    cylinder: flangePocket
+  - method: face
+    face: flangeSeat
+  - method: section
+    section: flangeOpen
+  - method: void
+    points:
+    - - 6.5
+      - 11.258330249
+      - 23.5
+- id: attachmentHoles
+  kind: hole
+  count: 3
+  description: Three diameter3.5 axial holes on PCD28, theta0/120/240, z-5..22; plain holes, no threads.
+  parameters:
+  - attachmentHoleDiameter
+  - attachmentPcd
+  - attachmentCount
+  - attachmentStartAngle
+  - attachmentSpacing
+  - hubFrontZ
+  - flangeShoulderZ
+  verify:
+  - method: cylinder
+    cylinder: attachment0
+  - method: cylinder
+    cylinder: attachment120
+  - method: cylinder
+    cylinder: attachment240
+  - method: void
+    points: &id025
+    - &id001
+      - 14.0
+      - 0.0
+      - 0
+    - &id002
+      - -7.0
+      - 12.124355653
+      - 0
+    - &id003
+      - -7.0
+      - -12.124355653
+      - 0
+  - method: section
+    section: frontWeb
+interfaces:
+- name: rotorAttachment
+  description: Rigid attachment to drive-train at origin axis+z. Only assembly drive-train has a revolute joint;
+    no bearing/housing is modelled in rotor.
+  must_not_change: true
+  checks:
+  - hubOuter
+  - hubFront
+  - hubRearLand
+  - sleevePocket
+  - attachment0
+  - attachment120
+  - attachment240
+- name: adapterSeat
+  description: Provisional concentric pocket/attachment pattern and intended z22 shoulder contact; actual >=0.3mm
+    diametral clearance, access and retention pending.
+  must_not_change: true
+  checks:
+  - sleevePocket
+  - flangePocket
+  - sleeveFloor
+  - flangeSeat
+  - sleeveDepth
+  - flangeDepth
+  - attachment0
+  - attachment120
+  - attachment240
+- name: tipEnvelope
+  description: Radius50 swept envelope in ID106 bore, nominal3mm radial gap +/-0.1mm digitally.
+  must_not_change: true
+  checks:
+  - bladeTipTrim
+  - tipSpanX
+  - spanY
+  - axialSpan
+- name: bladePattern
+  description: Preserve the six-blade topology during the CAD-only thickness edit; the two existing sections
+    each retain three disjoint loops and zero holes. Their areas may respond to thickness.
+  must_not_change: true
+  checks:
+  - positiveBladeCount
+  - negativeBladeCount
+acceptance:
+  bbox_tolerance: 0.05
+  volume:
+    expected: 46007.721709744
+    tolerance_rel: 0.1
+    provenance: derived
+    note: Broad sanity check, not tuned volume target. V=pi*20^2*30+6*integral(L(u)*(sqrt(50^2-u^2)-sqrt(20^2-u^2)),u=-U..U)-pi*10.25^2*17-pi*17.25^2*3-3*pi*1.75^2*27;
+      U=14/sqrt2; L=4sqrt2 for abs(u)<=10/sqrt2, otherwise2*(U-abs(u)). See brief5.
+  surface_area:
+    expected: 18774.556312753
+    tolerance_rel: 0.1
+    provenance: derived
+    note: Hub surface + six exposed planar/tip patches - hidden hub patches + pocket/hole walls - bolt-mouth discs;
+      explicit integral and arithmetic in brief5.
+  center_of_mass:
+    expected:
+    - 0
+    - 0
+    - 8.7756396001
+    tolerance: 0.5
+    provenance: derived
+  solid_count: 1
+  sections:
+  - id: frontWeb
+    plane: z
+    at: -2
+    expect:
+      area: 1227.773678931
+      area_tolerance_rel: 0.05
+      loops: 1
+      holes: 3
+    description: Hub ahead of sleeve floor; three holes.
+  - id: rowMid
+    plane: z
+    at: 10
+    expect:
+      area: 1917.307912937
+      area_tolerance_rel: 0.05
+      loops: 1
+      holes: 4
+    description: Fused six-arm section with sleeve and three holes.
+  - id: sleeveOnly
+    plane: z
+    at: 21
+    expect:
+      area: 897.710100763
+      area_tolerance_rel: 0.05
+      loops: 1
+      holes: 4
+    description: Hub above blades, with sleeve and three holes.
+  - id: flangeOpen
+    plane: z
+    at: 23.5
+    expect:
+      area: 321.816897452
+      area_tolerance_rel: 0.05
+      loops: 1
+      holes: 1
+    description: Open rear flange annulus.
+  - id: positiveBladeCount
+    plane: x
+    at: 30
+    expect:
+      area: 152.670801691
+      area_tolerance_rel: 0.05
+      loops: 3
+      holes: 0
+    description: Three disjoint blades theta0,60,300 outside hub.
+  - id: negativeBladeCount
+    plane: x
+    at: -30
+    expect:
+      area: 152.670801691
+      area_tolerance_rel: 0.05
+      loops: 3
+      holes: 0
+    description: Three disjoint blades theta180,120,240 outside hub.
+  - id: seedRectangle
+    plane: x
+    at: 35
+    expect:
+      area: 96
+      area_tolerance_rel: 0.05
+      loops: 1
+      holes: 0
+    description: Full 24x4 true-normal seed rectangle.
+  faces:
+  - name: hubFront
+    plane: z
+    at: -5
+    normal: '-'
+    area: 1227.773678931
+    area_tolerance_rel: 0.03
+    tolerance: 0.05
+    center:
+    - 0
+    - 0
+    mode: one
+  - name: sleeveFloor
+    plane: z
+    at: 5
+    normal: +
+    area: 330.063578168
+    area_tolerance_rel: 0.03
+    tolerance: 0.05
+    center:
+    - 0
+    - 0
+    mode: one
+  - name: flangeSeat
+    plane: z
+    at: 22
+    normal: +
+    area: 575.893203311
+    area_tolerance_rel: 0.03
+    tolerance: 0.05
+    center:
+    - 0
+    - 0
+    mode: one
+  - name: hubRearLand
+    plane: z
+    at: 25
+    normal: +
+    area: 321.816897452
+    area_tolerance_rel: 0.03
+    tolerance: 0.05
+    center:
+    - 0
+    - 0
+    mode: one
+  cylinders:
+  - name: hubOuter
+    point:
+    - 0
+    - 0
+    - 0
+    direction:
+    - 0
+    - 0
+    - 1
+    kind: pin
+    diameter: 40
+    radius_tolerance: 0.05
+    axis_tolerance: 0.05
+    length: 30
+    length_tolerance: 0.05
+    t_range:
+    - -5
+    - 25
+    description: External hub cylinder interrupted by fused blades.
+  - name: bladeTipTrim
+    point:
+    - 0
+    - 0
+    - 0
+    direction:
+    - 0
+    - 0
+    - 1
+    kind: pin
+    diameter: 100
+    radius_tolerance: 0.05
+    axis_tolerance: 0.05
+    length: 19.79898987322334
+    length_tolerance: 0.05
+    t_range:
+    - 0.10050506338833
+    - 19.89949493661167
+    description: Six partial cylindrical tip patches on common radius50, not a disc.
+  - name: sleevePocket
+    point:
+    - 0
+    - 0
+    - 0
+    direction:
+    - 0
+    - 0
+    - 1
+    kind: hole
+    diameter: 20.5
+    radius_tolerance: 0.05
+    axis_tolerance: 0.05
+    length: 17
+    length_tolerance: 0.05
+    t_range:
+    - 5
+    - 22
+    description: Blind rear sleeve pocket.
+  - name: flangePocket
+    point:
+    - 0
+    - 0
+    - 0
+    direction:
+    - 0
+    - 0
+    - 1
+    kind: hole
+    diameter: 34.5
+    radius_tolerance: 0.05
+    axis_tolerance: 0.05
+    length: 3
+    length_tolerance: 0.05
+    t_range:
+    - 22
+    - 25
+    description: Open rear counterbore with shoulder at z22.
+  - name: attachment0
+    point: *id001
+    direction:
+    - 0
+    - 0
+    - 1
+    kind: hole
+    diameter: 3.5
+    radius_tolerance: 0.05
+    axis_tolerance: 0.05
+    length: 27
+    length_tolerance: 0.05
+    t_range:
+    - -5
+    - 22
+    description: Plain attachment hole at theta0 on PCD28.
+  - name: attachment120
+    point: *id002
+    direction:
+    - 0
+    - 0
+    - 1
+    kind: hole
+    diameter: 3.5
+    radius_tolerance: 0.05
+    axis_tolerance: 0.05
+    length: 27
+    length_tolerance: 0.05
+    t_range:
+    - -5
+    - 22
+    description: Plain attachment hole at theta120 on PCD28.
+  - name: attachment240
+    point: *id003
+    direction:
+    - 0
+    - 0
+    - 1
+    kind: hole
+    diameter: 3.5
+    radius_tolerance: 0.05
+    axis_tolerance: 0.05
+    length: 27
+    length_tolerance: 0.05
+    t_range:
+    - -5
+    - 22
+    description: Plain attachment hole at theta240 on PCD28.
+  planes:
+  - name: blade0ThicknessPlus
+    point:
+    - 35.0
+    - 1.414213562
+    - 11.414213562
+    normal:
+    - -0.0
+    - 0.707106781187
+    - 0.707106781187
+    tolerance: 0.05
+    angle_tolerance_deg: 2
+    description: Blade theta0, thickness boundary; outward plus normal at fixed -45deg pitch.
+  - name: blade0ThicknessMinus
+    point:
+    - 35.0
+    - -1.414213562
+    - 8.585786438
+    normal:
+    - 0.0
+    - -0.707106781187
+    - -0.707106781187
+    tolerance: 0.05
+    angle_tolerance_deg: 2
+    description: Blade theta0, thickness boundary; outward minus normal at fixed -45deg pitch.
+  - name: blade0ChordPlus
+    point:
+    - 35.0
+    - -8.485281374
+    - 18.485281374
+    normal:
+    - 0.0
+    - -0.707106781187
+    - 0.707106781187
+    tolerance: 0.05
+    angle_tolerance_deg: 2
+    description: Blade theta0, chord boundary; outward plus normal at fixed -45deg pitch.
+  - name: blade0ChordMinus
+    point:
+    - 35.0
+    - 8.485281374
+    - 1.514718626
+    normal:
+    - -0.0
+    - 0.707106781187
+    - -0.707106781187
+    tolerance: 0.05
+    angle_tolerance_deg: 2
+    description: Blade theta0, chord boundary; outward minus normal at fixed -45deg pitch.
+  - name: blade60ThicknessPlus
+    point:
+    - 16.275255129
+    - 31.017995914
+    - 11.414213562
+    normal:
+    - -0.612372435696
+    - 0.353553390593
+    - 0.707106781187
+    tolerance: 0.05
+    angle_tolerance_deg: 2
+    description: Blade theta60, thickness boundary; outward plus normal at fixed -45deg pitch.
+  - name: blade60ThicknessMinus
+    point:
+    - 18.724744871
+    - 29.603782351
+    - 8.585786438
+    normal:
+    - 0.612372435696
+    - -0.353553390593
+    - -0.707106781187
+    tolerance: 0.05
+    angle_tolerance_deg: 2
+    description: Blade theta60, thickness boundary; outward minus normal at fixed -45deg pitch.
+  - name: blade60ChordPlus
+    point:
+    - 24.848469228
+    - 26.068248445
+    - 18.485281374
+    normal:
+    - 0.612372435696
+    - -0.353553390593
+    - 0.707106781187
+    tolerance: 0.05
+    angle_tolerance_deg: 2
+    description: Blade theta60, chord boundary; outward plus normal at fixed -45deg pitch.
+  - name: blade60ChordMinus
+    point:
+    - 10.151530772
+    - 34.55352982
+    - 1.514718626
+    normal:
+    - -0.612372435696
+    - 0.353553390593
+    - -0.707106781187
+    tolerance: 0.05
+    angle_tolerance_deg: 2
+    description: Blade theta60, chord boundary; outward minus normal at fixed -45deg pitch.
+  - name: blade120ThicknessPlus
+    point:
+    - -18.724744871
+    - 29.603782351
+    - 11.414213562
+    normal:
+    - -0.612372435696
+    - -0.353553390593
+    - 0.707106781187
+    tolerance: 0.05
+    angle_tolerance_deg: 2
+    description: Blade theta120, thickness boundary; outward plus normal at fixed -45deg pitch.
+  - name: blade120ThicknessMinus
+    point:
+    - -16.275255129
+    - 31.017995914
+    - 8.585786438
+    normal:
+    - 0.612372435696
+    - 0.353553390593
+    - -0.707106781187
+    tolerance: 0.05
+    angle_tolerance_deg: 2
+    description: Blade theta120, thickness boundary; outward minus normal at fixed -45deg pitch.
+  - name: blade120ChordPlus
+    point:
+    - -10.151530772
+    - 34.55352982
+    - 18.485281374
+    normal:
+    - 0.612372435696
+    - 0.353553390593
+    - 0.707106781187
+    tolerance: 0.05
+    angle_tolerance_deg: 2
+    description: Blade theta120, chord boundary; outward plus normal at fixed -45deg pitch.
+  - name: blade120ChordMinus
+    point:
+    - -24.848469228
+    - 26.068248445
+    - 1.514718626
+    normal:
+    - -0.612372435696
+    - -0.353553390593
+    - -0.707106781187
+    tolerance: 0.05
+    angle_tolerance_deg: 2
+    description: Blade theta120, chord boundary; outward minus normal at fixed -45deg pitch.
+  - name: blade180ThicknessPlus
+    point:
+    - -35.0
+    - -1.414213562
+    - 11.414213562
+    normal:
+    - -0.0
+    - -0.707106781187
+    - 0.707106781187
+    tolerance: 0.05
+    angle_tolerance_deg: 2
+    description: Blade theta180, thickness boundary; outward plus normal at fixed -45deg pitch.
+  - name: blade180ThicknessMinus
+    point:
+    - -35.0
+    - 1.414213562
+    - 8.585786438
+    normal:
+    - 0.0
+    - 0.707106781187
+    - -0.707106781187
+    tolerance: 0.05
+    angle_tolerance_deg: 2
+    description: Blade theta180, thickness boundary; outward minus normal at fixed -45deg pitch.
+  - name: blade180ChordPlus
+    point:
+    - -35.0
+    - 8.485281374
+    - 18.485281374
+    normal:
+    - 0.0
+    - 0.707106781187
+    - 0.707106781187
+    tolerance: 0.05
+    angle_tolerance_deg: 2
+    description: Blade theta180, chord boundary; outward plus normal at fixed -45deg pitch.
+  - name: blade180ChordMinus
+    point:
+    - -35.0
+    - -8.485281374
+    - 1.514718626
+    normal:
+    - -0.0
+    - -0.707106781187
+    - -0.707106781187
+    tolerance: 0.05
+    angle_tolerance_deg: 2
+    description: Blade theta180, chord boundary; outward minus normal at fixed -45deg pitch.
+  - name: blade240ThicknessPlus
+    point:
+    - -16.275255129
+    - -31.017995914
+    - 11.414213562
+    normal:
+    - 0.612372435696
+    - -0.353553390593
+    - 0.707106781187
+    tolerance: 0.05
+    angle_tolerance_deg: 2
+    description: Blade theta240, thickness boundary; outward plus normal at fixed -45deg pitch.
+  - name: blade240ThicknessMinus
+    point:
+    - -18.724744871
+    - -29.603782351
+    - 8.585786438
+    normal:
+    - -0.612372435696
+    - 0.353553390593
+    - -0.707106781187
+    tolerance: 0.05
+    angle_tolerance_deg: 2
+    description: Blade theta240, thickness boundary; outward minus normal at fixed -45deg pitch.
+  - name: blade240ChordPlus
+    point:
+    - -24.848469228
+    - -26.068248445
+    - 18.485281374
+    normal:
+    - -0.612372435696
+    - 0.353553390593
+    - 0.707106781187
+    tolerance: 0.05
+    angle_tolerance_deg: 2
+    description: Blade theta240, chord boundary; outward plus normal at fixed -45deg pitch.
+  - name: blade240ChordMinus
+    point:
+    - -10.151530772
+    - -34.55352982
+    - 1.514718626
+    normal:
+    - 0.612372435696
+    - -0.353553390593
+    - -0.707106781187
+    tolerance: 0.05
+    angle_tolerance_deg: 2
+    description: Blade theta240, chord boundary; outward minus normal at fixed -45deg pitch.
+  - name: blade300ThicknessPlus
+    point:
+    - 18.724744871
+    - -29.603782351
+    - 11.414213562
+    normal:
+    - 0.612372435696
+    - 0.353553390593
+    - 0.707106781187
+    tolerance: 0.05
+    angle_tolerance_deg: 2
+    description: Blade theta300, thickness boundary; outward plus normal at fixed -45deg pitch.
+  - name: blade300ThicknessMinus
+    point:
+    - 16.275255129
+    - -31.017995914
+    - 8.585786438
+    normal:
+    - -0.612372435696
+    - -0.353553390593
+    - -0.707106781187
+    tolerance: 0.05
+    angle_tolerance_deg: 2
+    description: Blade theta300, thickness boundary; outward minus normal at fixed -45deg pitch.
+  - name: blade300ChordPlus
+    point:
+    - 10.151530772
+    - -34.55352982
+    - 18.485281374
+    normal:
+    - -0.612372435696
+    - -0.353553390593
+    - 0.707106781187
+    tolerance: 0.05
+    angle_tolerance_deg: 2
+    description: Blade theta300, chord boundary; outward plus normal at fixed -45deg pitch.
+  - name: blade300ChordMinus
+    point:
+    - 24.848469228
+    - -26.068248445
+    - 1.514718626
+    normal:
+    - 0.612372435696
+    - 0.353553390593
+    - -0.707106781187
+    tolerance: 0.05
+    angle_tolerance_deg: 2
+    description: Blade theta300, chord boundary; outward minus normal at fixed -45deg pitch.
+  dimensions:
+  - name: tipSpanX
+    axis: x
+    expected: 100
+    tolerance: 0.1
+    description: Static x span equals swept tip diameter at this clocking.
+  - name: spanY
+    axis: y
+    expected: 94.7876566554
+    tolerance: 0.1
+    description: Derived static six-blade y span; not swept diameter.
+  - name: axialSpan
+    axis: z
+    expected: 30
+    tolerance: 0.05
+    between:
+    - hubFront
+    - hubRearLand
+    description: hubRearZ-hubFrontZ.
+  - name: sleeveDepth
+    axis: z
+    expected: 17
+    tolerance: 0.05
+    between:
+    - sleeveFloor
+    - flangeSeat
+    description: flangeShoulderZ-sleevePocketFrontZ.
+  - name: flangeDepth
+    axis: z
+    expected: 3
+    tolerance: 0.05
+    between:
+    - flangeSeat
+    - hubRearLand
+    description: hubRearZ-flangeShoulderZ.
+  solids:
+  - name: rotor
+    contains_point:
+    - 0
+    - 0
+    - 0
+    description: 'The only physical solid: hub fused to six blades after pocket/hole subtraction.'
+  hardware:
+  - name: adapterSleeve
+    kind: cylinder
+    point:
+    - 0
+    - 0
+    - 10
+    direction:
+    - 0
+    - 0
+    - 1
+    radius: 10
+    length: 12
+    description: Evaluator-only purchased nominal diameter20 sleeve z10..22 with diameter6 shaft interface; not
+      rotor material.
+    exclude_cylinders:
+    - point:
+      - 0
+      - 0
+      - 10
+      direction:
+      - 0
+      - 0
+      - 1
+      radius: 3
+      length: 12
+  - name: adapterFlange
+    kind: cylinder
+    point:
+    - 0
+    - 0
+    - 22
+    direction:
+    - 0
+    - 0
+    - 1
+    radius: 17
+    length: 3
+    description: Evaluator-only purchased diameter34 flange z22..25, diameter6 shaft interface. Intentional contact
+      at z22; retention/access pending catalog selection.
+    exclude_cylinders:
+    - point:
+      - 0
+      - 0
+      - 22
+      direction:
+      - 0
+      - 0
+      - 1
+      radius: 3
+      length: 3
+  - name: flangeSideGauge
+    kind: cylinder
+    point:
+    - 0
+    - 0
+    - 23
+    direction:
+    - 0
+    - 0
+    - 1
+    radius: 17
+    length: 1
+    description: Interior flange slice measures radial free clearance separately from intended seating contact.
+  - name: shaftInterface
+    kind: cylinder
+    point:
+    - 0
+    - 0
+    - 14
+    direction:
+    - 0
+    - 0
+    - 1
+    radius: 3
+    length: 11
+    description: Evaluator-only diameter6 shaft engagement z14..25; do not add a separate shaft bore or bearing
+      to rotor.
+  - name: ductBoreGauge
+    kind: cylinder
+    point:
+    - 0
+    - 0
+    - -60
+    direction:
+    - 0
+    - 0
+    - 1
+    radius: 57
+    length: 95
+    description: Evaluator-only ID106/OD114 inlet duct envelope z-60..35 (guide4.1); separate assembly body.
+    exclude_cylinders:
+    - point:
+      - 0
+      - 0
+      - -60
+      direction:
+      - 0
+      - 0
+      - 1
+      radius: 53
+      length: 95
+  clearances:
+  - name: nominalTipGap
+    a: rotor
+    b: ductBoreGauge
+    min_gap: 2.9
+    max_gap: 3.1
+    interference_tolerance: 1.0e-06
+    description: Nominal3mm radial gap within0.1mm digital tolerance; full axisymmetric gauge also bounds the swept
+      rotor.
+  - name: sleeveFreeClearance
+    a: rotor
+    b: adapterSleeve
+    min_gap: 0.15
+    max_gap: 0.35
+    interference_tolerance: 1.0e-06
+    description: Nominal0.25 radial/0.5 diametral. Actual concentric hardware requires at least0.3 DIAMETRAL free
+      clearance, equivalent radial>=0.15; catalog data pending.
+  - name: flangeFreeClearance
+    a: rotor
+    b: flangeSideGauge
+    min_gap: 0.15
+    max_gap: 0.35
+    interference_tolerance: 1.0e-06
+    description: Nominal0.25 radial/0.5 diametral; >=0.3 diametral required for actual adapter. Interior gauge excludes
+      axial seat.
+  - name: flangeSeating
+    a: rotor
+    b: adapterFlange
+    min_gap: 0
+    max_gap: 0.05
+    interference_tolerance: 1.0e-06
+    description: Intended z22 shoulder contact. Centred free seating, access and positive retention require hardware
+      qualification.
+  thickness:
+  - name: seedTrueThickness
+    min: 3.5
+    stat: min
+    samples: 600
+    region:
+    - - 30
+      - -4
+      - 6
+    - - 40
+      - 4
+      - 14
+    max_thickness: 4.5
+    description: Sample exposed seed broad faces away from root/tip/chord edges; expected4 true thickness. All six
+      plates also have paired planes. As-built minimum3.5 requires inspection.
+  probes:
+  - name: sixBladeCentres
+    state: solid
+    points:
+    - *id004
+    - *id005
+    - *id006
+    - *id007
+    - *id008
+    - *id009
+    description: Six interior material witnesses.
+  - name: sixRootOverlaps
+    state: solid
+    points:
+    - *id010
+    - *id011
+    - *id012
+    - *id013
+    - *id014
+    - *id015
+    description: Roots inside radius20 hub; one-solid validity required.
+  - name: sixBladeTips
+    state: solid
+    points:
+    - *id016
+    - *id017
+    - *id018
+    - *id019
+    - *id020
+    - *id021
+    description: Six radius48 material witnesses.
+  - name: signedPitchMaterial
+    state: solid
+    points: *id022
+    description: Correct handedness at local tangent=-5,z15 and tangent=+5,z5.
+  - name: signedPitchAir
+    state: void
+    points: *id023
+    description: Opposite-pitch witnesses empty; >=1mm from actual surfaces.
+  - name: interbladeAir
+    state: void
+    points: *id024
+    description: Radius35 half-pitch voids reject solid-disc substitute.
+  - name: attachmentVoids
+    state: void
+    points: *id025
+    description: Hole centrelines z0, 1.75mm from wall.
+  - name: pocketVoids
+    state: void
+    points:
+    - - 0
+      - 0
+      - 10
+    - - 6.5
+      - 11.258330249
+      - 23.5
+    description: Sleeve and flange cavities; >=1mm from actual faces.
+  cylinder_counts:
+  - name: threeAttachmentBores
+    diameter: 3.5
+    radius_tolerance: 0.05
+    kind: hole
+    direction:
+    - 0
+    - 0
+    - 1
+    expected: 3
+    description: Exactly three attachment-hole axes.
+  blockout:
+    volume_min: 50000
+    volume_max: 60000
+  export_volume_tolerance_rel: 0.01
+references:
+- path: sources/babyjet_design_and_implementation_guide.md
+  kind: text
+  role: authoritative
+  sha256: a229c5841857f3b974e79d22a49eae04a6de577138fa279711409eb775be1bbf
+  units: mm, deg
+  revision: BJ-0, 2026-11-03
+  note: Frozen nominal geometry, original inferred provenance, scope and CAD/hardware evidence boundaries.
+- path: sources/babyjet_initialize_intent.md
+  kind: text
+  role: authoritative
+  sha256: 7b4f02589137d4180147067b25bb025b6e4b145f80fd3fdc5ef9f0e721b3a81f
+  units: mm, deg
+  revision: BJ-0, 2026-11-03
+  note: Frozen nominal geometry, original inferred provenance, scope and CAD/hardware evidence boundaries.
+- path: sources/babyjet_meridional.svg
+  kind: drawing
+  role: illustrative
+  sha256: 45ef3791c7bec3a9cc3d1a755ede8d241db4aeb55e35ecbd5f8d07c629c2a13f
+  units: mm, deg
+  revision: BJ-0, 2026-11-03
+  note: Architecture only; guide controls dimensions; projected rows are not individual blades.
+- path: sources/design-decisions.md
+  kind: text
+  role: authoritative
+  sha256: 615193d4c4e7bf6d37d0097553cfd532f9f006d87558e8cf0a25ac8824bc3149
+  units: mm, deg
+  revision: BJ-0, 2026-11-03
+  note: Frozen nominal geometry, original inferred provenance, scope and CAD/hardware evidence boundaries.
+open_questions:
+- 'Changed (revision 1, reviewer notes): Added one CAD-only bladeThickness +0.25 mm regeneration check to replace the evaluator-empty 0/0 edit list. The preferred +0.5 mm fails the unchanged source interblade guard because (24+4.5)/(2*sqrt(2))=10.076271632 mm exceeds 20*sin(pi/6)=10 mm; +0.25 mm gives 9.987883284 mm and preserves feasible roots and six blades. Exact rectangular-section integration between radii 20 and 50 gives signed volume increase 1094.888052187 mm3 (10% relative tolerance), and the analytic six-blade bbox gives size delta [0,0.057321573804,0] mm. Baseline thickness remains 4 mm; no sweep, infeasible-delta test, performance or hardware-release requirement is added.'
+- 'Changed (revision 1, reviewer notes): Declared the existing spanY dimension as driven by the seedBlade thickness parameter so its predicted 0.057321573804 mm increase is judged by the edit expectation instead of incorrectly failing a fixed-interface comparison. Retained all 16 existing pinned acceptance items and added the existing positiveBladeCount/negativeBladeCount section topology checks (three loops and zero holes each) as a bladePattern interface. Hub, pockets, attachment holes, tip radius, all nominal geometry and safety limits are unchanged.'
+- Which actual matched shaft/adapter and fasteners will be selected, and do measured pocket fits retain at least
+  0.3 mm diametral free clearance, centred seating/runout, clamp-tool access, adequate engagement and positive torque/axial
+  retention? Nominal pockets are catalog exceptions to the general +/-0.5 mm tolerance.
+- Can the shop confirm one-piece machining access and traceable virgin POM grade, batch density and material/process
+  suitability? Density 1420 kg/m3 is illustrative and unconfirmed; a printed fit/display rotor is not released to
+  spin.
+- Do actual rotor dimensions meet general +/-0.5 mm, pitch +/-2 deg and minimum blade thickness 3.5 mm, with sound
+  roots, no cracks/warping and documented rotor/adapter balance?
+- Will the selected motor bearings, shaft projection, runout/endplay and complete moving-train inventory support
+  this rotor while total rotating inertia remains <=2.0e-4 kg m2? This part contract does not qualify purchased
+  hardware.
+- Before any spin, are measured full-turn cold tip gap >=2 mm and hub axial gap >=8 mm, reserved running allowances
+  >=1.5 mm radial / >=7 mm axial, qualified guarding and independent protections documented? CAD readiness is separate
+  from spin release.
+- Future CAD must independently verify one valid fused STEP solid, all six blades and handedness, repeated-export
+  agreement and assembly attachment at [0,0,0] about +z; no CAD geometry or hardware measurements exist in this
+  draft. Actual fasteners require a checked swept envelope or full-turn inspection because the three-hole pattern
+  repeats at 120 deg.

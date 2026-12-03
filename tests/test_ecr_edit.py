@@ -325,7 +325,7 @@ def test_recovered_reconnect_does_not_fail_a_completed_turn(monkeypatch, tmp_pat
 def test_dispatch_retries_a_network_stall(monkeypatch, tmp_path: Path):
     calls: list[dict] = []
 
-    def fake_once(brief, *, cd, run_dir, images, read_only, resume, add_dirs, timeout, echo, idle_timeout=None, effort=None):
+    def fake_once(brief, *, cd, run_dir, images, read_only, resume, add_dirs, timeout, echo, idle_timeout=None, effort=None, model=None):
         calls.append({"brief": brief, "resume": resume, "run_dir": Path(run_dir).name})
         run_dir = Path(run_dir)
         run_dir.mkdir(parents=True, exist_ok=True)

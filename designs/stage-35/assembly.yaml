@@ -1,0 +1,819 @@
+schema_version: 1
+kind: assembly
+name: stage-35
+intent: Analyse NASA Stage 35 from the supplied CAD in mm, with +z downstream and origin on the axis at the rotor
+  hub leading edge. The rotor turns about +z, while stator, hub pieces and casing are fixed. Build the annular fluid
+  domain around both blade rows, resolve the rotor tip gap, and name inlet, outlet, rotor, stator, hub, casing and
+  rotor-stator interface boundaries. Use the packet standard-day inlet conditions and measured corrected speeds
+  for nominal 100 percent speed-line cases choke, peak and nearstall. Choke is set by sufficiently low outlet static
+  pressure; peak and nearstall by corrected whole-annulus orifice mass flow. Predict choke flow, peak and nearstall
+  stage total pressure ratio, total temperature ratio and adiabatic efficiency, and the optional radial blade-element-coordinate
+  pressure profile. Use compressible RANS on a three-level mesh ladder with a conservative pitch-changing interface
+  or a common periodic/full annulus domain.
+units: {length: mm, angle: deg}
+release_status: reconstruction
+frame:
+  origin: On the shaft axis at the rotor hub leading edge, unchanged common source-CAD origin and casing datum frame.
+  axes: {x: Source-CAD +x radial datum; preserve blade-row phase., y: 'Source-CAD +y, completing a right-handed
+      frame.', z: 'Shaft axis, downstream; positive rotation is right-handed about +z.'}
+  datums:
+  - {name: shaftAxis, description: 'x=y=0, common rotor/stator/hub/casing axis.'}
+  - {name: rotorHubLE, description: 'z=0, rotor hub leading edge, not backing-ring upstream end.'}
+  - {name: station1, description: Required inlet cut z=-25 mm.}
+  - {name: station3, description: Required outlet cut z=110 mm.}
+envelope:
+  min: [-266.54, -266.54, -76.2]
+  max: [266.54, 266.54, 154.0]
+  tolerance: 0.05
+datum_part: casing
+parts:
+- name: casing
+  kind: purchased
+  role: solid
+  catalog:
+    name: supplied_casing
+    kind: step
+    path: sources/casing.step
+    scale: 1.0
+    translate: [0.0, 0.0, 0.0]
+    min: [-266.54, -266.54, -76.2]
+    max: [266.54, 266.54, 154.0]
+    description: Direct physical STEP import in mm. Purchased means catalog import, not a replacement design; no
+      rotation, recentering, rephasing, mirroring or refitting.
+  description: 'Own frame is the unchanged common source frame: origin on the rotor hub leading-edge axis, +z downstream,
+    source +x/+y retained. Fixed casing, 10 mm radial structural thickness; 3 mm recess over z=44..90 seats the
+    stator liner. Preserve exact inner-wall profile and both axial extensions.'
+- name: rotor
+  kind: purchased
+  role: solid
+  catalog:
+    name: supplied_rotor
+    kind: step
+    path: sources/rotor.step
+    scale: 1.0
+    translate: [0.0, 0.0, 0.0]
+    min: [-251.1568301, -251.1568301, -2.0]
+    max: [251.1568301, 251.1568301, 43.5]
+    description: Direct physical STEP import in mm. Purchased means catalog import, not a replacement design; no
+      rotation, recentering, rephasing, mirroring or refitting.
+  description: 'Own frame is the unchanged common source frame: origin on the rotor hub leading-edge axis, +z downstream,
+    source +x/+y retained. 36 blades at 10 deg pitch and their rotating hub ring, structural bore R150 mm, ring
+    z=-2..43.5. Its end faces seat against the fixed hub pieces. Preserve blade handedness and phase, nominal inlet
+    hub/tip ratio 0.70 and modeled radial tip clearance 0.400 mm. Blade skin reaches z=42.4185315.'
+- name: stator
+  kind: purchased
+  role: solid
+  catalog:
+    name: supplied_stator
+    kind: step
+    path: sources/stator.step
+    scale: 1.0
+    translate: [0.0, 0.0, 0.0]
+    min: [-245.9374463, -245.9374463, 44.0]
+    max: [245.9374463, 245.9374463, 90.0]
+    description: Direct physical STEP import in mm. Purchased means catalog import, not a replacement design; no
+      rotation, recentering, rephasing, mirroring or refitting.
+  description: 'Own frame is the unchanged common source frame: origin on the rotor hub leading-edge axis, +z downstream,
+    source +x/+y retained. 46 fixed vanes at 360/46 deg pitch, attached to a fixed 3 mm outer shroud liner at z=44..90,
+    seated in the casing recess. Vane skin spans z=45.963807..86.566893. Inner tips have modeled radial clearance
+    0.762 mm to the stationary rear hub.'
+- name: hub_front
+  kind: purchased
+  role: solid
+  catalog:
+    name: supplied_hub_front
+    kind: step
+    path: sources/hub_front.step
+    scale: 1.0
+    translate: [0.0, 0.0, 0.0]
+    min: [-177.6123053, -177.6123053, -76.2]
+    max: [177.6123053, 177.6123053, -2.0]
+    description: Direct physical STEP import in mm. Purchased means catalog import, not a replacement design; no
+      rotation, recentering, rephasing, mirroring or refitting.
+  description: 'Own frame is the unchanged common source frame: origin on the rotor hub leading-edge axis, +z downstream,
+    source +x/+y retained. Fixed front hub, structural bore R150 mm, flow-facing profile documented by stage35-flowpath.csv,
+    z=-76.2..-2. Annular butt face z=-2 meets the rotor hub ring with no modeled seal gap.'
+- name: hub_rear
+  kind: purchased
+  role: solid
+  catalog:
+    name: supplied_hub_rear
+    kind: step
+    path: sources/hub_rear.step
+    scale: 1.0
+    translate: [0.0, 0.0, 0.0]
+    min: [-194.31, -194.31, 43.5]
+    max: [194.31, 194.31, 154.0]
+    description: Direct physical STEP import in mm. Purchased means catalog import, not a replacement design; no
+      rotation, recentering, rephasing, mirroring or refitting.
+  description: 'Own frame is the unchanged common source frame: origin on the rotor hub leading-edge axis, +z downstream,
+    source +x/+y retained. Fixed rear hub, structural bore R150 mm, flow-facing profile documented by stage35-flowpath.csv,
+    z=43.5..154. Butt face z=43.5 meets the rotor hub ring. The hub remains stationary beneath the stator and preserves
+    its 0.762 mm radial gap.'
+- {name: air, kind: derived, role: fluid, material: ideal-gas air, description: 'One sealed full-annulus solid over
+    z=-25..110, identical to the seeded annularFlow region derived from the placed physical solids. Subtract the
+    fused union of casing, hub_front, hub_rear, rotor and stator, cap only at the inlet and outlet planes, and
+    retain the annular component containing [210,0,-15]. Exclude the structural bore and outside atmosphere.
+    Preserve exterior wall ownership seams so each wetted face lies wholly on one physical body, including the
+    rotating-ring/fixed-hub joins and stator-liner/casing joins. Do not retain internal interface faces, coincident
+    duplicate faces, zero-volume fins, a two-cell compound, gaps or overlaps. Own frame is the assembly frame.
+    Rigid rest placement does not prescribe fluid velocity. SU2 constructs separate unequal-pitch passage meshes
+    and their conservative rotor-stator interface from the placed solids; the numerical interface does not split
+    the exported air solid.'}
+parameters:
+- {name: rotorBladeCount, value: 36, unit: '-', provenance: stated, source: sources/stage35-packet.md, description: 'Rotor
+    blade count. Parameter tolerance is a definition/rounding or geometric inspection allowance, not experimental
+    uncertainty. Exact integer count; tiny positive tolerance satisfies the schema without permitting a different
+    count.', tolerance: 1.0e-08}
+- {name: statorVaneCount, value: 46, unit: '-', provenance: stated, source: sources/stage35-packet.md, description: 'Stator
+    vane count. Parameter tolerance is a definition/rounding or geometric inspection allowance, not experimental
+    uncertainty. Exact integer count; tiny positive tolerance satisfies the schema without permitting a different
+    count.', tolerance: 1.0e-08}
+- {name: rotorPitch, value: 10.0, unit: deg, provenance: derived, source: sources/stage35-packet.md, description: 'Rotor
+    pitch. Parameter tolerance is a definition/rounding or geometric inspection allowance, not experimental uncertainty.',
+  formula: 360 / 36, tolerance: 1.0e-08}
+- {name: statorPitch, value: 7.826086956521739, unit: deg, provenance: derived, source: sources/stage35-packet.md,
+  description: 'Stator pitch. Parameter tolerance is a definition/rounding or geometric inspection allowance, not
+    experimental uncertainty.', formula: 360 / 46, tolerance: 1.0e-08}
+- {name: commonPeriodicSector, value: 180.0, unit: deg, provenance: derived, source: sources/stage35-packet.md,
+  description: 'Alternative common sector: 18 rotor blades and 23 stator vanes. Parameter tolerance is a definition/rounding
+    or geometric inspection allowance, not experimental uncertainty.', formula: '360 / gcd(36,46)', tolerance: 1.0e-08}
+- {name: designSpeedRpm, value: 17188.7, unit: rpm, provenance: stated, source: sources/stage35-packet.md, description: 'Nominal
+    design speed only; measured corrected case speeds govern. Parameter tolerance is a definition/rounding or geometric
+    inspection allowance, not experimental uncertainty.', tolerance: 0.05}
+- {name: nominalInletHubTipRatio, value: 0.7, unit: '-', provenance: stated, source: sources/stage35-packet.md,
+  description: 'Nominal design rotor inlet radius ratio; preserve CAD. Parameter tolerance is a definition/rounding
+    or geometric inspection allowance, not experimental uncertainty.', tolerance: 0.005}
+- {name: rotorRadialTipClearance, value: 0.4, unit: mm, provenance: stated, source: 'sources/stage35-packet.md /
+    Celestina and Mulac (2009), NTRS 20120012587', description: 'Modeled radial gap; not an independent 1978 clearance
+    measurement or a nearest-distance requirement. Parameter tolerance is a definition/rounding or geometric inspection
+    allowance, not experimental uncertainty.', tolerance: 0.005}
+- {name: statorRadialHubClearance, value: 0.762, unit: mm, provenance: stated, source: 'sources/stage35-packet.md
+    / Celestina and Mulac (2009), NTRS 20120012587', description: 'Modeled radial vane-to-stationary-hub gap; not
+    a measured uncertainty. Parameter tolerance is a definition/rounding or geometric inspection allowance, not
+    experimental uncertainty.', tolerance: 0.005}
+- {name: inletZ, value: -25.0, unit: mm, provenance: stated, source: sources/stage35-packet.md / Measurement stations,
+  description: 'Required station-1 fluid cut; solid envelope starts at -76.2. Parameter tolerance is a definition/rounding
+    or geometric inspection allowance, not experimental uncertainty.', tolerance: 0.01}
+- {name: outletZ, value: 110.0, unit: mm, provenance: stated, source: sources/stage35-packet.md / Measurement stations,
+  description: 'Required station-3 fluid cut; solid envelope ends at 154. Parameter tolerance is a definition/rounding
+    or geometric inspection allowance, not experimental uncertainty.', tolerance: 0.01}
+- {name: station2SchematicZ, value: 45.0, unit: mm, provenance: derived, source: sources/stage35-packet.md / TP-1338
+    Figure 1 schematic reading, description: 'Approximate reporting station, not numerical interface. +/-5 mm is
+    a schematic-reading estimate, not NASA instrument uncertainty.', tolerance: 5.0, formula: approximate axial
+    reading of TP-1338 Figure 1 in the rotor hub leading-edge frame = 45 mm}
+- {name: rotorStatorInterfaceZ, value: 43.5, unit: mm, provenance: derived, source: sources/rotor.step; sources/stator.step;
+    sources/hub_rear.step, description: 'At rotor/rear-hub seam, inside measured blade gap 42.4185315 < z < 45.963807
+    mm. Numerical passage-mesh interface only; no internal face or partition in the exported air solid.', tolerance: 0.01, formula: max_z(rotor STEP support ring) = min_z(hub_rear STEP) = 43.5 mm; between measured
+    blade-skin axial bounds}
+joints:
+- name: rotorSpin
+  kind: revolute
+  parent: casing
+  child: rotor
+  parent_frame:
+    origin: [0.0, 0.0, 0.0]
+    axis: [0.0, 0.0, 1.0]
+    ref: [1.0, 0.0, 0.0]
+  child_frame:
+    origin: [0.0, 0.0, 0.0]
+    axis: [0.0, 0.0, 1.0]
+    ref: [1.0, 0.0, 0.0]
+  offset: 0.0
+  angle: 0.0
+  position_tolerance: 0.01
+  angle_tolerance_deg: 0.01
+  description: Identity placement in the common source frame; retain source phase and location.
+  drive: {kind: motor, speed: 17188.7, case_value: speedRpm, description: Unlimited positive +z spin; speedRpm overrides
+      nominal speed for each measured reading. Blades and hub ring rotate together.}
+- name: statorFixed
+  kind: rigid
+  parent: casing
+  child: stator
+  parent_frame:
+    origin: [0.0, 0.0, 0.0]
+    axis: [0.0, 0.0, 1.0]
+    ref: [1.0, 0.0, 0.0]
+  child_frame:
+    origin: [0.0, 0.0, 0.0]
+    axis: [0.0, 0.0, 1.0]
+    ref: [1.0, 0.0, 0.0]
+  offset: 0.0
+  angle: 0.0
+  position_tolerance: 0.01
+  angle_tolerance_deg: 0.01
+  description: Identity placement in the common source frame; retain source phase and location. Zero absolute wall
+    velocity, including in the rotor reference frame.
+- name: hubFrontFixed
+  kind: rigid
+  parent: casing
+  child: hub_front
+  parent_frame:
+    origin: [0.0, 0.0, 0.0]
+    axis: [0.0, 0.0, 1.0]
+    ref: [1.0, 0.0, 0.0]
+  child_frame:
+    origin: [0.0, 0.0, 0.0]
+    axis: [0.0, 0.0, 1.0]
+    ref: [1.0, 0.0, 0.0]
+  offset: 0.0
+  angle: 0.0
+  position_tolerance: 0.01
+  angle_tolerance_deg: 0.01
+  description: Identity placement in the common source frame; retain source phase and location. Zero absolute wall
+    velocity, including in the rotor reference frame.
+- name: hubRearFixed
+  kind: rigid
+  parent: casing
+  child: hub_rear
+  parent_frame:
+    origin: [0.0, 0.0, 0.0]
+    axis: [0.0, 0.0, 1.0]
+    ref: [1.0, 0.0, 0.0]
+  child_frame:
+    origin: [0.0, 0.0, 0.0]
+    axis: [0.0, 0.0, 1.0]
+    ref: [1.0, 0.0, 0.0]
+  offset: 0.0
+  angle: 0.0
+  position_tolerance: 0.01
+  angle_tolerance_deg: 0.01
+  description: Identity placement in the common source frame; retain source phase and location. Zero absolute wall
+    velocity, including in the rotor reference frame.
+- name: airFixed
+  kind: rigid
+  parent: casing
+  child: air
+  parent_frame:
+    origin: [0.0, 0.0, 0.0]
+    axis: [0.0, 0.0, 1.0]
+    ref: [1.0, 0.0, 0.0]
+  child_frame:
+    origin: [0.0, 0.0, 0.0]
+    axis: [0.0, 0.0, 1.0]
+    ref: [1.0, 0.0, 0.0]
+  offset: 0.0
+  angle: 0.0
+  position_tolerance: 0.01
+  angle_tolerance_deg: 0.01
+  description: Identity placement in the common source frame; retain source phase and location. Rest-pose geometry
+    only; CFD zones have their own rotating/fixed reference frames.
+transmissions: []
+fluid_volumes:
+- name: annularFlow
+  body: air
+  walls: [casing, hub_front, hub_rear]
+  minus: [rotor, stator]
+  caps:
+  - name: inletCap
+    point: [0.0, 0.0, -25.0]
+    normal: [0.0, 0.0, -1.0]
+  - name: outletCap
+    point: [0.0, 0.0, 110.0]
+    normal: [0.0, 0.0, 1.0]
+  seed: [210.0, 0.0, -15.0]
+  volume: {expected: 10530996.682339, tolerance_rel: 0.01, provenance: derived, note: 'mm3, one sealed annular solid.
+      Piecewise-linear flowpath frustum integral =10969396.237700 over z=-25..110. Adaptive OpenCascade volume quadrature
+      eps=1e-8: rotor 1841294.214390 minus support ring 1558600.419169 =282693.795221 exposed blades; stator 366234.217195
+      minus liner 210528.457056 =155705.760139 exposed vanes. Subtract both blade volumes from annulus. Cell estimates
+      6233187.998822 and 4297808.683518 are integration subdivisions, not separately exported solids. One-percent
+      band is a derivation allowance, not measured uncertainty. Attempt 1 evaluator-derived volume 10530996.669
+      mm3 was sealed and inside this unchanged band; rebuilt source-air agreement still requires verification.'}
+  description: Choose the single annular passage containing the seed after subtracting the fused union of walls
+    and minus bodies and applying only inletCap and outletCap. The source air must be this same region, with one
+    sealed solid and matching exterior surfaces. Exclude structural bore and outside atmosphere. Stator liner
+    closes the casing recess. Preserve both radial gaps and exterior physical-wall ownership seams, including
+    rotating/fixed hub and liner/casing joins, without internal caps or fins at 43.5. Every exterior air face must
+    receive exactly one of inlet, outlet, rotor, stator, hubFront, hubRear or casing. Upstream seed nearest solid
+    21.8371553 mm and cap 10 mm; downstream inspection point [215,0,100] nearest solid 15.5424932 mm and cap 10 mm.
+    Both exceed 1 mm and belong to the same connected passage.
+boundaries:
+- name: inlet
+  role: inlet
+  body: air
+  select: plane
+  point: [0.0, 0.0, -25.0]
+  normal: [0.0, 0.0, -1.0]
+  tolerance: 0.01
+  description: Station 1 uniform total conditions, axial no-swirl inlet.
+- name: outlet
+  role: outlet
+  body: air
+  select: plane
+  point: [0.0, 0.0, 110.0]
+  normal: [0.0, 0.0, 1.0]
+  tolerance: 0.01
+  description: Station 3 averaged static pressure; sufficiently low pressure for choke, pressure search for mass-flow-controlled
+    cases.
+- {name: rotor, role: rotating_wall, body: air, select: touching, touching: rotor, tolerance: 0.15, description: All
+    wetted blades AND rotating hub ring; velocity follows rotorSpin. Each selected face lies wholly on rotor;
+    retain exterior seams at fixed-hub joins. Smooth no-slip adiabatic wall.}
+- {name: stator, role: wall, body: air, select: touching, touching: stator, tolerance: 0.15, description: Fixed
+    vanes AND wetted outer shroud liner. Each selected face lies wholly on stator; retain exterior liner/casing
+    seams and exclude solid-solid seating faces. Smooth no-slip adiabatic wall. Zero absolute wall velocity.}
+- {name: hubFront, role: wall, body: air, select: touching, touching: hub_front, tolerance: 0.05, description: 'Fixed
+    upstream hub, upstream member of the hub boundary family. Each selected face lies wholly on hub_front;
+    exclude the internal rotor seat and retain the exterior ownership seam. Smooth no-slip adiabatic wall.
+    Zero absolute wall velocity.'}
+- {name: hubRear, role: wall, body: air, select: touching, touching: hub_rear, tolerance: 0.05, description: 'Fixed
+    downstream hub, including beneath stator; downstream hub boundary family. Each selected face lies wholly on
+    hub_rear; exclude the internal rotor seat and retain the exterior ownership seam. Smooth no-slip adiabatic
+    wall. Zero absolute wall velocity.'}
+- {name: casing, role: wall, body: air, select: touching, touching: casing, tolerance: 0.05, description: Fixed
+    wetted casing faces; each selected face lies wholly on casing. Exclude solid-solid liner seating surfaces
+    and retain exterior liner/casing seams. Smooth no-slip adiabatic wall. Zero absolute wall velocity.}
+operating_cases:
+- id: choke
+  values: {speedRpm: 17220.2, inletTotalPressurePa: 101300.0, inletTotalTemperatureK: 288.2, inletFlowAngleDeg: 0.0,
+    inletTurbulencePct: 3.0, outletStaticPressurePa: 100000.0}
+  units: {speedRpm: rpm, inletTotalPressurePa: Pa, inletTotalTemperatureK: K, inletFlowAngleDeg: deg, inletTurbulencePct: '%',
+    outletStaticPressurePa: Pa}
+  split: development
+  source: sources/stage35-packet.md / Operating points, reading 4004; The machine and frame for inlet. Provenance
+    records in stageRans.inputs.
+  description: 'Reading 4004, nominal 100 percent speed line; measured corrected speed. Standard-day inlet makes
+    actual and corrected speed/flow equal. Turbulence is defaulted, not measured. First marching point: 100000 Pa
+    is only the packet initial trial, not measured pressure or proof of choking. Repeat at lower pressures until
+    mass flow no longer increases within numerical uncertainty, record final pressure and plateau evidence before
+    releasing massFlowChoke. No flow target.'
+- id: peak
+  values: {speedRpm: 17119.1, inletTotalPressurePa: 101300.0, inletTotalTemperatureK: 288.2, inletFlowAngleDeg: 0.0,
+    inletTurbulencePct: 3.0, massFlowKgs: 20.82}
+  units: {speedRpm: rpm, inletTotalPressurePa: Pa, inletTotalTemperatureK: K, inletFlowAngleDeg: deg, inletTurbulencePct: '%',
+    massFlowKgs: kg/s}
+  split: development
+  source: sources/stage35-packet.md / Operating points, reading 3978; The machine and frame for inlet. Provenance
+    records in stageRans.inputs.
+  description: Reading 3978, nominal 100 percent speed line; measured corrected speed. Standard-day inlet makes
+    actual and corrected speed/flow equal. Turbulence is defaulted, not measured. Warm-start from choke; 20.82 kg/s
+    is corrected whole-annulus orifice flow. Search outlet pressure, never prescribe PR or efficiency.
+- id: nearstall
+  values: {speedRpm: 17218.5, inletTotalPressurePa: 101300.0, inletTotalTemperatureK: 288.2, inletFlowAngleDeg: 0.0,
+    inletTurbulencePct: 3.0, massFlowKgs: 18.2}
+  units: {speedRpm: rpm, inletTotalPressurePa: Pa, inletTotalTemperatureK: K, inletFlowAngleDeg: deg, inletTurbulencePct: '%',
+    massFlowKgs: kg/s}
+  split: held_out
+  source: sources/stage35-packet.md / Operating points, reading 3976; The machine and frame for inlet. Provenance
+    records in stageRans.inputs.
+  description: Reading 3976, nominal 100 percent speed line; measured corrected speed. Standard-day inlet makes
+    actual and corrected speed/flow equal. Turbulence is defaulted, not measured. Warm-start from peak; 18.20 kg/s
+    is corrected whole-annulus orifice flow. Search outlet pressure, never prescribe PR or efficiency. Keep results
+    separate for held-out scoring; this is not a prediction of an unsteady stall boundary.
+observables:
+- id: massFlowChoke
+  quantity: mass_flow
+  unit: kg/s
+  simulation: stageRans
+  case: choke
+  body: air
+  location: [216.1104368932, 0.0, 110.0]
+  averaging: steady
+  description: Location labels the annular station-3 plane, not a point sample. Station 1 is z=-25; use absolute-frame
+    total quantities. Corrected whole-annulus outlet mass flux after a demonstrated plateau. 36*rotor passage flow=46*stator
+    passage flow. mdot_corr=mdot*sqrt(T01/288.2)/(P01/101300), unity correction here. Experimental maximum flow
+    is a choke proxy, not proof of an asymptotic plateau.
+- id: pressureRatioPeak
+  quantity: total_pressure_ratio
+  unit: '-'
+  simulation: stageRans
+  case: peak
+  body: air
+  location: [216.1104368932, 0.0, 110.0]
+  averaging: steady
+  description: 'Location labels the annular station-3 plane, not a point sample. Station 1 is z=-25; use absolute-frame
+    total quantities. Stage station3/station1 PR, energy averaged: mass average (P0/P01)^((gamma-1)/gamma) circumferentially
+    and radially, then raise to gamma/(gamma-1). gamma=1.4.'
+- id: temperatureRatioPeak
+  quantity: total_temperature_ratio
+  unit: '-'
+  simulation: stageRans
+  case: peak
+  body: air
+  location: [216.1104368932, 0.0, 110.0]
+  averaging: steady
+  description: Location labels the annular station-3 plane, not a point sample. Station 1 is z=-25; use absolute-frame
+    total quantities. Stage station3/station1 TR, mass-averaged total temperature circumferentially and radially.
+- id: efficiencyPeak
+  quantity: isentropic_efficiency
+  unit: '-'
+  simulation: stageRans
+  case: peak
+  body: air
+  location: [216.1104368932, 0.0, 110.0]
+  averaging: steady
+  description: 'Location labels the annular station-3 plane, not a point sample. Station 1 is z=-25; use absolute-frame
+    total quantities. Stage adiabatic total-to-total compressor efficiency, fraction: (PR^((gamma-1)/gamma)-1)/(TR-1),
+    gamma=1.4, with energy-averaged PR and mass-averaged TR.'
+- id: pressureRatioStall
+  quantity: total_pressure_ratio
+  unit: '-'
+  simulation: stageRans
+  case: nearstall
+  body: air
+  location: [216.1104368932, 0.0, 110.0]
+  averaging: steady
+  description: Location labels the annular station-3 plane, not a point sample. Station 1 is z=-25; use absolute-frame
+    total quantities. Held-out stage station3/station1 energy-averaged PR, same reduction as peak.
+- id: temperatureRatioStall
+  quantity: total_temperature_ratio
+  unit: '-'
+  simulation: stageRans
+  case: nearstall
+  body: air
+  location: [216.1104368932, 0.0, 110.0]
+  averaging: steady
+  description: Location labels the annular station-3 plane, not a point sample. Station 1 is z=-25; use absolute-frame
+    total quantities. Held-out stage station3/station1 mass-averaged TR.
+- id: efficiencyStall
+  quantity: isentropic_efficiency
+  unit: '-'
+  simulation: stageRans
+  case: nearstall
+  body: air
+  location: [216.1104368932, 0.0, 110.0]
+  averaging: steady
+  description: Location labels the annular station-3 plane, not a point sample. Station 1 is z=-25; use absolute-frame
+    total quantities. Held-out stage efficiency (PR^((gamma-1)/gamma)-1)/(TR-1), gamma=1.4, same reductions as peak.
+- id: pressureRatioSpanPeak
+  quantity: total_pressure_ratio
+  unit: '-'
+  simulation: stageRans
+  case: peak
+  body: air
+  location: [216.56, 0.0, 85.23]
+  line:
+  - [192.38, 0.0, 84.07]
+  - [240.11, 0.0, 86.44]
+  averaging: steady
+  description: 'Optional published blade-element-coordinate stage PR. Location and line encode stator trailing-edge
+    design coordinates, not an outlet sampling line. x=100*(r_TE-192.38)/(240.11-192.38) percent hub-to-casing span.
+    Pair rotor/stator element rows by percent_span_from_tip and map using stator outlet_radius_cm/outlet_z_cm times10.
+    Reference multiplies survey-reduced row ratios on matching design streamlines; it is not raw station3 radial
+    data. Native SU2 line output is outlet-radius based, so a validated field-to-design-streamline remapping is
+    required. A TE line alone does not implement this mapping: never release a raw outlet-percent-span series under
+    this id.'
+simulations:
+- id: stageRans
+  physics: cfd_compressible
+  solver: su2
+  cases: [choke, peak, nearstall]
+  bodies: [air, rotor, stator, hub_front, hub_rear, casing]
+  inputs:
+    gamma: {value: 1.4, unit: '-', provenance: stated, source: sources/stage35-packet.md / Measurement reduction}
+    gasConstant: {value: 287.058, unit: J/kg/K, provenance: defaulted, rationale: 'User-supplied SU2 adapter specification.
+        Ideal-gas dry-air default; composition absent; provisional uncertainty 0.1 percent. Uncertainty is assumed,
+        not measured.', uncertainty: 0.287058}
+    muRef: {value: 1.716e-05, unit: Pa s, provenance: defaulted, rationale: 'User-supplied SU2 adapter specification.
+        Sutherland air viscosity default; provisional uncertainty 2 percent. Uncertainty is assumed, not measured.',
+      uncertainty: 3.432e-07}
+    tRef: {value: 273.15, unit: K, provenance: defaulted, rationale: 'User-supplied SU2 adapter specification. Defined
+        Sutherland reference convention paired with muRef. Zero uncertainty applies to this convention, not physical
+        temperature. Uncertainty is assumed, not measured.', uncertainty: 0.0}
+    sutherlandConstant: {value: 110.4, unit: K, provenance: defaulted, rationale: 'User-supplied SU2 adapter specification.
+        Sutherland air constant default; provisional uncertainty 5 percent. Uncertainty is assumed, not measured.',
+      uncertainty: 5.52}
+    prandtl: {value: 0.72, unit: '-', provenance: defaulted, rationale: 'User-supplied SU2 adapter specification.
+        Molecular Prandtl default; provisional uncertainty 0.02. Uncertainty is assumed, not measured.', uncertainty: 0.02}
+    inletTotalPressurePa: {value: 101300.0, unit: Pa, provenance: stated, source: sources/stage35-packet.md / The
+        machine and frame; actual controls repeated in every case}
+    inletTotalTemperatureK: {value: 288.2, unit: K, provenance: stated, source: sources/stage35-packet.md / The
+        machine and frame; actual controls repeated in every case}
+    inletFlowAngleDeg: {value: 0.0, unit: deg, provenance: stated, source: sources/stage35-packet.md / The machine
+        and frame; actual controls repeated in every case}
+    inletTurbulencePct: {value: 3.0, unit: '%', provenance: defaulted, rationale: 'Inlet turbulence unreported;
+        documented SU2 default 3 percent. Provisional standard uncertainty 2 percentage points, not measured.',
+      uncertainty: 2.0}
+    turbulentViscosityRatio: {value: 10.0, unit: '-', provenance: defaulted, rationale: 'Read-only SU2 stage_config
+        output emits FREESTREAM_TURB2LAMVISCRATIO=10; this sets effective k/omega length-scale closure, not a fixed
+        metre length. Metadata of generated default, not a supported override control. Provisional standard uncertainty
+        5.', uncertainty: 5.0}
+    turbulentPrandtl: {value: 0.9, unit: '-', provenance: defaulted, rationale: 'Read-only stage_config output emits
+        PRANDTL_TURB=0.9. Metadata of generated default, not a claimed adapter override. Provisional standard uncertainty
+        0.05.', uncertainty: 0.05}
+    choke.speedRpm: {value: 17220.2, unit: rpm, provenance: measured, source: 'sources/stage35-packet.md / Operating
+        points, reading 4004; The machine and frame for inlet. Provenance records in stageRans.inputs.'}
+    choke.outletStaticPressurePa: {value: 100000.0, unit: Pa, provenance: stated, source: 'sources/stage35-packet.md
+        / Operating points, reading 4004; The machine and frame for inlet. Provenance records in stageRans.inputs.'}
+    peak.speedRpm: {value: 17119.1, unit: rpm, provenance: measured, source: 'sources/stage35-packet.md / Operating
+        points, reading 3978; The machine and frame for inlet. Provenance records in stageRans.inputs.'}
+    peak.massFlowKgs: {value: 20.82, unit: kg/s, provenance: measured, source: 'sources/stage35-packet.md / Operating
+        points, reading 3978; The machine and frame for inlet. Provenance records in stageRans.inputs.'}
+    nearstall.speedRpm: {value: 17218.5, unit: rpm, provenance: measured, source: 'sources/stage35-packet.md / Operating
+        points, reading 3976; The machine and frame for inlet. Provenance records in stageRans.inputs.'}
+    nearstall.massFlowKgs: {value: 18.2, unit: kg/s, provenance: measured, source: 'sources/stage35-packet.md /
+        Operating points, reading 3976; The machine and frame for inlet. Provenance records in stageRans.inputs.'}
+  settings:
+    passage: stage
+    rows: '["rotor", "stator"]'
+    shroud_bodies: '["casing", "stator"]'
+    edge_elements_csv: '{"rotor":"sources/rotor35-elements.csv"}'
+    edge_blend_mm: 2.54
+    edge_round_trailing: false
+    blade_counts: [36, 46]
+    interfaces_mm: [43.5]
+    interface_mass_tolerance: 0.002  # 0.20% rotor outlet to stator inlet
+    interface_total_enthalpy_tolerance: 0.002  # 0.20% rotor outlet to stator inlet
+    interface_tangential_momentum_tolerance: 0.0012  # 0.12% rotor outlet to stator inlet
+    machine: compressor
+    hub_leakage: '{"mass_flow_kgs": 0.0505, "gap_mm": 0.75, "density_kgm3": 1.02}'
+    p0_key: inletTotalPressurePa
+    t0_key: inletTotalTemperatureK
+    outlet_key: outletStaticPressurePa
+    mass_flow_key: massFlowKgs
+    speed_key: speedRpm
+    wall_um: 2.0
+    hmax_mm: 1.0
+    growth: 1.18
+    le_mm: 0.05
+    inlet_mm: 2.0
+    span_hmax_mm: 1.5
+    gap_cells: 16
+    iterations: 8000
+    min_iterations: 1500
+    cauchy_window: 1000
+    cauchy_eps: 2.0e-07
+    ramp_iterations: 3000
+    cfl: 10.0
+    cfl_max: 100.0
+    mass_flow_tolerance: 0.002
+    back_pressure_start: 100000.0
+    back_pressure_step: 4052.0
+    back_pressure_step_max: 15195.0
+    back_pressure_step_hinted: 1013.0
+    step_iterations: 1500
+    settle_steps: 2
+    max_steps: 14
+    refinement_tolerance: 0.05
+    mixing_plane_relax: 1.0
+    mixing_plane_endwall_relax: 1.0
+    mixing_plane_start_relax: 0.3
+    mixing_plane_start_endwall_relax: 0.05
+    timeout_s: 345600
+    cfl_min: 100.0
+    cfl_linear_tol: 0.02
+    linear_solver_error: 0.01
+    linear_solver_iter: 30
+    settle_stop: true
+  refinement: [1.0, 0.8, 0.64]
+  outputs: [massFlowChoke, pressureRatioPeak, temperatureRatioPeak, efficiencyPeak, pressureRatioStall, temperatureRatioStall,
+    efficiencyStall, pressureRatioSpanPeak]
+  description: 'SU2 v8 steady compressible RANS, k-omega SST, ideal-gas air, Sutherland viscosity, smooth no-slip
+    adiabatic walls, resolved toward y+ about 1. Rotor 10 deg and fixed stator 360/46 deg passages use separate
+    zones and conservative pitch-changing mixing planes requested at 43.5 mm through interfaces_mm. SU2 generates
+    mixout1 (rotorStatorInterface) and mixin2 (statorRotorInterface) in the passage meshes; these are not boundary
+    selectors or internal faces of the single exported air solid. Casing and stator together supply the innermost
+    shroud profile, including the vane-attached fixed outer liner. Enforce 36*mdot_rotor_outlet=46*mdot_stator_inlet,
+    not equal passage flows. Model the upstream hub leak into the rotor zone (row 1) only as a stationary-hub
+    inlet strip ending at the rotating hub: 0.0505 kg/s whole-annulus leakage through a 0.75 mm gap, density
+    1.02 kg/m3, radial injection with disk swirl (default swirl 1.0), cavity air at inlet total temperature and
+    about inlet static pressure. With this leak, stage mass flows, including massFlowChoke and target searches,
+    use the first-row inlet flow measured by the rig orifice; this supersedes the legacy outlet-flux wording
+    on massFlowChoke without changing its output declaration. Rotor-row mass balance includes the leak.
+    Ramp rotation over 3000 iterations. Only rotor blades/ring turn; casing, stator/liner and both hubs have zero absolute velocity.
+    Geometry determines rotor-tip and stator-hub gaps. SU2 meshes placed solids; air bounds the domain. March choke,
+    peak, held-out nearstall, with warm starts and pressure searches for prescribed orifice flows. Do not freeze
+    rotor limiter. Global factors 1.0/0.8/0.64 give first cells 2.0/1.6/1.28 um, base gap 16 layers and finer thereafter.
+    Verify both gaps, y+, conservation, convergence and GCI before releasing finest-level results. Common boundary
+    and case-qualified InputValues are provenance records: cases plus configured *_key names supply controls. Turbulence
+    closure records document emitted defaults, not supported overrides. Choke-pressure sweeps and published-streamline
+    profile mapping are required follow-on checks, not exposed automation. Also report direct rotor ratios/efficiency
+    through separate rotor-zone field extraction and distinguish experimental station3-based reconstruction; body/location
+    alone does not change native stage reduction.'
+acceptance:
+  bbox_tolerance: 0.05
+  solid_count: 6
+  agreement_volume_rel: 1.0e-05
+  agreement_hausdorff: 0.05
+  clearances:
+  - {name: rotorTipGap, a: rotor, b: casing, min_gap: 0.35, interference_tolerance: 1.0e-06, description: 'Preserve
+      0.400 mm radial gap. Measured nearest Euclidean distance 0.3765545648 mm on tapered walls; band is an inspection
+      allowance, not NASA uncertainty.', max_gap: 0.42}
+  - {name: statorHubGap, a: stator, b: hub_rear, min_gap: 0.73, interference_tolerance: 1.0e-06, description: 'Preserve
+      0.762 mm radial gap; tapered-wall nearest distance approximately 0.7561 mm. Inspection band, not measured
+      uncertainty.', max_gap: 0.79}
+  - {name: frontHubSeat, a: rotor, b: hub_front, min_gap: 0.0, interference_tolerance: 1.0e-06, description: Source
+      butt contact at z=-2; no volume overlap., max_gap: 0.01}
+  - {name: rearHubSeat, a: rotor, b: hub_rear, min_gap: 0.0, interference_tolerance: 1.0e-06, description: Source
+      butt contact at z=43.5; no volume overlap., max_gap: 0.01}
+  - {name: statorLinerSeat, a: stator, b: casing, min_gap: 0.0, interference_tolerance: 1.0e-06, description: Fixed
+      3 mm liner seats in casing recess z=44..90; no overlap., max_gap: 0.01}
+  - {name: rotorStatorSeparate, a: rotor, b: stator, min_gap: 0.49, interference_tolerance: 1.0e-06, description: Complete
+      source axial envelopes have 0.5 mm separation; blade skins have a wider gap.}
+  - {name: frontHubToStator, a: hub_front, b: stator, min_gap: 45.99, interference_tolerance: 1.0e-06, description: 'Complete
+      source z envelopes are separated by 46 mm, with 0.01 mm inspection allowance.'}
+  - {name: frontHubToCasing, a: hub_front, b: casing, min_gap: 59.87, interference_tolerance: 1.0e-06, description: 'Conservative
+      radial bound: minimum casing inner radius 237.49 minus maximum front-hub radius 177.6123053 =59.8776947 mm;
+      actual distance may be larger.'}
+  - {name: rearHubToCasing, a: hub_rear, b: casing, min_gap: 43.17, interference_tolerance: 1.0e-06, description: 'Conservative
+      radial bound: minimum casing inner radius 237.49 minus maximum rear-hub radius 194.31 =43.18 mm; preserve
+      the open outlet annulus.'}
+  - {name: stationaryHubsSeparate, a: hub_front, b: hub_rear, min_gap: 45.49, interference_tolerance: 1.0e-06, description: Source
+      hub ends are 45.5 mm apart; rotor ring occupies the interval.}
+  motions:
+  - name: rotorPitch
+    drive: rotorSpin
+    range: [0.0, 10.0]
+    steps: 24
+    interference_tolerance: 1.0e-06
+    pairs:
+    - [rotor, casing]
+    - [rotor, stator]
+    - [rotor, hub_front]
+    - [rotor, hub_rear]
+    description: One rotor pattern period exercises relative phases against all fixed physical solids. Exclude rest-pose
+      air from collisions; annular hub butt faces may touch without volume interference.
+references:
+- {path: sources/casing.step, kind: cad, role: authoritative, sha256: c44af484d58a7a14554ce82842ae30185633805247c594be599929198be6af4a,
+  note: 'Authoritative physical solid, mm, common frame; preserve identity import.', units: mm}
+- {path: sources/hub_front.step, kind: cad, role: authoritative, sha256: 7cfb36cccf3f947398ab736789debed2ffa5a1e18c1357dceb4d56fc4b413743,
+  note: 'Authoritative physical solid, mm, common frame; preserve identity import.', units: mm}
+- {path: sources/hub_rear.step, kind: cad, role: authoritative, sha256: e9f98cabcdc1b8f5c853a9dbde6e0cf6f18cab1347592906385540f96d4d8619,
+  note: 'Authoritative physical solid, mm, common frame; preserve identity import.', units: mm}
+- {path: sources/rotor.step, kind: cad, role: authoritative, sha256: c2e90dae6609e3bfde690967698f876111aa7b90f39f812bb0309fb823464f1c,
+  note: 'Authoritative physical solid, mm, common frame; preserve identity import.', units: mm}
+- {path: sources/rotor35-elements.csv, kind: table, role: authoritative, sha256: c0e11b452c1f27133332a69839bc25233ec54f35eb866e7cbd6c2b47e1fab260,
+  note: '11 geometry rows; length columns in cm (multiply 10 for mm), angles in deg, percent_span_from_tip labels
+    design streamlines; no performance targets.'}
+- {path: sources/rotor35-sections.csv, kind: table, role: authoritative, sha256: ec2e9e6102d466f803a9387e71bdd4797f34d1446b1044ee073ea870d6e70dba,
+  note: 'Geometry section ordinates in mm, setting angles in deg; preserve supplied CAD, use table for provenance.'}
+- {path: sources/stage35-flowpath.csv, kind: table, role: authoritative, sha256: f910db55faa2afd37b6a873b25efd5b3bb04831359aba91a094ab1a5e38078bf,
+  note: Hub/casing z/r in mm; table extends upstream of solid envelope. CAD controls structural details., units: mm}
+- {path: sources/stage35-packet.md, kind: text, role: authoritative, sha256: 784019dfdb149eef2e05440fc56d1245f4a240cec6597e6bba063a4f3e27ebbe,
+  note: 'Authoritative frame, modeled gaps, standard-day inlet, measured operating inputs and measurement reduction;
+    no performance targets.'}
+- {path: sources/stator.step, kind: cad, role: authoritative, sha256: e35159727f28d03c1e7c94f8ceb67dc94a20f6cad2a220eccd846f8568a973fc,
+  note: 'Authoritative physical solid, mm, common frame; preserve identity import.', units: mm}
+- {path: sources/stator35-elements.csv, kind: table, role: authoritative, sha256: ad8e269b11468196907429f55942ceba69125bcb5dc77a540b0d1a1f4ef9004b,
+  note: '11 geometry rows; length columns in cm (multiply 10 for mm), angles in deg, percent_span_from_tip labels
+    design streamlines; no performance targets.'}
+- {path: sources/stator35-sections.csv, kind: table, role: authoritative, sha256: da0a520ebbeb704383b97e1cd5447643f2582d64217c9b323b6a19d901ba8569,
+  note: 'Geometry section ordinates in mm, setting angles in deg; preserve supplied CAD, use table for provenance.'}
+open_questions: ['Inlet turbulence intensity and length scale were not measured: use 3 percent (provisional standard
+    uncertainty 2 percentage points) and generated eddy-viscosity ratio 10 (u=5) as the effective length-scale closure.
+    Report the inlet k/omega-derived scale and sensitivity; no fixed metre-scale value is known.', 'Air composition
+    and transport data are absent: use R=287.058 J/kg/K (u=0.287058), muRef=1.716e-5 Pa s (u=3.432e-7), tRef=273.15
+    K (u=0 for the reference convention), S=110.4 K (u=5.52), molecular Pr=0.72 (u=0.02), and turbulent Pr=0.9 (u=0.05).
+    These standard uncertainties are assumed, not measured.', 'Wall roughness, transition and heat-transfer data
+    are absent; assume smooth, fully turbulent, no-slip adiabatic walls. Solid materials, fasteners, bearings and
+    seals are unspecified and outside this aerodynamic reconstruction.', The 0.400 mm rotor and 0.762 mm stator
+    radial gaps are later reconstruction inputs; independent 1978 measured clearances and uncertainties are unavailable.
+    Preserve supplied CAD and structural rings; the separately mentioned derivation report was not supplied., 'Exact
+    survey stations and nine-by-nine, two-probe sampling coordinates/raw data are unavailable. Required cuts are
+    -25 and 110 mm; approximate station 2 is 45 +/-5 mm from a schematic, not an instrument uncertainty. Use continuous
+    mass/energy reductions and document differences from discrete probe emulation.', The 100000 Pa choke pressure
+    is an initial trial only. Lower-pressure repeat solves must establish a flow plateau within numerical uncertainty;
+    the described adapter does not automate this sweep. Peak and nearstall outlet pressures must be searched from
+    stated orifice-flow inputs., The optional pressureRatioSpanPeak requires validated mapping from the station-3
+    field to published design streamlines and stator trailing-edge radii. A native outlet-percent-span series or
+    TE-coordinate line alone does not implement this; leave the optional comparison unreported until verified.,
+  'Direct rotor ratios and efficiency require separate rotor-zone/station-2 field extraction, not established by
+    native stage observables. Keep direct predictions distinct from the experimental station-3 reconstruction and
+    its three-highest-circumferential-pressure convention.', 'Amendment 1 pending verification: rebuild air as the
+    single seeded annularFlow solid, then rerun source/derived agreement and complete exclusive boundary coverage,
+    gap preservation and motion clearance checks. The 10,530,996.682 mm3 target and provisional 1 percent derivation
+    band remain unchanged. The evaluator reports the JSON-string rows parser repaired; full stage execution still
+    requires checking. The casing recess must not become fluid through the stator liner.', 'No CFD has run. Both gaps, y+ about
+    1, whole-annulus interface conservation, convergence, three-level GCI and Stage-35 solver/quantity validation-envelope
+    coverage remain unverified. Existing SU2 coverage concerns other cascade quantities; steady passage RANS cannot
+    establish an unsteady rotating-stall boundary.',
+  'Amendment 1 change: stageRans.settings.shroud_bodies now lists casing and stator. Evaluator su2.rotor_geometry
+    on attempt 1 placed bodies finds 36 rotor blades with 0.400 mm tip gap in either configuration. Casing alone
+    falsely leaves the stator clear of hub by 0.762 mm and casing by 2.652 mm; including stator identifies all 46
+    vanes attached to their own fixed liner with the correct 0.762 mm hub gap. The 2.652 mm is liner material,
+    not a fluid tip clearance. Source geometry and both stated radial gaps are preserved.',
+  'Amendment 1 change: air and annularFlow now require one identical sealed annular solid bounded only by the
+    inlet z=-25 and outlet z=110 caps, with the fused physical-solid union subtracted. This supersedes the original
+    two-cell instructions in brief.md. Both attempt 1 domains passes report sealed=True and volume 10530996.669
+    mm3 against expected 10530996.682339 mm3, yet fluid_domain fails; volume agreement alone did not establish
+    topology or surface agreement. The inspected assembly source subtracts a compound and retains two cells,
+    whereas the evaluator subtracts a fused union and selects the seeded component. No source-air agreement
+    threshold, volume band, placement, clearance or physical-part intent is relaxed.',
+  'Amendment 1 change: acceptance.solid_count is 6 instead of 7, comprising the five unchanged physical solids
+    and one air solid. This follows the corrected single-region topology; it is not permission to remove a
+    physical body or a requirement for a second fluid cell.',
+  'Amendment 1 change: remove rotorStatorInterface and statorRotorInterface from air boundary selectors and
+    identify them as SU2 passage-mesh interfaces in stageRans. They cannot select exterior faces of the corrected
+    single air solid. interfaces_mm and rotorStatorInterfaceZ remain 43.5 mm, within the source blade gap;
+    the evaluator reports a mixing plane at 43.54 mm and rotating hub span -2.2..43.3 mm. Both interface positions
+    lie inside the source blade gap. Confirm the configured plane in the next stage run; these adapter geometry
+    results do not justify moving source joints, changing source hub extents or moving the stationary hub beneath
+    the stator. The conservative pitch-changing interface requirement is preserved.',
+  'Amendment 1 change: require exterior ownership seams and exclusive inlet/outlet/physical-wall labels on air;
+    exclude internal seat faces, duplicate interface faces and zero-volume fins. Attempt 1 leaves faces 14, 49,
+    86, 97, 104, 116, 127, 158 and 211 unassigned and reports overlapping boundary claims. A touching selector
+    checks the whole sampled face, so faces spanning physical owners must retain their exterior seams. Preserve
+    the five exact-owner touching selectors at 0.005 mm and cap-plane selectors at 0.01 mm. No catch-all rest
+    label or broadened tolerance is introduced. Face IDs will change after rebuilding; rerun boundaries_complete
+    and require zero unassigned faces, zero conflicts and nonempty labels. Existing evidence does not identify
+    every offending surface, so no face-specific classification or successful geometry gate is claimed.',
+  'Amendment 2 change: set boundaries.rotor, boundaries.stator, boundaries.hubFront, boundaries.hubRear and
+    boundaries.casing touching-selector tolerances from 0.005 to 0.05 mm. This supersedes the Amendment 1
+    instruction above to preserve 0.005 mm and its prohibition on broadening that selector tolerance. The new
+    value is a surface-classification allowance justified by the evaluator sampling evidence below, not a
+    change to source geometry or physical clearances. Inlet and outlet plane tolerances remain 0.01 mm.
+    All stated source values, part designs and intents, joint frames and offsets, envelope, acceptance
+    tolerances, observables and their bodies, operating cases, and all stageRans inputs and settings remain
+    unchanged, including shroud_bodies listing casing and stator.',
+  'Amendment 2 evaluator evidence: before this tolerance change, boundaries_complete reports 21 unlabelled
+    air faces and zero multiply labelled faces on results/build123d/stage-35/export/bodies. The 15 rotor
+    B-spline blade-side faces are 385, 389, 393, 398, 416, 420, 424, 427, 432, 434, 435, 443, 450, 452 and 454;
+    the six stator B-spline vane-side faces are 40, 65, 94, 139, 143 and 146. Each has zero face-to-owner-body
+    distance. The domains selector requires all 16 triangle-parameter-centroid samples, evaluated on the
+    face surface, to project onto the owner within tolerance. With that sampler and extrema object, rotor
+    face 385 has one sample 0.0084 mm off its owner and stator face 65 has one sample 0.0174 mm off its owner;
+    the other samples are 0.0000 mm. Failure identities depend on existing face triangulation. The requested
+    0.05 mm allowance is approximately 2.87 times the largest reported sample deviation, while the reported
+    nearest other bodies are casing at 0.377 mm for the rotor faces and hub_rear at 0.756 mm for the stator
+    faces. Those separations exceed twice the new tolerance, supporting distinct physical-wall ownership.',
+  'Amendment 2 verification status: the supplied evaluator evidence resolves the earlier pending sealed-region
+    and source-air agreement questions from Amendment 1. annularFlow is one sealed region of 10530996.67 mm3
+    against expected 10530996.68 mm3 (contract value 10530996.682339 mm3); its modelled air agreement volume
+    difference is reported as 1.2e-10 and Hausdorff distance as 0.023 mm. That surface discrepancy also exceeds
+    the former 0.005 mm selector tolerance and is below 0.05 mm. These are evaluator-supplied measurements,
+    not a new geometry run. After applying this amendment, rerun boundaries_complete and require all seven
+    labels nonempty, zero unassigned faces and zero multiply labelled faces. The assembly bundle check does
+    not verify those geometry outcomes or execute stageRans; existing CFD verification questions remain.',
+  'Amendment 3 change: increase only boundaries.rotor touching-selector tolerance from 0.05 to 0.15 mm.
+    The Amendment 2 run still left air faces 424, 452 and 454 unlabelled. The evaluator densely sampled
+    every triangle parameter centroid of a fine mesh of a copy of each face, evaluated on that face surface,
+    against results/build123d/stage-35/export/bodies. About 4300 points per affected rotor face reveal
+    deviations up to 0.080 mm, with eight points per face over 0.05 mm at the blade-tip trailing edge,
+    z=33.2..33.4 mm and r=243.3..244.5 mm. Across all 289 rotor faces at 0.1 mm mesh deflection the maximum
+    is 0.075 mm. The same local patch occurs on every blade; the 16-sample selector missed it on most
+    blades, so three of 36 blades lost their labels by sampling chance. This supersedes the Amendment 2
+    rotor tolerance and its sparse-sample justification; source geometry is unchanged.',
+  'Amendment 3 change: increase only boundaries.stator touching-selector tolerance from 0.05 to 0.15 mm.
+    With the same dense face-surface sampling method, about 17400 points on each of stator faces 22, 82
+    and 133 reveal deviations up to 0.097 mm, with about 20 points per face over 0.05 mm by the vane
+    trailing edge at z=85.34..85.47 mm and r=222.7..225.5 mm. Across all 374 stator faces the maximum
+    is 0.096 mm. The same patch occurs on every vane. Every vane kept its label in Amendment 2 because
+    its 16 samples missed the patch, not because 0.05 mm bounds the deviation. This supersedes the
+    Amendment 2 stator tolerance and its sparse-sample justification; source geometry is unchanged.',
+  'Amendment 3 allowance and scope: 0.15 mm is at least 1.5 times the largest densely measured deviation
+    of 0.097 mm (approximately 1.55 times, or 1.5 times its conservative 0.10 mm rounding). Twice the
+    new tolerance is 0.30 mm, below the reported relevant nearest-other-body gaps of 0.377 mm at the
+    rotor tip and 0.756 mm at the stator hub, supporting exclusive physical-wall classification.
+    hubFront, hubRear and casing face deviations are reported as 0.000 mm; their touching tolerances
+    remain 0.05 mm. Inlet and outlet plane tolerances remain 0.01 mm. This is only a surface-classification
+    allowance: all stated source values, part designs and intents, joint frames and offsets, clearances,
+    envelope, acceptance tolerances, observables and their bodies, operating cases, and all stageRans
+    inputs and settings are unchanged. Historical amendment evidence is retained above.',
+  'Amendment 3 verification status: all dense surface deviations and gap measurements above are supplied
+    evaluator evidence, not new measurements from this contract amendment. After republishing, rerun
+    boundaries_complete and require all seven labels nonempty, zero unassigned air faces and zero multiply
+    labelled faces. The assembly bundle check validates the contract but does not establish those geometry
+    outcomes or execute stageRans. Existing CFD verification questions remain unchanged.',
+  'Amendment 4 change: add stageRans.settings.hub_leakage as the JSON string
+    {"mass_flow_kgs": 0.0505, "gap_mm": 0.75, "density_kgm3": 1.02}. The supplied evaluator evidence identifies
+    the stationary-front-hub/rotating-disk axial gap just upstream of the rotor leading edge in the NASA
+    single-stage facility shared with Rotor 37; the supplied CAD closes this gap. Apply the Rotor-37 literature
+    model, not a fit to measured Stage-35 performance: net leakage 0.25 percent of design flow 20.19 kg/s
+    is 0.050475 kg/s, rounded to the requested 0.0505 kg/s, through a 0.75 mm gap. Evidence cites Shabbir,
+    Celestina, Adamczyk and Strazisar, ASME 97-GT-346; Van Zante et al. 2000, NTRS 20000121217; Hah 2009,
+    NTRS 20090038700; and radial injection with disk swirl from Furukawa group, J. Phys. Conf. Ser. 2217
+    (2022). Cavity air uses inlet total temperature and about inlet static pressure, density 1.02 kg/m3.
+    Adapter defaults restrict leakage to rotor row 1, swirl 1.0, and a stationary-hub strip ending at the
+    rotating hub. This is an analysis boundary model; the source geometry and frontHubSeat remain unchanged.',
+  'Amendment 4 change: increase stageRans.settings.ramp_iterations from 1000 to 3000. The supplied evidence
+    links the stage rotor zone to the same O-H rotor passage as Rotor 37. Rotor-37 choke diverged after a
+    1000-iteration rotation ramp at coarse levels and converged with 3000; every Stage-35 run in the supplied
+    study used 3000. This is the convergence treatment documented in results/_spikes/amend/rotor-37-1.md,
+    not a measured-performance adjustment. The separate Rotor-37 turbulence-model change is not adopted;
+    Stage-35 retains k-omega SST.',
+  'Amendment 4 description and accounting change: stageRans now names the upstream hub leak into the rotor
+    zone only, its radial-plus-disk-swirl injection, the 3000-iteration rotation ramp, and leak-inclusive
+    rotor-row balance. Reported stage mass flows and target searches use the first-row inlet, which is what
+    the rig orifice measures. This supersedes the historical outlet-flux wording of massFlowChoke; its id,
+    quantity, unit, case, body and location are retained. Interface conservation refers specifically to
+    36 times rotor-passage outlet flow equalling 46 times stator-passage inlet flow. All other settings,
+    inputs, spacings, refinement [1.0, 0.8, 0.64], operating cases, outputs, source values, part designs and
+    intents, joint frames and offsets, clearances, tolerances and envelope remain unchanged.',
+  'Amendment 4 evaluator evidence and verification status: single-level runs used the SU2 adapter itself,
+    results/_spikes/su2-dev/r37_micro.py --design stage-35, on one Standard_HB368rs_v5 each. At level 1 the
+    leak-enabled choke case converged with clean zones: rotor maximum density 2.66 kg/m3 and minimum static
+    temperature 146 K; stator 1.72 kg/m3 and 252 K. At level 1.5 the documented second-order choke diverged
+    within 80 iterations at every CFL from leading-edge apex wall nodes by the hub and in the tip fill.
+    Level 1.5 is coarser than the contract ladder and is excluded; the ladder remains [1.0, 0.8, 0.64].
+    These supplied single-level results supersede the historical statement that no CFD has run, but do not
+    establish full-ladder convergence, GCI, all-case mass conservation, gap resolution, y+ or solver/quantity
+    validation-envelope coverage. The assembly bundle check validates this contract, not new geometry or
+    CFD outcomes; the full study remains to be verified after republishing.',
+  'Amendment 5: SU2 mixing-plane relaxation 1.0 (faces and endwalls) for the final settle of every case, with
+    the start-up and back-pressure search at 0.3 / 0.05 (D98, D99, D102); M9 convergence controls: CFL fixed
+    at 100, linear solver 0.01 / 30, and the driver''s settle stop with the 3-decade residual drop (D118 (3))',
+  'Changed (revision 1, reviewer notes): add only stageRans.settings.edge_elements_csv as the JSON mapping
+    {"rotor":"sources/rotor35-elements.csv","stator":"sources/stator35-elements.csv"} and edge_blend_mm 2.54.
+    OpenGrid interprets half each table''s inlet/outlet thickness as the circular analysis-edge radius, preserves
+    the supplied CAD apex, and records the deviation. Evidence is prospectively registered as Stage 35 attempts
+    298 and 299, methods results/_spikes/opengrid-consultancy-stage35-edges/METHOD.md and FINE.md. The supplied
+    STEP, truth geometry, source tables, flow path, clearances, stations, leakage, physical and numerical settings,
+    operating cases, observables, thresholds and ladder are unchanged.',
+  'Changed (revision 2, reviewer notes): add only stageRans.settings.edge_round_trailing: false. This preserves
+    the revision 1 source-backed leading-edge reconstruction while leaving the supplied trailing edges unchanged,
+    because the ordinary full-edge O-H probe folded four root passage cells and leading-only passed the mesh
+    discriminator. Evidence is Stage 35 attempt 300,
+    results/_spikes/opengrid-consultancy-stage35-edges/LEADING-ONLY.md. Every other contract value is unchanged.',
+  'Changed (revision 3, reviewer notes): remove only the stator entry from stageRans.settings.edge_elements_csv,
+    leaving {"rotor":"sources/rotor35-elements.csv"}. Retain edge_blend_mm 2.54 and edge_round_trailing false.
+    Evidence is Stage 35 attempt 301,
+    results/_spikes/opengrid-consultancy-stage35-edges/ROTOR-ONLY.md. Every other contract value is unchanged.']

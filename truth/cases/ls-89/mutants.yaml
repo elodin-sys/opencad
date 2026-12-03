@@ -1,0 +1,27 @@
+# Deliberately wrong vanes the scorer must reject (`python -m opencad.truth mutate ls-89 --source truth`).
+# Frame: x axial, y pitchwise, z spanwise (0 to 100), the leading edge at the origin.
+mutants:
+- id: stagger_1deg
+  op: rotate
+  axis: z
+  angle_deg: 1.0
+  about: [0.0, 0.0, 50.0]
+  expect_caught_by: [midspan_profile]
+  note: the vane turned 1 deg about its leading edge (a stagger error); volume unchanged
+- id: scaled_1pct
+  op: scale
+  factor: 1.01
+  about: [0.0, 0.0, 0.0]
+  expect_caught_by: [vane, midspan_profile]
+  note: the profile 1 % too large about the leading edge
+- id: shifted_half_mm_pitchwise
+  op: translate
+  offset: [0.0, 0.5, 0.0]
+  expect_caught_by: [midspan_profile]
+  note: the vane 0.5 mm off its place in the pitch direction (the passage geometry moves with it)
+- id: trailing_edge_clipped
+  op: cut_box
+  min: [35.0, -60.0, -1.0]
+  max: [40.0, -40.0, 101.0]
+  expect_caught_by: [midspan_profile]
+  note: the last 2 mm of axial chord cut off (a blunt, short trailing edge)

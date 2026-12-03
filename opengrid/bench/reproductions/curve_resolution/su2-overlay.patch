@@ -1,0 +1,21 @@
+--- a/src/opencad/sim/su2.py
++++ b/src/opencad/sim/su2.py
+@@ -3816,6 +3816,11 @@
+     tol = float(s.get("refinement_tolerance", 0.05))
+     order = float(s.get("formal_order", FORMAL_ORDER))
+     studies = {o.id: study(rows.get(o.id, []), expected=len(levels), tolerance=tol, formal_order=order) for o in obs}
++    from opencad.sim.series_resolution import qualify
++
++    for o in obs:
++        if o.id in series:
++            studies[o.id] = qualify(rows.get(o.id, []), series[o.id], studies[o.id], expected=len(levels), tolerance=tol, formal_order=order)
+     out = {}
+     for o in obs:
+         pr_ = predict(rows.get(o.id, []), studies[o.id], o.unit, o.case)
+@@ -3822,5 +3827,6 @@
+             finest = rows[o.id][-1]["label"]
+             pr_["series"] = series[o.id].get(finest)
+             pr_["series_levels"] = series[o.id]
++            pr_["series_discretisation"] = studies[o.id]["series_discretisation"]
+         out[o.id] = pr_
+     worst = max(balances, default=None)

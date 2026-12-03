@@ -12,7 +12,7 @@ correction, ECR, correct, assembly), the command writes a work order under
 `results/<backend>/<part>/worker/NNN-<role>/`, prints one line
 
 ```text
-NEXT {"action":"worker","part":"...","id":"003-model","role":"model","model":"grok-4.7-xhigh-fast","budget_s":2700,"prompt":".../brief.md","images":[...],"resume":null,"dispatch_record":".../dispatch.json","done":".../done","continue":"python -m opencad drive <part>"}
+NEXT {"action":"worker","part":"...","id":"003-model","role":"model","model":"inherit","budget_s":2700,"prompt":".../brief.md","images":[],"resume":null,"dispatch_record":".../dispatch.json","done":".../done","continue":"python -m opencad drive <part>"}
 ```
 
 and exits with code **75**. Everything else (verify, export, inspect, edit, gates, report, scoring)
@@ -32,20 +32,17 @@ runs inside the command.
    per-view findings (each quarter and the underside, plus `view-symmetry.png` when
    present). Exit code 2: a pipeline error; read it. Exit code **75**: parse the
    `NEXT` line (or run `python -m opencad next`).
-3. Launch the worker: `Task(subagent_type="cad-worker", prompt=<contents of NEXT.prompt>,
-   file_attachments=<NEXT.images>, model=<NEXT.model>)`. `NEXT.model` is the role's model from
-   `profiles.py` (drafts on `claude-opus-5-5-max`, every other role on `grok-4.7-xhigh-fast`)
-   or an override; omit `model` only when it is `inherit`, so the Task uses this conversation's
-   model. When `NEXT.resume` is not
-   null, pass `resume=<NEXT.resume>` instead of `model` (a resumed agent keeps the model it
-   started with; record that model in the dispatch record) and tell it to read the new
-   order's `brief.md` without re-reading the skills. Pass the brief verbatim (or point the
+3. For a new worker, launch `Task(subagent_type="cad-worker", prompt=<contents of NEXT.prompt>,
+   file_attachments=<NEXT.images>)`. Every role defaults to `NEXT.model="inherit"`. Omit model and effort
+   arguments so the Task inherits both from the coordinator. If the order names an explicit model,
+   pass `model=<NEXT.model>`. For a resume, pass `resume=<NEXT.resume>` with no model or effort
+   override. The worker keeps its original identity. Tell it to read the new order's `brief.md` without re-reading the skills. Pass the brief verbatim (or point the
    worker at its path); it already contains the protocol, budget and deliverables. Do not
    add instructions that change the contract, and do not model anything yourself. When the host
    offers no `cad-worker` agent type, launch `generalPurpose` with the worker prompt template of
    `.cursor/skills/regress/SKILL.md`, whose first line has it read `.cursor/agents/cad-worker.md`.
-4. Right after launching the Task, record its agent id and the model it runs on (`NEXT.model`, or this session's model
-   when that is `inherit`). Later turns resume that worker, and the bench report shows the model:
+4. Record the Task's agent id and actual model slug on dispatch. For an inherited launch, use the coordinator's
+   actual model slug. For a resumed Task, use the original worker's recorded model.
    `python -m opencad dispatch <NEXT.order> --agent-id <task agent id> --model <slug>`
    Run it again with `--finished` when the Task returns. If the worker did not create
    `NEXT.done`, check `result.md`; a worker that stopped without finishing the protocol gets one short
@@ -83,10 +80,9 @@ With the output in a log file, wait on the order files instead of the terminal:
 dispatched appears (its `NEXT` line), a dispatched one goes idle past 1.25 × its budget (`STALE`, or past `--stale S`),
 or the process exits (`EXITED`, exit 3). Record each dispatch before watching again; that record marks the order taken.
 
-Worker Tasks run on the role's model; role models and budgets live in
-`src/opencad/worker/profiles.py`. `OPENCAD_MODEL` / `OPENCAD_MODEL_<ROLE>` override one
-run or role (`inherit` hands the Task this conversation's model); `--worker codex` runs the
-turns through the local Codex CLI instead and falls back to this loop when its budget is exhausted.
+Role budgets live in `src/opencad/worker/profiles.py`. `OPENCAD_MODEL` selects a model for new
+Tasks across a run, and `OPENCAD_MODEL_<ROLE>` overrides it for one role. The opt-in
+`--worker codex` route uses the local Codex CLI and falls back to this loop when its budget is exhausted.
 
 ## Parallel module turns
 
@@ -110,7 +106,8 @@ that account is exhausted: replay recorded Zoo artefacts instead.
 `python -m opencad assembly drive <asm>` and `python -m opencad.truth run <machine case>` never exit 75: they wait on
 each order's `done` file and print numbered `EVENT#k {...}` lines for their own turns and for every part lane. Drive
 them with the `next --watch` event loop of `.cursor/skills/regress/SKILL.md` (section 3); `.cursor/skills/create-assembly/SKILL.md`
-covers launch and review.
+covers launch and review. Before a machine drive or amendment starts new cloud or expensive solver work, follow its
+[cloud core and short diagnostic checks](../create-assembly/SKILL.md#cloud-cores-and-short-diagnostics).
 
 A correction turn only moves placements. When its worker shows the placements already sit on the contract's joint frames
 and the failing check is the contract itself (a seat the supplied parts cannot reach, an envelope the parts overrun, a
@@ -148,15 +145,12 @@ one), launch their worker Tasks in one message, and never let two loops drive th
 
 ## Model override (optional)
 
-Every run can be labelled: `--tag <label>` stamps each telemetry row. To pin a different
-model than the role defaults for a comparison run:
+Use `--tag <label>` to label each telemetry row when selecting a model for a comparison run.
 
 ```bash
 OPENCAD_MODEL=<slug> python -m opencad drive coupon --fresh --tag ab-<label>
 python -m opencad telemetry compare tag:ab-a tag:ab-b
 ```
-
-Change a role default in `profiles.py` (`DRAFT_MODEL`, `WORK_MODEL`), never in a brief.
 
 ## Do not
 

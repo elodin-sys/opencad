@@ -1,0 +1,11 @@
+    tol = float(s.get("refinement_tolerance", 0.05))
+    order = float(s.get("formal_order", FORMAL_ORDER))
+    studies = {o.id: study(rows.get(o.id, []), expected=len(levels), tolerance=tol, formal_order=order) for o in obs}
+    out = {}
+    for o in obs:
+        pr_ = predict(rows.get(o.id, []), studies[o.id], o.unit, o.case)
+        if o.id in series and pr_.get("status") == "ok":
+            finest = rows[o.id][-1]["label"]
+            pr_["series"] = series[o.id].get(finest)
+            pr_["series_levels"] = series[o.id]
+        out[o.id] = pr_

@@ -22,6 +22,14 @@ def test_tail_mean_spread_and_drift_of_an_oscillating_history():
     assert tail([5.0]) == {"mean": 5.0, "std": 0.0, "drift": None, "samples": 1, "last": 5.0}
 
 
+def test_a_refinement_ratio_from_cell_counts_follows_the_mesh_dimension():
+    from opencad.sim import ratio
+
+    coarse, fine = {"factor": 1.0, "cells": 10_000}, {"factor": 0.8, "cells": 15_625}
+    assert ratio(coarse, fine)[0] == pytest.approx((15_625 / 10_000) ** (1 / 3))
+    assert ratio({**coarse, "dim": 2}, {**fine, "dim": 2})[0] == pytest.approx(1.25)  # a 2-D section: cells grow as r^2
+
+
 @pytest.mark.parametrize("p, r", [(2.0, [1.5, 1.5]), (1.3, [1.4, 1.3])])
 def test_gci_recovers_the_order_and_the_exact_value_of_a_power_law(p, r):
     h = [1.0, 1.0 / r[0], 1.0 / (r[0] * r[1])]
@@ -64,6 +72,12 @@ def test_a_prediction_is_resolved_only_on_a_finished_converging_ladder():
     assert oscillating["resolved"] and oscillating["u_numerical"] == pytest.approx(math.hypot(oscillating["u_discretisation"], 0.029 * 102))
     noisy = study(_rows([110.0, 104.0, 102.0], drift=0.024, u_iteration=0.045 * 102), expected=3, tolerance=0.05)
     assert not noisy["resolved"] and noisy["unresolved_because"] == [f"u_numerical {noisy['u_numerical'] / 102:.3g} of the value > 0.05 (the iteration spread)"]
+    # LS89 MUR43 at 1.0 / 0.8 / 0.64: three surface means within 0.15 %, alternating in sign
+    tight = study(_rows([0.56143, 0.56212, 0.56129], factors=(1.0, 0.8, 0.64)), expected=3, tolerance=0.05)
+    assert tight["convergence"] == "oscillatory" and tight["resolved"] and tight["fs"] == 3.0
+    assert tight["u_discretisation"] == pytest.approx(tight["gci"] * 0.56129)
+    loose = study(_rows([0.5614, 0.5672, 0.5610], factors=(1.0, 0.8, 0.64)), expected=3, tolerance=0.05)
+    assert not loose["resolved"] and "the finest levels are oscillatory" in loose["unresolved_because"]  # 1.0 % apart
     wide = study(_rows([141.0, 90.0]), expected=2, tolerance=0.05)
     assert not wide["resolved"] and wide["gci"] > 1.0  # FAN-01 attempt 3: 57 % between the levels is no pass however wide u_numerical is
     tip = study(_rows([141.0, 120.0, 118.0], factors=(1.0, 1.0, 1.0), regions=[{}, {"tip": 1}, {"tip": 2}]), expected=3, tolerance=0.05)

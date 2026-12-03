@@ -4,8 +4,10 @@ into the output. The site reads only committed results: handoff/ and gate_feedba
 
 from __future__ import annotations
 
+import csv
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -25,14 +27,14 @@ from opencad.paths import leaf_name
 from opencad.site import templates as t
 
 BACKENDS = ("build123d", "cadquery", "freecad", "prism", "zoo")
-SECTIONS = ("machine", "part", "corpus")
+SECTIONS = ("machine", "part", "corpus", "validation")
 MARKER = ".opencad-site"
 STATIC = Path(__file__).parent / "static"
 CARD_CACHE = Path.home() / ".cache" / "opencad" / "site-cards"
 CARD_VERSION = "1"
 PRINT_SUFFIXES = (".step", ".stp", ".stl")
 OVERRIDE_KEYS = {"title", "summary", "intent", "featured", "section", "hidden"}
-VIEWER_GLB_RE = re.compile(r'<model-viewer[^>]*\ssrc="([^"]+\.glb)"')
+VIEWER_GLB_RE = re.compile(r"""<model-viewer[^>]*\ssrc=["']([^"']+\.glb)["']""")
 
 
 class SiteBuildError(ValueError):
@@ -88,11 +90,18 @@ class Design:
         r = self.preferred
         if not self.machine:
             return [p for p in r.handoff() if p.suffix in PRINT_SUFFIXES]
-        return [p for _, ldir in self.leaf_dirs(r) for p in Result(r.backend, ldir, {}).handoff() if p.suffix in PRINT_SUFFIXES]
+        return [
+            p
+            for _, ldir in self.leaf_dirs(r)
+            for p in Result(r.backend, ldir, {}).handoff()
+            if p.suffix in PRINT_SUFFIXES
+        ]
 
     def leaves(self) -> list[str]:
         """Modelled part designs a machine names, in assembly order."""
-        out = [p.get("design") for p in self.spec.get("parts") or [] if isinstance(p, dict) and p.get("kind") == "modelled"]
+        out = [
+            p.get("design") for p in self.spec.get("parts") or [] if isinstance(p, dict) and p.get("kind") == "modelled"
+        ]
         return list(dict.fromkeys(d for d in out if d and d != self.name))
 
 
@@ -119,8 +128,13 @@ def load_overrides(path: Path) -> dict[str, dict[str, Any]]:
 
 def discover(repo: Path, overrides: dict[str, dict[str, Any]]) -> list[Design]:
     designs: dict[str, Design] = {}
+    validation_designs = {arm["design"] for _, m in _validation_manifests(repo) for arm in m.get("arms") or []}
     results = repo / "results"
-    for bdir in sorted(p for p in results.iterdir() if p.is_dir() and not p.name.startswith(("_", "."))) if results.is_dir() else []:
+    for bdir in (
+        sorted(p for p in results.iterdir() if p.is_dir() and not p.name.startswith(("_", ".")))
+        if results.is_dir()
+        else []
+    ):
         for rdir in sorted(p for p in bdir.iterdir() if p.is_dir() and not p.name.startswith(("_", "."))):
             name = rdir.name
             o = overrides.get(name, {})
@@ -135,16 +149,198 @@ def discover(repo: Path, overrides: dict[str, dict[str, Any]]) -> list[Design]:
             if name not in designs:
                 spec = yaml.safe_load(spec_path.read_text()) or {}
                 intent = " ".join(str(spec.get("intent") or "").split())
-                truth = (repo / "truth" / "cases" / name).is_dir()
-                section = o.get("section") or ("machine" if spec_path.name == "assembly.yaml" else "corpus" if truth else "part")
+                truth = name in validation_designs or (repo / "truth" / "cases" / name).is_dir()
+                section = o.get("section") or (
+                    "validation"
+                    if name in validation_designs
+                    else "machine"
+                    if spec_path.name == "assembly.yaml"
+                    else "corpus"
+                    if truth
+                    else "part"
+                )
                 shown = " ".join(str(o["intent"]).split()) if o.get("intent") else intent
-                designs[name] = Design(name, section, o.get("title") or name.replace("-", " ").capitalize(), o.get("summary") or _summary(shown),
-                                       shown, spec_path, spec, truth, bool(o.get("featured")))
+                designs[name] = Design(
+                    name,
+                    section,
+                    o.get("title") or name.replace("-", " ").capitalize(),
+                    o.get("summary") or _summary(shown),
+                    shown,
+                    spec_path,
+                    spec,
+                    truth,
+                    bool(o.get("featured")),
+                )
             designs[name].results[bdir.name] = res
     out = sorted(designs.values(), key=lambda d: (SECTIONS.index(d.section), d.title.lower()))
     if out and not any(d.featured for d in out):
         (next((d for d in out if d.name == "aleph-stack"), None) or out[0]).featured = True
     return out
+
+
+def _validation_manifests(repo: Path) -> list[tuple[Path, dict[str, Any]]]:
+    out = []
+    for path in sorted((repo / "truth" / "cases").glob("*/manifest.yaml")):
+        manifest = yaml.safe_load(path.read_text()) or {}
+        if manifest.get("kind") == "machine" and manifest.get("role") == "validation":
+            out.append((path, manifest))
+    return out
+
+
+def _reference_series(case_dir: Path, row: dict[str, Any]) -> dict[str, Any] | None:
+    if not row.get("series"):
+        return None
+    path = (case_dir / row["series"]).resolve()
+    if not path.is_relative_to(case_dir.resolve()):
+        raise SiteBuildError(f"{case_dir.name}: reference series must be inside the case directory")
+    if not path.is_file():
+        return None
+    xcol, ycol, skip = row.get("x_column", 0), row.get("y_column", 1), row.get("skip", 1)
+    try:
+        rows = list(csv.reader(path.read_text(encoding="utf-8-sig").splitlines()))
+        points = [
+            (float(r[xcol]), float(r[ycol]))
+            for r in rows[skip:]
+            if len(r) > max(xcol, ycol) and r[xcol].strip() and r[ycol].strip()
+        ]
+        if any(not math.isfinite(v) for p in points for v in p):
+            raise ValueError("non-finite reference point")
+    except (ValueError, IndexError) as exc:
+        raise SiteBuildError(f"{case_dir.name}/{row['series']}: invalid reference series: {exc}") from exc
+    header = rows[skip - 1] if skip and len(rows) >= skip else []
+    return {
+        "x": [p[0] for p in points],
+        "y": [p[1] for p in points],
+        "x_label": header[xcol] if len(header) > xcol else "x",
+        "y_label": row.get("unit") or "dimensionless",
+    }
+
+
+def _solver_name(solver: Any) -> str:
+    return str(solver.get("name") or "unknown") if isinstance(solver, dict) else str(solver or "unknown")
+
+
+def _validation_run(
+    repo: Path, manifest: dict[str, Any], backend: str, card: dict[str, Any], references: dict[str, Any]
+) -> dict[str, Any]:
+    arms = manifest.get("arms") or []
+    arm = next((a for a in arms if a["id"] == card.get("arm")), arms[0] if arms else {})
+    design = card.get("design") or arm.get("design") or manifest["id"]
+    sidecar = repo / "results" / backend / design / "handoff" / "validation.json"
+    data = json.loads(sidecar.read_text()) if sidecar.is_file() else {}
+    predictions = {r["id"]: r for r in data.get("observables") or []}
+    scored = {r["id"]: r for r in card.get("performance") or []}
+    spec_path = repo / "designs" / design / "assembly.yaml"
+    spec = (yaml.safe_load(spec_path.read_text()) or {}) if spec_path.is_file() else {}
+    simulations = {s["id"]: s for s in spec.get("simulations") or []}
+    declared = {o["id"]: o for o in spec.get("observables") or []}
+    rows = []
+    for p in manifest.get("performance") or []:
+        pred, score = predictions.get(p["id"], {}), scored.get(p["id"], {})
+        simulation = score.get("simulation") or pred.get("simulation") or declared.get(p["id"], {}).get("simulation")
+        solver = (
+            score.get("solver")
+            or pred.get("solver")
+            or (data.get("simulations") or {}).get(simulation, {}).get("solver")
+            or (card.get("simulations") or {}).get(simulation, {}).get("solver")
+            or simulations.get(simulation, {}).get("solver")
+        )
+        if not solver and p["id"] in declared and not simulation:
+            solver = "evaluator"
+        row = {
+            "split": "development",
+            "required": True,
+            "z_max": 2.0,
+            **p,
+            **score,
+            "status": score.get("status", "not run"),
+            "solver": _solver_name(solver),
+            "prediction": score.get("prediction", pred.get("value")),
+            "reference": score.get("reference", p.get("value")),
+            "u_numerical": score.get("u_numerical", pred.get("u_numerical")),
+            "u_meas": score.get("u_meas", p.get("uncertainty")),
+            # Resolution belongs to the scored snapshot; a newer handoff must not change an old verdict's basis.
+            "resolved": (score if score else pred).get("resolved"),
+            "gci": (score if score else pred).get("gci"),
+            "unresolved_because": (score if score else pred).get("unresolved_because"),
+            "reference_series": references.get(p["id"]),
+            "prediction_series": pred.get("series"),
+        }
+        rows.append(row)
+    required = [r for r in rows if r["required"] and r["status"] == "scored"]
+    solvers = {
+        _solver_name(s.get("solver"))
+        for s in (
+            *simulations.values(),
+            *(data.get("simulations") or {}).values(),
+            *(card.get("simulations") or {}).values(),
+        )
+    }
+    solvers.update(r["solver"] for r in rows)
+    shadow_path = repo / "cfd" / "validation-shadow" / f"{manifest['id']}.json"
+    shadow = json.loads(shadow_path.read_text()) if shadow_path.is_file() else None
+    if shadow and (shadow.get("backend") != backend or shadow.get("arm") != (card.get("arm") or arm.get("id"))):
+        shadow = None
+    return {
+        "backend": backend,
+        "arm": card.get("arm") or arm.get("id"),
+        "design": design,
+        "scorecard": card,
+        "rows": rows,
+        "shadow": shadow,
+        "flow": (repo / "results" / backend / design / "handoff" / "flow.html").is_file(),
+        "solver": ", ".join(sorted(solvers - {"unknown"})) or "unknown",
+        "verdict": card.get("verdict") or "not run",
+        "passed": sum(r.get("ok") is True for r in required),
+        "scored": len(required),
+        "unresolved": sum(r["status"] == "unresolved" for r in rows),
+        "scored_at": card.get("scored_at"),
+    }
+
+
+def discover_validation(repo: Path) -> dict[str, Any]:
+    """Read publishable manifests, latest scorecards, reference CSVs and handoff sidecars; never local simulation stages."""
+    cases = []
+    for path, manifest in _validation_manifests(repo):
+        manifest = {"id": path.parent.name, **manifest}
+        references = {
+            p["id"]: _reference_series(path.parent, p) for p in manifest.get("performance") or [] if p.get("series")
+        }
+        cards: dict[str, tuple[str, str, dict[str, Any]]] = {}
+        for cp in sorted((path.parent / "scorecards").glob("*@*-latest.json")):
+            arm, backend = cp.name.removesuffix("-latest.json").rsplit("@", 1)
+            card = {"arm": arm, **json.loads(cp.read_text())}
+            candidate = (card.get("scored_at") or "", cp.name, card)
+            if backend not in cards or candidate[:2] > cards[backend][:2]:
+                cards[backend] = candidate
+        order = list(dict.fromkeys((*BACKENDS, *sorted(cards))))
+        runs = [_validation_run(repo, manifest, b, cards[b][2], references) for b in order if b in cards]
+        if not runs:
+            arms = manifest.get("arms") or [{"id": None, "design": manifest["id"]}]
+            backend, arm = next(
+                (
+                    (b, a)
+                    for b in order
+                    for a in arms
+                    if (repo / "results" / b / a["design"] / "handoff" / "validation.json").is_file()
+                ),
+                (BACKENDS[0], arms[0]),
+            )
+            run = _validation_run(repo, manifest, backend, {"arm": arm["id"], "design": arm["design"]}, references)
+            run["scorecard"] = {}
+            runs = [run]
+        cases.append(
+            {
+                "id": manifest["id"],
+                "title": manifest.get("title") or manifest["id"],
+                "source": manifest.get("source") or {},
+                "intent": manifest.get("intent") or "",
+                "runs": runs,
+            }
+        )
+    envelope = repo / "docs" / "validation-envelope.json"
+    data = json.loads(envelope.read_text()) if envelope.is_file() else {}
+    return {"cases": cases, "envelope": data.get("envelope") or [], "generated": data.get("generated")}
 
 
 def _place(src: Path, dst: Path) -> Path:
@@ -184,7 +380,11 @@ def viewer_files(r: Result, name: str) -> list[Path]:
 
 def _hidden_bodies(spec: dict[str, Any]) -> tuple[str, ...]:
     """Derived solids and fluid regions are analysis geometry; the viewer starts with them off, and so does the card."""
-    return tuple(p["name"] for p in (spec.get("parts") or []) if isinstance(p, dict) and p.get("name") and (p.get("kind") == "derived" or p.get("role") == "fluid"))
+    return tuple(
+        p["name"]
+        for p in (spec.get("parts") or [])
+        if isinstance(p, dict) and p.get("name") and (p.get("kind") == "derived" or p.get("role") == "fluid")
+    )
 
 
 def _card_input(d: Design) -> tuple[Path, tuple[str, ...]] | None:
@@ -238,7 +438,9 @@ def _cards(designs: list[Design], out: Path, cache: Path, jobs: int) -> dict[str
         todo[d.name] = (src, cache / f"{key}.png", exclude)
     missing = {n: v for n, v in todo.items() if not v[1].exists()}
     with ProcessPoolExecutor(max_workers=max(1, jobs)) as pool:
-        futures = {n: pool.submit(render_card, str(src), str(png), exclude) for n, (src, png, exclude) in missing.items()}
+        futures = {
+            n: pool.submit(render_card, str(src), str(png), exclude) for n, (src, png, exclude) in missing.items()
+        }
         failed = {n for n, f in futures.items() if f.exception() is not None}
     cards: dict[str, str] = {}
     for d in designs:
@@ -254,7 +456,10 @@ def _cards(designs: list[Design], out: Path, cache: Path, jobs: int) -> dict[str
 def _files(paths: list[Path], dest: Path, rel: str) -> list[dict[str, Any]]:
     for p in paths:
         _place(p, dest / p.name)
-    return [{"name": p.name, "href": f"{rel}/{p.name}", "kind": p.suffix.lstrip(".").upper(), "bytes": p.stat().st_size} for p in paths]
+    return [
+        {"name": p.name, "href": f"{rel}/{p.name}", "kind": p.suffix.lstrip(".").upper(), "bytes": p.stat().st_size}
+        for p in paths
+    ]
 
 
 def _viewer(src: list[Path], hd: Path, title: str) -> str | None:
@@ -274,7 +479,7 @@ def _viewer(src: list[Path], hd: Path, title: str) -> str | None:
     return "handoff/viewer.html"
 
 
-def _write_design(d: Design, r: Result, out: Path, cards: dict[str, str], built: str) -> None:
+def _write_design(d: Design, r: Result, out: Path, cards: dict[str, str], built: str, validation: bool = False) -> None:
     """One backend's page, with that backend's own handoff STEP/STL (and, for a machine, its printable parts' files)."""
     page = out / "d" / d.name / r.backend
     hd = page / "handoff"
@@ -288,19 +493,62 @@ def _write_design(d: Design, r: Result, out: Path, cards: dict[str, str], built:
             fb_path = ldir / "gate_feedback.json"
             lr = Result(r.backend, ldir, json.loads(fb_path.read_text()) if fb_path.is_file() else {})
             prints = [p for p in lr.handoff() if p.suffix in PRINT_SUFFIXES]
-            leaves.append({"design": design, "leaf": leaf, "result": lr, "files": _files(prints, page / "parts" / leaf, f"parts/{leaf}")})
+            leaves.append(
+                {
+                    "design": design,
+                    "leaf": leaf,
+                    "result": lr,
+                    "files": _files(prints, page / "parts" / leaf, f"parts/{leaf}"),
+                }
+            )
     _place(d.spec_path, page / d.spec_path.name)
     props_path = r.dir / "handoff" / "properties.json"
     props = json.loads(props_path.read_text()) if props_path.is_file() and not d.machine else {}
     tabs = [(b, d.results[b]) for b in dict.fromkeys((*BACKENDS, *sorted(d.results))) if b in d.results]
     card = "../card.png" if d.name in cards else None
-    (page / "index.html").write_text(t.design_page(d, r, tabs, viewer, downloads, leaves, props, card, built))
+    sidecar = r.dir / "handoff" / "validation.json"
+    if sidecar.is_file():
+        _place(sidecar, hd / sidecar.name)
+    flow = r.dir / "handoff" / "flow.html"
+    if flow.is_file():
+        _place(flow, hd / flow.name)
+        for name in VIEWER_GLB_RE.findall(flow.read_text()):
+            glb = flow.parent / name
+            if glb.is_file():
+                _place(glb, hd / glb.name)
+    map_page = r.dir / "handoff" / "map.html"
+    if map_page.is_file():
+        _place(map_page, hd / map_page.name)
+    (page / "index.html").write_text(
+        t.design_page(
+            d,
+            r,
+            tabs,
+            viewer,
+            downloads,
+            leaves,
+            props,
+            card,
+            built,
+            validation,
+            flow=flow.is_file(),
+            map_=map_page.is_file(),
+        )
+    )
 
 
 def _git_label(repo: Path) -> str:
     try:
-        head = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=repo, capture_output=True, text=True, check=True).stdout.strip()
-        dirty = subprocess.run(["git", "status", "--porcelain", "--untracked-files=no"], cwd=repo, capture_output=True, text=True, check=False).stdout.strip()
+        head = subprocess.run(
+            ["git", "rev-parse", "--short", "HEAD"], cwd=repo, capture_output=True, text=True, check=True
+        ).stdout.strip()
+        dirty = subprocess.run(
+            ["git", "status", "--porcelain", "--untracked-files=no"],
+            cwd=repo,
+            capture_output=True,
+            text=True,
+            check=False,
+        ).stdout.strip()
     except (OSError, subprocess.CalledProcessError):
         return "an unversioned tree"
     return f"{head}{' with local changes' if dirty else ''}"
@@ -336,9 +584,12 @@ def check_links(out: Path) -> list[str]:
     return bad
 
 
-def build_site(repo: Path, out: Path, *, manifest: Path | None = None, cache: Path = CARD_CACHE, jobs: int = 4) -> list[Design]:
+def build_site(
+    repo: Path, out: Path, *, manifest: Path | None = None, cache: Path = CARD_CACHE, jobs: int = 4
+) -> list[Design]:
     repo = repo.resolve()
     designs = discover(repo, load_overrides(manifest or repo / "site" / "designs.yaml"))
+    validation = discover_validation(repo)
     if not designs:
         raise SiteBuildError(f"no design under {repo / 'results'} has gate feedback and a handoff mesh")
     _reset(out, repo)
@@ -350,14 +601,21 @@ def build_site(repo: Path, out: Path, *, manifest: Path | None = None, cache: Pa
     cards = _cards(designs, out, cache, jobs)
     for d in designs:
         for r in d.results.values():
-            _write_design(d, r, out, cards, built)
+            _write_design(d, r, out, cards, built, bool(validation["cases"]))
         (out / "d" / d.name / "index.html").write_text(t.redirect(f"{d.preferred.backend}/"))
     log = repo / "results" / "_bakeoff" / "published.yaml"
     bakeoffs = list((yaml.safe_load(log.read_text()) or {}).get("entries") or []) if log.is_file() else []
     (out / "bakeoff").mkdir()
-    (out / "bakeoff" / "index.html").write_text(t.bakeoff_page(bakeoffs, designs, built))
-    (out / "index.html").write_text(t.index_page(designs, cards, built, bakeoffs))
-    (out / "404.html").write_text(t.not_found())
+    (out / "bakeoff" / "index.html").write_text(t.bakeoff_page(bakeoffs, designs, built, bool(validation["cases"])))
+    if validation["cases"]:
+        (out / "validation").mkdir()
+        (out / "validation" / "index.html").write_text(t.validation_index_page(validation, built))
+        for case in validation["cases"]:
+            page = out / "validation" / case["id"]
+            page.mkdir()
+            (page / "index.html").write_text(t.validation_case_page(case, designs, built))
+    (out / "index.html").write_text(t.index_page(designs, cards, built, bakeoffs, validation["cases"]))
+    (out / "404.html").write_text(t.not_found(bool(validation["cases"])))
     bad = check_links(out)
     if bad:
         raise SiteBuildError("broken links in the built site:\n  " + "\n  ".join(bad[:20]))

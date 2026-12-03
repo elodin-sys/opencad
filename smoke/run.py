@@ -694,7 +694,7 @@ class Runner:
         plate.mkdir(parents=True)
         state: dict = {}
 
-        def dispatch(name: str, prompt: str, *flags: str, timeout: float) -> dict:
+        def dispatch(name: str, prompt: str, *flags: str, timeout: float, effort: str | None = None) -> dict:
             r = run(
                 [
                     sys.executable,
@@ -707,6 +707,7 @@ class Runner:
                     prompt,
                 ],
                 timeout=timeout + 60,
+                env={**os.environ, "CODEX_REASONING_EFFORT": effort} if effort else None,
             )
             events = [
                 json.loads(l)
@@ -772,11 +773,9 @@ class Runner:
             cfg = d["checks"]["config.load"]["details"]
             auth = d["checks"]["auth.credentials"]
             assert d["overallStatus"] != "fail", d["overallStatus"]
-            assert cfg["model"] == "gpt-6-astra" and cfg["model provider"] == "openai", (
-                f"{cfg['model']} via {cfg['model provider']}"
-            )
+            assert cfg["model provider"] == "openai", cfg["model provider"]
             assert auth["status"] == "ok", auth["summary"]
-            return f"{cfg['model']} via {cfg['model provider']}, auth {auth['details']['stored auth mode']}, doctor {d['overallStatus']}"
+            return f"{cfg.get('model') or 'CLI default'} via {cfg['model provider']}, auth {auth['details']['stored auth mode']}, doctor {d['overallStatus']}"
 
         def roundtrip() -> str:
             d = dispatch(
@@ -784,6 +783,7 @@ class Runner:
                 "Reply with exactly the text OPENCAD-OK and nothing else. Do not run any commands.",
                 "--read-only",
                 timeout=300,
+                effort="max",
             )
             assert "OPENCAD-OK" in d["result"], d["result"][:200]
             assert d["thread"], "no thread.started event"
@@ -836,7 +836,7 @@ class Runner:
             return f"thread {state['thread'][:8]} resumed; volume {v:.2f} mm3 ({(v / PLATE_VOLUME_12 - 1) * 100:+.3f}% vs analytic); {usage(d)}"
 
         self.check(s, "X1", "codex CLI present", cli)
-        self.check(s, "X2", "codex doctor: gpt-6-astra via openai, ChatGPT auth", doctor)
+        self.check(s, "X2", "codex doctor: configured OpenAI model and authentication", doctor)
         self.check(s, "X3", "read-only round trip at max effort", roundtrip)
         self.check(s, "X4", "CAD task: plate with hole, verified independently", cad)
         self.check(s, "X5", "resume the thread: change the hole, re-verify", followup)

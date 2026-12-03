@@ -41,6 +41,9 @@ def _check(p: Any, pred: dict[str, Any] | None, case_root: Path) -> dict[str, An
     if p.status == "unavailable" or p.evidence == "X":
         return {**base, "status": "unavailable" if p.status == "unavailable" else "extension", "ok": None,
                 "note": p.note or ("no reference measurement for this observable" if p.status == "unavailable" else "extension: reported, not validated")}
+    if pred and pred.get("scorable") is False:
+        return {**base, "status": "no-prediction", "prediction_status": "diagnostic", "ok": False,
+                "note": "diagnostic output is isolated from prediction scoring"}
     if not pred or pred.get("status") != "ok" or pred.get("value") is None and not pred.get("series"):
         why = (pred or {}).get("status") or "missing"
         return {**base, "status": "no-prediction", "prediction_status": why, "ok": False, "note": (pred or {}).get("note") or (pred or {}).get("reason") or ""}
@@ -55,10 +58,10 @@ def _check(p: Any, pred: dict[str, Any] | None, case_root: Path) -> dict[str, An
         denom = math.sqrt((p.uncertainty or 0) ** 2 + u_num ** 2 + u_in ** 2)
         if denom > 0:
             z = np.abs(yp - y) / denom
-            return {**base, "status": "scored", "points": int(len(x)), "z_rms": float(np.sqrt(np.mean(z ** 2))), "z_max_point": float(z.max()),
+            return {**base, "status": "scored", "points": len(x), "z_rms": float(np.sqrt(np.mean(z ** 2))), "z_max_point": float(z.max()),
                     "z_max": p.z_max, "ok": bool(np.sqrt(np.mean(z ** 2)) <= p.z_max), "rms_error": float(np.sqrt(np.mean((yp - y) ** 2)))}
         err = float(np.max(np.abs(yp - y)))
-        return {**base, "status": "scored", "points": int(len(x)), "max_error": err, "tolerance": p.tolerance, "ok": err <= (p.tolerance or 0)}
+        return {**base, "status": "scored", "points": len(x), "max_error": err, "tolerance": p.tolerance, "ok": err <= (p.tolerance or 0)}
     v = float(pred["value"])
     err = v - float(p.value)
     if p.tolerance is not None and p.uncertainty is None:

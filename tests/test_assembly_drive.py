@@ -225,3 +225,63 @@ def test_revise_republishes_only_the_changed_part_and_clears_its_blockout(tmp_pa
     assert (nested_results / "housing" / "blockout.json").exists() and not (designs / "t-mixer" / ".amended" / "housing-1").exists()
     assert not list(designs.glob(".staging-*")) and not (designs / "t-mixer" / ".amended" / "assembly-1").exists()
     assert not (results / "t-mixer" / "revise-pending.json").exists()
+
+
+def test_revise_drafts_and_publishes_a_new_modelled_part(tmp_path, monkeypatch):
+    from opencad import paths
+    from opencad.assembly import draft
+
+    _redirect(monkeypatch, tmp_path)
+    designs = tmp_path / "designs"
+    assembly = designs / "t-mixer"
+    assembly.mkdir(parents=True)
+    (assembly / "assembly.yaml").write_text(yaml.safe_dump(CONTRACT), encoding="utf-8")
+    (assembly / "brief.md").write_text("# t-mixer\n\nfilled\n", encoding="utf-8")
+    for design, lo, hi in (
+        ("t-mixer-housing", [-30.0, -20.0, 0.0], [30.0, 20.0, 30.0]),
+        ("t-mixer-rotor", [-10.0, -2.0, -5.0], [10.0, 2.0, 5.0]),
+    ):
+        _part_bundle(design, lo, hi)
+
+    def asm_dispatch(brief, **kw):
+        assert kw["key"] == "asm-revise-1" and "may add a new modelled part" in brief
+        path = designs / ".staging-t-mixer" / "assembly.yaml"
+        data = yaml.safe_load(path.read_text())
+        intent = "stationary probe support in its own frame at the joint origin, 4 mm cube"
+        data["parts"].append({"name": "stator", "kind": "modelled", "design": "t-mixer-stator", "intent": intent})
+        data["joints"].append({
+            "name": "statorFixed", "kind": "rigid", "parent": "housing", "child": "stator",
+            "parent_frame": {"origin": [0.0, 0.0, 10.0], "ref": [1.0, 0.0, 0.0]},
+            "child_frame": {"origin": [0.0, 0.0, 0.0], "ref": [1.0, 0.0, 0.0]},
+        })
+        path.write_text(yaml.safe_dump(data), encoding="utf-8")
+        return SimpleNamespace(thread_id="asm-agent", summary=lambda: {"role": kw["role"]})
+
+    def part_dispatch_many(specs):
+        assert len(specs) == 1 and specs[0]["part"] == "t-mixer-stator"
+        spec = specs[0]
+        stage = Path(spec["cd"])
+        template = yaml.safe_load((paths.TEMPLATE / "contract.yaml").read_text())
+        template.update(
+            name="t-mixer-stator",
+            intent="stationary probe support in its own frame at the joint origin, 4 mm cube",
+            frame={"origin": "joint origin", "axes": {"x": "length", "y": "width", "z": "up"}, "datums": []},
+        )
+        template["envelope"].update(min=[-2.0, -2.0, -2.0], max=[2.0, 2.0, 2.0])
+        for parameter in template["parameters"]:
+            parameter["source"] = "assembly intent"
+        (stage / "contract.yaml").write_text(yaml.safe_dump(template), encoding="utf-8")
+        (stage / "brief.md").write_text("# t-mixer-stator\n\nfilled\n", encoding="utf-8")
+        return [SimpleNamespace(thread_id="part-agent", summary=lambda: {"role": spec["role"]})]
+
+    monkeypatch.setattr(draft.worker, "dispatch", asm_dispatch)
+    monkeypatch.setattr(draft.worker, "dispatch_many", part_dispatch_many)
+    result = draft.revise(lambda fn: fn(), "t-mixer", "Add a stationary probe support.")
+    assert result["ok"], result
+    assert result["changed"] == ["t-mixer", "t-mixer-stator"]
+    assert (designs / "t-mixer" / "parts" / "stator" / "contract.yaml").exists()
+    published = yaml.safe_load((designs / "t-mixer" / "assembly.yaml").read_text())
+    assert any(part.get("design") == "t-mixer-stator" for part in published["parts"])
+    assert "t-mixer-stator" not in result["previous"]
+    assert (designs / "t-mixer" / ".amended" / "assembly-1" / "assembly.yaml").exists()
+    assert not list(designs.glob(".staging-*"))

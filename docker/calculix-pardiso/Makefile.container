@@ -1,0 +1,16 @@
+CC = gcc
+FC = gfortran
+CFLAGS = -O2 -fcommon -fopenmp -I/usr/include/spooles -I/usr/include/mkl -DARCH="Linux" -DSPOOLES -DARPACK -DMATRIXSTORAGE -DPARDISO
+FFLAGS = -O2 -fopenmp -fallow-argument-mismatch
+include Makefile.inc
+OBJECTS = $(SCCXF:.f=.o) $(SCCXC:.c=.o)
+LIBS = -lspooles -larpack -Wl,--no-as-needed -lmkl_gf_lp64 -lmkl_gnu_thread -lmkl_core -lgomp -lpthread -lm -ldl
+all: ccx
+ccx: ccx_2.22.o libccx.a
+	$(FC) -fopenmp -o $@ ccx_2.22.o libccx.a $(LIBS)
+libccx.a: $(OBJECTS)
+	ar rcs $@ $(OBJECTS)
+%.o: %.c
+	$(CC) $(CFLAGS) -c $< -o $@
+%.o: %.f
+	$(FC) $(FFLAGS) -c $< -o $@

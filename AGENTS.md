@@ -4,7 +4,7 @@ opencad: an agentic CAD pipeline for parts and machines with a scorer-only truth
 
 ## Rules
 
-- Orchestrate, never model. CAD and spatial work (backend source, geometry, placement, reading drawings or renders) is a `cad-worker` Task on the work order's `NEXT.model`; you write briefs, verify independently (backend `engine.analyze`, OpenCascade on the exported STEP) and integrate.
+- Orchestrate, never model. CAD and spatial work (backend source, geometry, placement, reading drawings or renders) is a `cad-worker` Task. You write briefs, verify independently (backend `engine.analyze`, OpenCascade on the exported STEP) and integrate. New Tasks inherit the coordinator's model and effort. Pass a model only for an explicit `NEXT.model` override, and record the actual model on dispatch. Resume the original worker on its recorded model.
 - Never hand-edit `parts/<backend>/<part>/main.*` (an assembly's part: `parts/<backend>/<asm>/parts/<leaf>/main.*`); a geometry change is `python -m opencad correct <part> --backend <id> --note <md>`.
 - A part design an assembly names (`<asm>-<leaf>`) lives under its assembly in all three trees: `designs/<asm>/parts/<leaf>`, `parts/<backend>/<asm>/parts/<leaf>`, `results/<backend>/<asm>/parts/<leaf>`. Commands take the design name.
 - `designs/<name>/contract.yaml` or `assembly.yaml` is the intent; stages never relax it. `ok: true` in a stage JSON is a claim, `gate_feedback.json` is the verdict, the exported STEP is authoritative.
@@ -16,6 +16,8 @@ opencad: an agentic CAD pipeline for parts and machines with a scorer-only truth
 - Codex only when asked (`--worker codex`); its scratch is `results/_spikes/<name>`, never `/tmp`.
 - Visuals are animated GLBs and the HTML viewer; no GIFs or MP4s.
 - Never commit, amend, push or open pull requests.
+- Don't create future dead links or references
+- Never refer in documentation to a reference that is .gitignored or in a scratch directory, as they will be deleted
 
 ## Routing
 
@@ -23,6 +25,8 @@ opencad: an agentic CAD pipeline for parts and machines with a scorer-only truth
 - New part or machine from sources: `/initialize-cad` (it states whether the goal is a part or an assembly, drafts, and runs the blockouts). Build or fix either: `/create-cad`. Review a part result: `.cursor/skills/cad-qa`.
 - Bake-off across backends: `/bake-off` (Astra via `--worker codex` authors every CAD turn, the Zoo CLI is the zoo engine, Cursor only orchestrates; the report adds tokens, USD, and time, then rebuilds `_site`, including the bake-off page).
 - Machine detail (assemblies, motion, fluid domains, simulations, package; the checkpoint, revisions and amendments) and machine truth cases: `/create-assembly`.
+- New CFD diagnostics generate meshes, solver fields, and bulk scratch on the managed Azure worker. This workstation exports CAD and keeps compact evidence. If the Azure worker is unavailable, leave the CFD job on hold. See [Azure CFD](cfd/azure-cfd.md).
+- For any cloud compute run or expensive local job, including a standalone `sim study`, follow the [cloud core and short diagnostic rules](.cursor/skills/create-assembly/SKILL.md#cloud-cores-and-short-diagnostics).
 - Regression, baselines, `truth status|restore`: `/regress`.
 - Worker rules and critics: `.cursor/agents/cad-worker.md` (when the host offers no `cad-worker` type, a `generalPurpose` Task reads it first: the `/regress` prompt template); backend rules: `.agents/skills/backends/<id>/`; Codex: `.agents/skills/codex-worker`.
 - A prediction is evidence only when its mesh ladder resolves it and `docs/validation-envelope.json` covers its solver and quantity; `python -m opencad sim study` tries a ladder.

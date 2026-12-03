@@ -1,0 +1,120 @@
+schema_version = 1
+
+# The benchtop development set (GUIDE M8, D73, D77): BabyJet's and BabyJet-T1's rows from their
+# stated dimensions (`plate/1`, the T1 Candidate-A nozzle and rotor), run by `opengrid
+# devset-benchtop`: every row on its ladder with its native oracle, then both machines as the
+# full annulus (one OpenFOAM region, `cyclicAMI noOrdering` pairs, the rotor's cell zone).
+#
+# The law is opencad's DS-2 adapter setting in metres (hmax 1.0 mm, LE/TE 0.05 mm, inlet/outlet
+# 2.0 mm, growth 1.18), not the chord-relative development law, which gives these wide-pitch
+# machines about 60 M cells at factor 1. `openfoam` first layers at 1.25 x the 3-D D32 bound.
+# Every row meshes its declared gap (a row without one is the M5 row). Stations are the
+# machines': BabyJet's rotor/stator interface at z 30 mm, T1's at -8 and 41 mm.
+#
+# BabyJet's rotor and stator put a grid column on each hub slope break in their outlet blocks
+# (`outlet_break_columns`, D77) instead of marking it: the rotor's ramp at z 25 mm otherwise leaves
+# 71 skewness notes at factor 1.5625.
+#
+# BabyJet-T1 at factor 0.5 is evidence, not a level of this set (`--machine babyjet-t1
+# --machine-factor 0.5`): its supports' hub faces straddle the closure's breaks there (QT-6 FAIL,
+# as in order 067), while the composed region is natively `Mesh OK`.
+
+law = "metres"
+clearance = { kind = "gap" }
+
+[spacing]
+first_layer = 2e-6
+le_te = 5e-5
+max_tangential = 1e-3
+core = 1e-3
+inlet_outlet = 2e-3
+growth = 1.18
+
+[budget]
+max_cells = 40000000
+wall_s = 600.0
+
+[[configuration]]
+id = "S-foam-ml"
+profile = "openfoam"
+first_layer_rule = { kind = "d32_margin", margin = 1.25 }
+endwall_first_layer = { kind = "d32_margin", margin = 1.25 }
+
+[[row]]
+id = "bj-rotor"
+case = "cases/babyjet/rotor.json"
+stations = { kind = "explicit", inlet_m = -0.060, outlet_m = 0.030 }
+outlet_break_columns = true
+
+[[row]]
+id = "bj-stator"
+case = "cases/babyjet/stator.json"
+stations = { kind = "explicit", inlet_m = 0.030, outlet_m = 0.120 }
+outlet_break_columns = true
+
+[[row]]
+id = "t1-nozzle"
+case = "cases/babyjet-t1/nozzle.json"
+stations = { kind = "explicit", inlet_m = -0.064, outlet_m = -0.008 }
+
+[[row]]
+id = "t1-rotor"
+case = "cases/babyjet-t1/rotor.json"
+stations = { kind = "explicit", inlet_m = -0.008, outlet_m = 0.041 }
+
+[[row]]
+id = "t1-supports"
+case = "cases/babyjet-t1/supports.json"
+stations = { kind = "explicit", inlet_m = 0.041, outlet_m = 0.126 }
+
+[[ladder]]
+row = "bj-rotor"
+configuration = "S-foam-ml"
+factors = [1.0, 1.25, 1.5625]
+
+[[ladder]]
+row = "bj-stator"
+configuration = "S-foam-ml"
+factors = [1.0, 1.25, 1.5625]
+
+[[ladder]]
+row = "t1-nozzle"
+configuration = "S-foam-ml"
+factors = [1.0, 1.25, 1.5625]
+
+[[ladder]]
+row = "t1-rotor"
+configuration = "S-foam-ml"
+factors = [1.0, 1.25, 1.5625]
+
+[[ladder]]
+row = "t1-supports"
+configuration = "S-foam-ml"
+factors = [1.0, 1.25, 1.5625]
+
+# BabyJet: 6 rotor plates and 6 stator ducts, 24.66 M cells at factor 1.5625 (D77's level),
+# streamed zone by zone above 8 M cells.
+[[machine]]
+id = "babyjet"
+name = "babyjet-annulus"
+configuration = "S-foam-ml"
+stations_m = [-0.060, 0.030, 0.120]
+factors = [1.0, 1.25, 1.5625]
+rows = [
+  { id = "rotor", row = "bj-rotor", passages = 6 },
+  { id = "stator", row = "bj-stator", passages = 6 },
+]
+
+# BabyJet-T1: 9 nozzle vanes, 10 rotor blades, 4 supports. Factor 1.5625 (about 36 M cells)
+# needs more than the 48 GiB native cap and is DS-4's (Azure).
+[[machine]]
+id = "babyjet-t1"
+name = "babyjet-t1-annulus"
+configuration = "S-foam-ml"
+stations_m = [-0.064, -0.008, 0.041, 0.126]
+factors = [1.0, 1.25]
+rows = [
+  { id = "nozzle", row = "t1-nozzle", passages = 9 },
+  { id = "rotor", row = "t1-rotor", passages = 10 },
+  { id = "supports", row = "t1-supports", passages = 4 },
+]

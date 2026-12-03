@@ -66,6 +66,29 @@ def test_engine_version_reads_package_metadata_without_a_subprocess(monkeypatch)
     assert eng.version() == "9.9"
 
 
+def test_local_build_skips_runner_analysis_when_disabled(monkeypatch, tmp_path):
+    from opencad.backends import local
+    from opencad.backends.local import LocalPythonEngine
+
+    engine = LocalPythonEngine("build123d", "opencad.backends.build123d.runner", "__version__")
+    commands = []
+
+    def fake_run_script(argv, **kwargs):
+        commands.append(argv)
+        out = Path(argv[argv.index("--out") + 1])
+        out.write_text('{"ok": true}')
+        return {"ok": True, "seconds": 0.1}
+
+    monkeypatch.setattr(local, "run_script", fake_run_script)
+    entry = tmp_path / "main.py"
+    entry.write_text("result = None\n")
+
+    built = engine.build(entry, analyze=False)
+
+    assert "--analyze" not in commands[0]
+    assert built["analyze"] is None
+
+
 def test_normalize_step_header_is_stable(tmp_path):
     a = tmp_path / "a.step"
     b = tmp_path / "b.step"

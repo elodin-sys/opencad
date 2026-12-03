@@ -1,0 +1,85 @@
+schema_version = 1
+
+# The clearance development set (GUIDE WA-15, M6, D52; order 050's five rows): every row's declared
+# tip or hub gap meshed by the M6 construction (the passage array and O-ring continued through the
+# gap, the blade footprint a hexahedral butterfly, D30 gap layers), in the two 3-D configurations,
+# run by `opengrid devset-gap`. The rows' clearances come from their cases: LSRR R1 tip 2.286 mm,
+# Rotor 37 tip 0.356 mm, Stage 35 rotor tip 0.400 mm, Stage 35 stator hub 0.762 mm, BabyJet-T1
+# tip 3 mm.
+#
+# Spacings are the 2-D development-set law (`cases/devset.toml`) relative to each row's mid-span
+# stream-surface chord, as in `cases/devset-3d.toml`. Ladders are opencad's (IF-4, D47): OpenGrid
+# factors 1, 1.25, 1.5625.
+
+clearance = { kind = "gap" }
+
+[spacing]
+first_layer = 3.137e-5
+le_te = 7.84e-4
+max_tangential = 1.568e-2
+core = 1.568e-2
+inlet_outlet = 3.137e-2
+growth = 1.18
+
+[budget]
+max_cells = 20000000
+wall_s = 120.0
+
+# S-su2-3d: the law at the blade, the endwalls and both gap ends, judged by the `su2` profile
+# (SU2 8.5 dry run).
+[[configuration]]
+id = "S-su2-3d"
+profile = "su2"
+first_layer_rule = { kind = "spacing" }
+endwall_first_layer = { kind = "blade" }
+
+# S-foam-3d: blade and endwall first layers 1.25 x the planned-prism 3-D D32 bound, the gap's first
+# layers 1.25 x its own planned-prism bound, judged by the `openfoam` profile (literal stock
+# checkMesh verdict, D31).
+[[configuration]]
+id = "S-foam-3d"
+profile = "openfoam"
+first_layer_rule = { kind = "d32_margin", margin = 1.25 }
+endwall_first_layer = { kind = "d32_margin", margin = 1.25 }
+
+[[ladder]]
+row = "r37"
+configuration = "S-su2-3d"
+factors = [1.0, 1.25, 1.5625]
+
+[[ladder]]
+row = "lsrr-r1"
+configuration = "S-foam-3d"
+factors = [1.0, 1.25, 1.5625]
+
+# LSRR R1 with its 2.286 mm tip gap under `su2` (order 055): its top level (11.8 M cells) needs a
+# 28 GiB SU2 container by order 049's law.
+[[ladder]]
+row = "lsrr-r1"
+configuration = "S-su2-3d"
+factors = [1.0, 1.25, 1.5625]
+
+[[row]]
+id = "lsrr-r1"
+case = "cases/lsrr/r1.json"
+stations = { kind = "source", min_axial_chords = 0.5 }
+
+[[row]]
+id = "r37"
+case = "cases/rotor-37/rotor.json"
+stations = { kind = "source", min_axial_chords = 0.5 }
+
+[[row]]
+id = "s35r"
+case = "cases/stage-35/rotor.json"
+stations = { kind = "source", min_axial_chords = 0.5 }
+
+[[row]]
+id = "s35s"
+case = "cases/stage-35/stator.json"
+stations = { kind = "source", min_axial_chords = 0.5 }
+
+[[row]]
+id = "bj-t1"
+case = "cases/babyjet-t1/rotor.json"
+stations = { kind = "source", min_axial_chords = 0.5 }

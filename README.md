@@ -14,6 +14,10 @@ gates, and writes a report and a handoff package. A sequestered truth corpus sco
 result against external references. Pass `--backend cadquery|build123d|freecad|prism|zoo` (or `OPENCAD_BACKEND`;
 default build123d).
 
+New to the team? Follow a mounting plate from its requirements to its measured export in the [onboarding guide](docs/onboarding.md). For the CAD and simulation stack, follow a gear set and a turbine through the [technology topology and build flow](docs/technology-map.md).
+
+For a slow or failing turbomachinery simulation, start with the [short failure reproductions](opengrid/docs/failure-reproductions.md). They use saved solver measurements to show which failure to reproduce, which comparison already passes, and when a full validation run is justified.
+
 ```
 /initialize-cad <name> "<intent>" @docs @drawings @tables @reference.stl   # says part or assembly, drafts, runs the blockouts
 /create-cad designs/<name>      # builds the part, or the whole machine
@@ -50,7 +54,7 @@ python -m opencad preflight --backend cadquery  # or build123d / freecad / prism
 2. `/create-cad designs/my-plate` (add `--backend cadquery` etc.) drives `python -m opencad drive designs/my-plate --backend <id>`:
    plan, model, verify, export, inspect, edit, gates, report. Each worker turn comes back
    as a work order (exit 75 + a `NEXT {...}` line) that the orchestrating agent runs with a
-   `cad-worker` Task before re-running `drive`.
+   `cad-worker` Task before re-running `drive`. New Tasks inherit the coordinator's model and reasoning effort by default.
 3. Review `results/<backend>/my-plate/report.html`, the gate table in `gate_feedback.json`, the source in
    `parts/<backend>/my-plate/`, and the STEP/STL/GLB plus `properties.json`, `faces.json`,
    `provenance.json` in `results/<backend>/my-plate/handoff/`.
@@ -68,7 +72,7 @@ blockout | drive | run | next | telemetry | <stage>`. `python -m opencad --help`
 2. `/create-cad designs/my-mixer` runs `python -m opencad assembly drive my-mixer`: the part lanes, placement, verify,
    kinematics, fluid domains, simulations (each prediction with its mesh-ladder uncertainty and validation basis), gates and
    the report.
-3. Review `results/<backend>/my-mixer/report.html`, the animated viewer `handoff/assembly.html`, and `package/`.
+3. Once reporting finishes, open `results/<backend>/my-mixer/report.html`, the animated viewer `handoff/assembly.html`, and `package/`. The report stage writes the handoff after simulation and gate checks. If a run stops during simulation, its verified CAD can already exist before the viewer is published. [Handoff writer](src/opencad/assembly/report.py#L94)
 
 ## Validation corpus
 

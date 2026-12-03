@@ -1,4 +1,4 @@
-"""Opt-in Codex backend: runs codex_exec.py (GPT-6 Astra) and detects an exhausted account budget.
+"""Opt-in Codex backend: runs codex_exec.py and detects an exhausted account budget.
 
 Selected only with `--worker codex` / OPENCAD_WORKER=codex. Per-role effort and idle timeouts come
 from worker.profiles; the wrapper's remaining settings (context window, compaction, service tier) are
@@ -34,7 +34,6 @@ IDLE_TIMEOUT = 300.0  # seconds without a Codex event before a turn is declared 
 NETWORK_MAX_WAIT = 900.0  # seconds to wait for connectivity before the attempt is parked as network-stalled
 DEADLINE_MARGIN_S = 120.0
 CODEX_SESSIONS = Path(os.environ.get("CODEX_HOME", Path.home() / ".codex")) / "sessions"
-MODEL = "gpt-6-astra"
 
 
 def network_stall(run_dir: Path) -> dict[str, Any]:
@@ -264,15 +263,15 @@ def _load_usage(run_dir: Path) -> dict[str, Any] | None:
     return {"usage": usage, "mode": summary["mode"] or ""}
 
 
-def _rollout_usage(run_dir: Path, thread_id: str, sessions_root: Path = CODEX_SESSIONS) -> dict[str, Any] | None:
+def _rollout_usage(run_dir: Path, thread_id: str, sessions_root: Path | None = None) -> dict[str, Any] | None:
     """Usage of one exec read from the thread's rollout file, for an exec killed before any `turn.completed` or a resumed exec
     (whose `turn.completed` reports the whole thread); recorded in usage.json as mode `rollout`."""
     from datetime import UTC, datetime
 
-    from opencad.codex import rollout_usage
+    from opencad.codex import rollout_path, rollout_usage
 
-    hits = sorted(sessions_root.glob(f"**/rollout-*-{thread_id}.jsonl")) if thread_id else []
-    if not hits:
+    rollout = rollout_path(thread_id, sessions_root)
+    if rollout is None:
         return None
     since = None
     try:
@@ -280,7 +279,7 @@ def _rollout_usage(run_dir: Path, thread_id: str, sessions_root: Path = CODEX_SE
         since = datetime.strptime(started, "%Y%m%dT%H%M%SZ").replace(tzinfo=UTC) if started else None
     except (OSError, ValueError, TypeError, json.JSONDecodeError):
         pass
-    usage = rollout_usage(hits[-1], since)
+    usage = rollout_usage(rollout, since)
     if not usage or not any(usage.values()):
         return None
     note = "usage is the rollout's token_count delta over this exec (killed before turn.completed, or resumed: turn.completed reports the thread)"
@@ -293,7 +292,7 @@ def _rollout_usage(run_dir: Path, thread_id: str, sessions_root: Path = CODEX_SE
 
 
 def _dispatch_once(brief: str, *, cd: Path, run_dir: Path, images: list[Path] | None, read_only: bool, resume: str | None, add_dirs: list[Path] | None,
-                   timeout: float, echo: bool, idle_timeout: float | None = None, effort: str | None = None) -> WorkerResult:
+                   timeout: float, echo: bool, idle_timeout: float | None = None, effort: str | None = None, model: str | None = None) -> WorkerResult:
     idle_timeout = IDLE_TIMEOUT if idle_timeout is None else idle_timeout
     run_dir = Path(run_dir)
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -313,6 +312,8 @@ def _dispatch_once(brief: str, *, cd: Path, run_dir: Path, images: list[Path] | 
     if extra and not resume:
         cmd += ["--", *extra]
     env = {**os.environ}
+    if model:
+        env["CODEX_MODEL"] = model
     if effort:
         env["CODEX_REASONING_EFFORT"] = effort
     if echo:
@@ -323,6 +324,7 @@ def _dispatch_once(brief: str, *, cd: Path, run_dir: Path, images: list[Path] | 
         tailer = threading.Thread(target=_follow_events, args=(run_dir / "events.jsonl", stop), daemon=True)
         tailer.start()
     idle_killed = 0.0
+    started = time.time()
     try:
         # own process group so an idle kill takes `codex exec` down with the wrapper
         p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=REPO_ROOT, start_new_session=True, env=env)
@@ -347,7 +349,7 @@ def _dispatch_once(brief: str, *, cd: Path, run_dir: Path, images: list[Path] | 
     if loaded:
         usage = loaded["usage"]
         usage_mode = loaded.get("mode") or ""
-    if not thread_id and (run_dir / "events.jsonl").exists():  # a killed wrapper prints no header; the stream still names the thread
+    if thread_id in ("", "?") and (run_dir / "events.jsonl").exists():  # a killed wrapper prints no header; the stream still names the thread
         for line in (run_dir / "events.jsonl").read_text(encoding="utf-8", errors="replace").splitlines():
             if '"thread.started"' in line:
                 try:
@@ -367,12 +369,15 @@ def _dispatch_once(brief: str, *, cd: Path, run_dir: Path, images: list[Path] | 
     if failure and p.returncode == 0 and NETWORK_RE.search(failure) and network_stall(run_dir)["turn_completed"]:
         # a reconnect the worker recovered from: the turn completed and the report exists; record it, do not fail the stage
         network_warning, failure = failure, ""
-    from opencad.codex import parse_sections
+    from opencad.codex import parse_sections, record_worker_settings
 
+    worker_thread = thread_id if thread_id not in ("", "?") else resume
+    settings = record_worker_settings(run_dir, worker_thread, started)
     r = WorkerResult(
-        thread_id=thread_id if thread_id != "?" else "", exit_code=p.returncode if p.returncode is not None else 1, seconds=seconds,
+        thread_id=worker_thread or "", exit_code=p.returncode if p.returncode is not None else 1, seconds=seconds,
         commands=commands, usage=usage, usage_mode=usage_mode, run_dir=run_dir, result_md=result_md, failure=failure, sections=parse_sections(result_md),
-        backend="codex", model=MODEL,
+        backend="codex", model=settings.get("model") or "",
+        metrics={"reasoning_effort": settings["reasoning_effort"]} if settings.get("reasoning_effort") else {},
     )
     if network_warning:
         r.network_stalls = [{"run_dir": str(run_dir), "recovered": True, "message": network_warning[:200]}]
@@ -395,7 +400,7 @@ def with_deadline(brief: str, timeout: float, now: float | None = None) -> str:
 
 def dispatch(brief: str, *, cd: Path, run_dir: Path, images: list[Path] | None = None, read_only: bool = False, resume: str | None = None,
              add_dirs: list[Path] | None = None, timeout: float = 1800, echo: bool = True, network_retries: int = 2,
-             effort: str | None = None, idle_timeout: float | None = None) -> WorkerResult:
+             model: str | None = None, effort: str | None = None, idle_timeout: float | None = None) -> WorkerResult:
     """Run codex_exec.py and collect the report. Never raises on a Codex failure; check `.ok`.
 
     A turn that dies waiting for the network (no completion, repeated reconnect errors) or hangs is not charged
@@ -407,7 +412,7 @@ def dispatch(brief: str, *, cd: Path, run_dir: Path, images: list[Path] | None =
     stalls: list[dict[str, Any]] = []
     for attempt in range(network_retries + 1):
         r = _dispatch_once(brief, cd=cd, run_dir=run_dir, images=images, read_only=read_only, resume=resume, add_dirs=add_dirs, timeout=timeout, echo=echo,
-                           idle_timeout=idle_timeout, effort=effort)
+                           idle_timeout=idle_timeout, effort=effort, model=model)
         st = network_stall(run_dir)
         hung = "idle watchdog" in (r.failure or "") and not r.ok
         if not ((st["stalled"] or hung) and attempt < network_retries):

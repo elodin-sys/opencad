@@ -1,0 +1,1209 @@
+schema_version: 1
+name: babyjet-t1-turbine-rotor
+intent: 'Own frame: origin on axis at front of rotor envelope z=0; +z downstream and shaft axis, +x zero-clock radial
+  LE datum, +y completes right hand. One connected rotating solid within diameter 100 and z=0..32, with a diameter
+  40 hub envelope. Ten cambered, spanwise-twisted blades at 36 deg pitch; no flat-plate substitute. Blade core span
+  r=20..50 (30 radial), meanline LE z=1, TE z=31, axial chord 30; all thickness projections stay inside z=0..32.
+  tmax 2.2, rLE 1.1, finite flat tTE 0.8. Trim the finished outer radial envelope at r=50, giving nominal 3 mm radial
+  gap to bore 106. Use the three frozen Candidate A sections, not nominal flow exit angles; linear slope/parameter
+  interpolation supplies twist.
+
+  For the dimensional blockout use a local diameter 40 hub z=0..32, a coaxial nominal diameter 6 through-bore, and
+  blade root extensions to r=19.5 for 0.5 positive radial overlap without moving the authoritative r=20 section.
+  The purchased shaft occupies assembly z=14..54, engaging the hub from z=14..32 (18 mm) in this provisional arrangement.
+  The retained coaxial diameter 20 adapter-sleeve and diameter 34 flange interface envelopes belong to this rotating
+  hub/shaft connection; their engagement lengths, recesses and retention are unresolved. Preserve these interface
+  diameters as reserved constraints; do not invent a load-rated adapter, bore steps or fastener pattern from diameter
+  values alone. No separate adapter geometry is released by this draft. The hub/bore/overlap choices are blockout
+  defaults, not measured fits or material approval. All later adapter geometry must stay within the reviewed interfaces
+  or return for an assembly amendment.
+
+  Candidate A section family, never the velocity-triangle flow angles: at each radius let xi=(z-zLE)/30, 0<=xi<=1,
+  and s_theta/30=m0*xi+0.5*(m1-m0)*xi^2. In the local unwrapped (z,s_theta) plane, offset both sides normally to
+  this camber. Let s be camber arclength and L its full length. Full thickness is 2*sqrt(rLE^2-(s-rLE)^2) for 0<=s<=rLE,
+  then tmax+(tTE-tmax)*(s-rLE)/(L-rLE); tmax=2*rLE. Close the finite trailing edge flat. Preserve the provisional
+  nose/taper slope break; blending needs review. Between r=20,35,50 interpolate m0,m1,chord,tmax,rLE,tTE linearly
+  in radius and regenerate this family, without freeform optimization or independent stagger rotation. For the blockout
+  use a common radial LE at theta=0 and wrap the unwrapped section at its radius, thetaDeg=(180/pi)*s_theta/r (convert
+  the arc-length/radius ratio from radians to degrees), then repeat about +z. This zero-lean/zero-clock placement
+  is a declared provisional choice. Exact coefficients and sample coordinates are in sources/trade-calculations.json
+  provisional_sections; formula governs between samples. All lengths here are mm; angles are deg.
+
+  r=20: (m0,m1)=(0.145292477100192,-0.20655815918808229); metal inlet/exit/stagger=(8.266799174715,-11.670775341260,-1.754583826746);
+  true chord=30.014072263780.
+
+  r=35: (m0,m1)=(0.286314572745407,-0.39148941149286026); metal inlet/exit/stagger=(15.977189002674,-21.379817070792,-3.010264330527);
+  true chord=30.041452911082.
+
+  r=50: (m0,m1)=(0.55094816793897994,-0.83689481181461522); metal inlet/exit/stagger=(28.852486080285,-39.925787836994,-8.136625687596);
+  true chord=30.305069439078.
+
+  Quoted metal angles and true chords are developed-section metrics. Verify them on the unwrapped cylindrical sections;
+  a Cartesian chord across the wrapped curve is a different distance.'
+units:
+  length: mm
+  angle: deg
+release_status: prototype
+frame:
+  origin: On the shaft axis at the front of the rotor envelope, z=0. This is the part own frame; do not recenter
+    at the shaft joint or centre of mass.
+  axes:
+    x: From the shaft axis radially toward the meanline leading edge of blade zero; theta=0 at +x.
+    y: Completes a right-handed frame; positive theta runs from +x toward +y about +z.
+    z: Downstream along the shaft axis; rotor envelope occupies z=0 through z=32.
+  datums:
+  - name: A
+    description: Hub front annular plane z=0, outward normal -z; sets the axial origin.
+  - name: B
+    description: Coaxial nominal diameter 6 bore and shaft centreline x=y=0, axis +z.
+  - name: C
+    description: Radial half-plane y=0, x>0 containing blade-zero meanline LE z=1 for r=20..50; fixes zero clock.
+  - name: J
+    description: rotorOnShaft rigid-joint frame point [0,0,14], axis [0,0,1] in this part frame; it is an interior
+      datum, not an invented planar face.
+envelope:
+  min:
+  - -50
+  - -48.770305473528495
+  - 0
+  max:
+  - 50
+  - 48.770305473528495
+  - 32
+  tolerance: 0.1
+parameters:
+- name: rotorDiameter
+  value: 100
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  description: Frozen finished radial envelope diameter; all material must satisfy r <= 50 mm.
+  source: sources/system-definition.md, Frame, interfaces and dimensions; T1-PRE-1
+- name: hubDiameter
+  value: 40
+  unit: mm
+  provenance: defaulted
+  tolerance: 0.05
+  description: Nominal local cylindrical hub diameter.
+  source: 'Dispatch intent: dimensional-blockout defaults'
+  rationale: The dispatch explicitly selects a continuous diameter 40 hub for dimensional blockout; the inherited
+    B1 envelope is not a measured fit.
+- name: hubLength
+  value: 32
+  unit: mm
+  provenance: defaulted
+  tolerance: 0.05
+  description: Continuous local hub from z=0 to z=32.
+  source: 'Dispatch intent: dimensional-blockout defaults'
+  rationale: The dispatch explicitly fills the row envelope with a local hub for blockout; detailed hub ends, recesses
+    and retention are unreleased.
+- name: shaftBoreDiameter
+  value: 6
+  unit: mm
+  provenance: defaulted
+  tolerance: 0.02
+  description: Single nominal coaxial through-bore, with no steps or recesses.
+  source: 'Dispatch intent: dimensional-blockout defaults'
+  rationale: The dispatch explicitly selects nominal diameter 6 for blockout; shaft tolerance, clearance, fit class
+    and retention remain unresolved.
+- name: bladeCount
+  value: 10
+  unit: ''
+  provenance: stated
+  tolerance: 0.001
+  description: Ten identical cambered blades, repeated about +z.
+  source: sources/system-definition.md, Frame, interfaces and dimensions; T1-PRE-1
+- name: bladePitch
+  value: 36
+  unit: deg
+  provenance: derived
+  tolerance: 0.001
+  description: Angular repeat pitch; no independent clock or stagger optimization.
+  formula: 360 / bladeCount
+- name: sectionHubRadius
+  value: 20
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  description: Authoritative hub section radius; root overlap must not move it.
+  source: Dispatch Candidate A section family; sources/trade-calculations.json provisional_sections.rotor[0]
+- name: sectionMidRadius
+  value: 35
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  description: Authoritative midspan section radius.
+  source: Dispatch Candidate A section family; sources/trade-calculations.json provisional_sections.rotor[1]
+- name: sectionTipRadius
+  value: 50
+  unit: mm
+  provenance: derived
+  tolerance: 0.01
+  description: Authoritative tip section radius and final radial trim.
+  formula: rotorDiameter / 2
+- name: coreSpan
+  value: 30
+  unit: mm
+  provenance: derived
+  tolerance: 0.01
+  description: Active blade core radial span.
+  formula: sectionTipRadius - sectionHubRadius
+- name: axialChord
+  value: 30
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  description: Meanline axial chord at all three anchor sections; do not edit the tabulated chord independently.
+  source: sources/system-definition.md, Frame, interfaces and dimensions; T1-PRE-1
+- name: leadingEdgeZ
+  value: 1
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  description: Axial position of the common radial meanline leading edge.
+  source: sources/system-definition.md, Frame, interfaces and dimensions; T1-PRE-1
+- name: trailingEdgeZ
+  value: 31
+  unit: mm
+  provenance: derived
+  tolerance: 0.01
+  description: Meanline trailing-edge station; physical thickness projects to both sides.
+  formula: leadingEdgeZ + axialChord
+- name: leadingEdgeRadius
+  value: 1.1
+  unit: mm
+  provenance: stated
+  tolerance: 0.005
+  description: Nose-family radius in the developed section, common to all anchors; tmax must track 2*rLE.
+  source: sources/trade-calculations.json provisional_sections.rotor[*].leading_edge_radius_m, converted m to mm
+  edit_test:
+    delta: 0.05
+    expect:
+      direction: increase
+      bbox_delta:
+      - 0
+      - 0
+      - 0
+    sweep:
+      values:
+      - 1.05
+      - 1.1
+      - 1.15
+    infeasible_deltas:
+    - -1.1
+- name: maxThickness
+  value: 2.2
+  unit: mm
+  provenance: derived
+  tolerance: 0.01
+  description: Maximum full normal thickness, at camber arclength s=rLE.
+  formula: 2 * leadingEdgeRadius
+- name: trailingEdgeThickness
+  value: 0.8
+  unit: mm
+  provenance: stated
+  tolerance: 0.005
+  description: Finite full trailing-edge thickness; join developed endpoints with a straight segment before wrapping.
+  source: sources/trade-calculations.json provisional_sections.rotor[*].trailing_edge_thickness_m, converted m to
+    mm
+  edit_test:
+    delta: 0.1
+    expect:
+      direction: increase
+      bbox_delta:
+      - 0
+      - 0.016874448028
+      - 0
+    infeasible_deltas:
+    - -0.8
+- name: rootOverlap
+  value: 0.5
+  unit: mm
+  provenance: defaulted
+  tolerance: 0.02
+  description: Positive radial blade/hub overlap below the authoritative r=20 section.
+  source: 'Dispatch intent: dimensional-blockout defaults'
+  rationale: The dispatch explicitly selects a 0.5 mm internal extension to avoid tangent-only fusion. Extend the
+    r=20 family inward without moving the r=20 anchor.
+  edit_test:
+    delta: 0.1
+    expect:
+      volume_delta: 0
+      direction: none
+      bbox_delta:
+      - 0
+      - 0
+      - 0
+      tolerance_rel: 0.3
+    sweep:
+      values:
+      - 0.25
+      - 0.5
+      - 0.75
+    infeasible_deltas:
+    - -0.5
+- name: rootInnerRadius
+  value: 19.5
+  unit: mm
+  provenance: derived
+  tolerance: 0.01
+  description: Internal root extension radius; hold the hub section parameters below r=20 and wrap at each local
+    radius.
+  formula: sectionHubRadius - rootOverlap
+- name: leadingEdgeClock
+  value: 0
+  unit: deg
+  provenance: defaulted
+  tolerance: 0.01
+  description: Blade zero meanline LE lies on +x; the other LEs lie at integer multiples of bladePitch.
+  source: 'Dispatch intent: dimensional-blockout defaults'
+  rationale: The dispatch declares common radial LE placement and zero clock as a provisional blockout choice, not
+    an aerodynamic optimum.
+- name: leanAngle
+  value: 0
+  unit: deg
+  provenance: defaulted
+  tolerance: 0.01
+  description: No radial lean or extra clock offset between sections.
+  source: 'Dispatch intent: dimensional-blockout defaults'
+  rationale: The dispatch declares zero lean and slope/parameter interpolation only; do not apply independent stagger
+    rotations.
+- name: hubM0
+  value: 0.145292477100192
+  unit: ''
+  provenance: stated
+  tolerance: 1.0e-12
+  description: Frozen developed camber slope at LE; not a velocity-triangle flow angle.
+  source: sources/trade-calculations.json provisional_sections.rotor hub; m0=a1, m1=a1+2*a2; dispatch exact coefficients
+- name: hubM1
+  value: -0.2065581591880823
+  unit: ''
+  provenance: stated
+  tolerance: 1.0e-12
+  description: Frozen developed camber slope at TE; not a velocity-triangle flow angle.
+  source: sources/trade-calculations.json provisional_sections.rotor hub; m0=a1, m1=a1+2*a2; dispatch exact coefficients
+- name: midM0
+  value: 0.286314572745407
+  unit: ''
+  provenance: stated
+  tolerance: 1.0e-12
+  description: Frozen developed camber slope at LE; not a velocity-triangle flow angle.
+  source: sources/trade-calculations.json provisional_sections.rotor midspan; m0=a1, m1=a1+2*a2; dispatch exact
+    coefficients
+- name: midM1
+  value: -0.39148941149286026
+  unit: ''
+  provenance: stated
+  tolerance: 1.0e-12
+  description: Frozen developed camber slope at TE; not a velocity-triangle flow angle.
+  source: sources/trade-calculations.json provisional_sections.rotor midspan; m0=a1, m1=a1+2*a2; dispatch exact
+    coefficients
+- name: tipM0
+  value: 0.5509481679389799
+  unit: ''
+  provenance: stated
+  tolerance: 1.0e-12
+  description: Frozen developed camber slope at LE; not a velocity-triangle flow angle.
+  source: sources/trade-calculations.json provisional_sections.rotor tip; m0=a1, m1=a1+2*a2; dispatch exact coefficients
+- name: tipM1
+  value: -0.8368948118146152
+  unit: ''
+  provenance: stated
+  tolerance: 1.0e-12
+  description: Frozen developed camber slope at TE; not a velocity-triangle flow angle.
+  source: sources/trade-calculations.json provisional_sections.rotor tip; m0=a1, m1=a1+2*a2; dispatch exact coefficients
+- name: casingBoreDiameter
+  value: 106
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  description: Reserved mating casing bore, represented only by an evaluator-side keep-out.
+  source: sources/system-definition.md, Frame, interfaces and dimensions; T1-PRE-1
+- name: casingOuterDiameter
+  value: 114
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  description: Source duct outer diameter used only to bound the evaluator-side casing ring; no duct is part of
+    this rotor.
+  source: sources/system-definition.md, Frame, interfaces and dimensions; T1-PRE-1
+- name: nominalTipGap
+  value: 3
+  unit: mm
+  provenance: derived
+  tolerance: 0.01
+  description: Nominal radial clearance; this is not a measured running clearance.
+  formula: (casingBoreDiameter - rotorDiameter) / 2
+- name: shaftStartZ
+  value: 14
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  description: Nominal purchased shaft front and rotorOnShaft joint point in this own frame.
+  source: Dispatch intent and assembly rotorOnShaft joint [0,0,14], axis [0,0,1]
+- name: shaftEndZ
+  value: 54
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  description: Purchased shaft back in the provisional coincident assembly/part frame; shaft is a separate body.
+  source: 'Dispatch intent: shaft occupies assembly z=14..54'
+- name: shaftLength
+  value: 40
+  unit: mm
+  provenance: derived
+  tolerance: 0.01
+  description: Evaluator-side purchased shaft envelope length.
+  formula: shaftEndZ - shaftStartZ
+- name: shaftEngagement
+  value: 18
+  unit: mm
+  provenance: derived
+  tolerance: 0.01
+  description: Nominal engagement through hub z=14..32; not an approved load-bearing engagement.
+  formula: min(hubLength, shaftEndZ) - max(0, shaftStartZ)
+- name: adapterSleeveDiameter
+  value: 20
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  description: Reserved coaxial adapter-sleeve interface diameter only; no sleeve, recess or bore step is released.
+  source: Dispatch intent; sources/system-definition.md retained B1/U1 purchased interfaces
+- name: adapterFlangeDiameter
+  value: 34
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  description: Reserved coaxial rotating connection flange diameter only; no flange thickness or fastener pattern
+    is released.
+  source: Dispatch intent; sources/system-definition.md retained B1/U1 purchased interfaces
+- name: hubMetalInlet
+  value: 8.266799174714613
+  unit: deg
+  provenance: derived
+  tolerance: 0.005
+  description: Developed-section metric for acceptance; not an independent geometry rotation.
+  formula: (180/pi) * atan(hubM0)
+- name: hubMetalExit
+  value: -11.670775341259672
+  unit: deg
+  provenance: derived
+  tolerance: 0.005
+  description: Developed-section metric for acceptance; not an independent geometry rotation.
+  formula: (180/pi) * atan(hubM1)
+- name: hubStagger
+  value: -1.7545838267463567
+  unit: deg
+  provenance: derived
+  tolerance: 0.005
+  description: Developed-section metric for acceptance; not an independent geometry rotation.
+  formula: (180/pi) * atan((hubM0 + hubM1) / 2)
+- name: hubTrueChord
+  value: 30.01407226377956
+  unit: mm
+  provenance: derived
+  tolerance: 0.005
+  description: Developed LE-to-TE straight chord, not camber arclength or wrapped Cartesian chord.
+  formula: axialChord * sqrt(1 + ((hubM0 + hubM1) / 2)^2)
+- name: midMetalInlet
+  value: 15.977189002674159
+  unit: deg
+  provenance: derived
+  tolerance: 0.005
+  description: Developed-section metric for acceptance; not an independent geometry rotation.
+  formula: (180/pi) * atan(midM0)
+- name: midMetalExit
+  value: -21.379817070792008
+  unit: deg
+  provenance: derived
+  tolerance: 0.005
+  description: Developed-section metric for acceptance; not an independent geometry rotation.
+  formula: (180/pi) * atan(midM1)
+- name: midStagger
+  value: -3.0102643305265846
+  unit: deg
+  provenance: derived
+  tolerance: 0.005
+  description: Developed-section metric for acceptance; not an independent geometry rotation.
+  formula: (180/pi) * atan((midM0 + midM1) / 2)
+- name: midTrueChord
+  value: 30.04145291108187
+  unit: mm
+  provenance: derived
+  tolerance: 0.005
+  description: Developed LE-to-TE straight chord, not camber arclength or wrapped Cartesian chord.
+  formula: axialChord * sqrt(1 + ((midM0 + midM1) / 2)^2)
+- name: tipMetalInlet
+  value: 28.852486080285114
+  unit: deg
+  provenance: derived
+  tolerance: 0.005
+  description: Developed-section metric for acceptance; not an independent geometry rotation.
+  formula: (180/pi) * atan(tipM0)
+- name: tipMetalExit
+  value: -39.92578783699403
+  unit: deg
+  provenance: derived
+  tolerance: 0.005
+  description: Developed-section metric for acceptance; not an independent geometry rotation.
+  formula: (180/pi) * atan(tipM1)
+- name: tipStagger
+  value: -8.136625687595876
+  unit: deg
+  provenance: derived
+  tolerance: 0.005
+  description: Developed-section metric for acceptance; not an independent geometry rotation.
+  formula: (180/pi) * atan((tipM0 + tipM1) / 2)
+- name: tipTrueChord
+  value: 30.305069439078032
+  unit: mm
+  provenance: derived
+  tolerance: 0.005
+  description: Developed LE-to-TE straight chord, not camber arclength or wrapped Cartesian chord.
+  formula: axialChord * sqrt(1 + ((tipM0 + tipM1) / 2)^2)
+features:
+- id: hub
+  kind: extrude
+  description: Continuous local diameter 40 by 32 hub, annular after the single through-bore. Provisional blockout
+    envelope, no hub nose or adapter recess.
+  parameters:
+  - hubDiameter
+  - hubLength
+  - shaftBoreDiameter
+  verify:
+  - method: cylinder
+    cylinder: hubEnvelope
+  - method: face
+    face: hubFront
+  - method: face
+    face: hubRear
+  - method: section
+    section: hubFrontSection
+  - method: solid
+    points:
+    - - 10
+      - 0
+      - 16
+- id: shaftBore
+  kind: hole
+  description: Single straight nominal diameter 6 axial through-bore from z=0 to z=32. No counterbore, keyway, fastener
+    pattern or load-rated fit is specified.
+  parameters:
+  - shaftBoreDiameter
+  - hubLength
+  verify:
+  - method: cylinder
+    cylinder: shaftBore
+  - method: void
+    points:
+    - - 0
+      - 0
+      - 4
+    - - 0
+      - 0
+      - 16
+    - - 0
+      - 0
+      - 28
+  - method: section
+    section: jointSection
+- id: camberedTwistedBlade
+  kind: loft
+  description: Regenerate Candidate A normal-offset quadratic sections with m0/m1 and all chord/thickness parameters
+    interpolated linearly in radius. Wrap each developed section at its local radius using thetaDeg=(180/pi)*s_theta/r.
+    The meanline LE is at z=1 and theta=0. Preserve the nose/taper slope break; no flat plate, independent stagger,
+    lean, spline optimization or undocumented blend.
+  parameters:
+  - sectionHubRadius
+  - sectionMidRadius
+  - sectionTipRadius
+  - axialChord
+  - leadingEdgeZ
+  - trailingEdgeZ
+  - leadingEdgeRadius
+  - maxThickness
+  - trailingEdgeThickness
+  - hubM0
+  - hubM1
+  - midM0
+  - midM1
+  - tipM0
+  - tipM1
+  - leadingEdgeClock
+  - leanAngle
+  verify:
+  - method: solid
+    points: &id002
+    - - 21.991681447
+      - 0.604935657
+      - 5.5
+    - - 21.978220187
+      - 0.978691694
+      - 16.0
+    - - 21.99977386
+      - -0.099750226
+      - 26.5
+    - - 34.983960191
+      - 1.059494854
+      - 5.5
+    - - 34.956111368
+      - 1.752220877
+      - 16.0
+    - - 34.999971483
+      - -0.044679062
+      - 26.5
+    - - 47.963029624
+      - 1.883557617
+      - 5.5
+    - - 47.913291976
+      - 2.883825932
+      - 16.0
+    - - 47.992200471
+      - -0.865271017
+      - 26.5
+    note: Camber interior samples at r=22,35,48 and xi=0.15,0.5,0.85; geometric cylindrical-section audit is additionally
+      required.
+  - method: section
+    section: midChordSection
+- id: finiteEdges
+  kind: profile
+  description: Full normal thickness 2*sqrt(rLE^2-(s-rLE)^2) up to s=rLE, followed by linear taper to finite tTE=0.8
+    at L. Flat closure is straight in the unwrapped plane; cylindrical wrapping need not produce a Cartesian planar
+    face. No blend or sharp-TE substitution.
+  parameters:
+  - leadingEdgeRadius
+  - maxThickness
+  - trailingEdgeThickness
+  verify:
+  - method: section
+    section: noseCountSection
+    note: Upstream nose projections expose ten disconnected blade islands plus the hub; inspect developed tTE and
+      nose family separately.
+  - method: section
+    section: hubRearSection
+- id: rootFusion
+  kind: loft
+  description: Extend the unchanged r=20 section inward to r=19.5 using the same parameters and local-radius wrapping,
+    then fuse all blades with the full hub. The extension is wholly inside the hub. One connected solid and positive
+    overlap are mandatory; tangent-only contact is invalid.
+  parameters:
+  - rootOverlap
+  - rootInnerRadius
+  - sectionHubRadius
+  - hubDiameter
+  verify:
+  - method: solid
+    points:
+    - - 19.75
+      - 0
+      - 2
+  - method: section
+    section: midChordSection
+- id: bladePattern
+  kind: pattern
+  count: 10
+  description: Repeat one cambered/twisted blade at k*36 degrees, k=0..9, about +z; tenfold rotational repetition
+    is not reflection symmetry.
+  parameters:
+  - bladeCount
+  - bladePitch
+  - leadingEdgeClock
+  verify:
+  - method: count
+    section: noseCountSection
+    count: 11
+    note: 11 outer loops = 10 separate blade nose islands + 1 hub annulus; the bore is one inner hole, not an outer
+      loop.
+  - method: solid
+    points: &id001
+    - - 34.956111368
+      - 1.752220877
+      - 16.0
+    - - 27.250158564
+      - 21.964263207
+      - 16.0
+    - - 9.135571387
+      - 33.78670353
+      - 16.0
+    - - -12.468493553
+      - 32.703771472
+      - 16.0
+    - - -29.310017745
+      - 19.129110272
+      - 16.0
+    - - -34.956111368
+      - -1.752220877
+      - 16.0
+    - - -27.250158564
+      - -21.964263207
+      - 16.0
+    - - -9.135571387
+      - -33.78670353
+      - 16.0
+    - - 12.468493553
+      - -32.703771472
+      - 16.0
+    - - 29.310017745
+      - -19.129110272
+      - 16.0
+- id: tipTrim
+  kind: cut
+  description: Finish with a coaxial radius 50 cylindrical trim; every blade skin and edge stays at r<=50 and 0<=z<=32.
+    The nominal casing bore is diameter 106.
+  parameters:
+  - rotorDiameter
+  - sectionTipRadius
+  - casingBoreDiameter
+  - nominalTipGap
+  verify:
+  - method: cylinder
+    cylinder: tipEnvelope
+  - method: bbox
+  - method: dimension
+    dimension: axialEnvelope
+- id: connectionReservations
+  kind: other
+  description: No separate adapter geometry. Retain coaxial diameter 20 sleeve and diameter 34 flange reservations
+    inside the diameter 40 hub/shaft connection. Shaft z=14..54 engages nominal hub z=14..32. Lengths, retention,
+    steps and fasteners require later review.
+  parameters:
+  - adapterSleeveDiameter
+  - adapterFlangeDiameter
+  - shaftStartZ
+  - shaftEndZ
+  - shaftLength
+  - shaftEngagement
+  verify:
+  - method: cylinder
+    cylinder: shaftBore
+  - method: section
+    section: jointDatumSection
+  - method: dimension
+    dimension: axialEnvelope
+interfaces:
+- name: shaftAndRigidJoint
+  description: Nominal diameter 6 bore on B; rotorOnShaft own-frame [0,0,14], +z axis, 18 mm provisional engagement.
+    Pin the physical bore and enclosing datum section; J is not a manufactured shoulder.
+  must_not_change: true
+  checks:
+  - shaftBore
+  - hubFront
+  - hubRear
+  - axialEnvelope
+  - jointDatumSection
+- name: rotatingRadialEnvelope
+  description: Coaxial diameter 100 finished tip envelope within the diameter 106 casing; nominal radial gap 3.0.
+  must_not_change: true
+  checks:
+  - tipEnvelope
+  - diameterAlongX
+  - axialEnvelope
+- name: hubEnvelope
+  description: Local diameter 40 hub and its front/rear mating datum planes.
+  must_not_change: true
+  checks:
+  - hubEnvelope
+  - hubFront
+  - hubRear
+  - hubFrontSection
+  - hubRearSection
+- name: reservedAdapterSleeve
+  description: Reserved coaxial diameter 20 sleeve interface; no length or recess is released. Containing hub/bore
+    checks locate the reservation only; its absent physical surface cannot be scored as a cylinder. Parameter adapterSleeveDiameter
+    and review restriction remain mandatory.
+  must_not_change: true
+  checks:
+  - hubEnvelope
+  - shaftBore
+  - jointDatumSection
+- name: reservedAdapterFlange
+  description: Reserved coaxial diameter 34 rotating-connection flange interface; no thickness or fastener pattern
+    is released. Containing hub/bore checks locate the reservation only; parameter adapterFlangeDiameter and an
+    amendment for changes remain mandatory.
+  must_not_change: true
+  checks:
+  - hubEnvelope
+  - shaftBore
+  - jointDatumSection
+acceptance:
+  bbox_tolerance: 0.1
+  volume:
+    expected: 53293.268106572
+    tolerance_rel: 0.01
+    provenance: derived
+    note: V=pi*(hubDiameter^2-shaftBoreDiameter^2)*hubLength/4 + bladeCount*integral_{sectionHubRadius}^{sectionTipRadius}[pi*leadingEdgeRadius^2/2
+      + (maxThickness+trailingEdgeThickness)*(L(r)-leadingEdgeRadius)/2] dr. Local cylindrical wrapping has unit
+      volume Jacobian. Sub-hub root overlap is already inside the hub, so contributes no union volume. See brief
+      for L(r).
+  center_of_mass:
+    expected:
+    - 0
+    - 0
+    - 15.445720800668
+    tolerance: 0.1
+    provenance: derived
+  solid_count: 1
+  sections:
+  - id: hubFrontSection
+    plane: z
+    at: 0.5
+    expect:
+      area: 1228.3627275536091
+      area_tolerance_rel: 0.005
+      loops: 1
+      holes: 1
+    description: Hub-only annulus upstream of all blade skins; area=pi*(20^2-3^2).
+  - id: noseCountSection
+    plane: z
+    at: 0.925
+    expect:
+      area: 1270.2825136496656
+      area_tolerance_rel: 0.02
+      loops: 11
+      holes: 1
+      islands_min: 11
+    description: Ten detached outer blade-nose islands and one hub annulus. Hub/mid nose minima are0.98859/0.95776,
+      tip minimum0.86551. Inspection z=0.925 separates root and tip nose extrema by more than0.05 mm. Count11 includes
+      the hub. Area is derived from normal-offset boundary intersections and radial integration.
+  - id: jointSection
+    plane: z
+    at: 14
+    expect:
+      area: 1717.583560974
+      area_tolerance_rel: 0.01
+      loops: 1
+      holes: 1
+    description: Plane through rotorOnShaft [0,0,14], one connected blade/hub section with one diameter 6 bore.
+      Reserved diameter 20/34 coaxial footprints fit inside the diameter 40 hub; they are not steps or separate
+      solids. Retention and engagement lengths remain open.
+  - id: midChordSection
+    plane: z
+    at: 16
+    expect:
+      area: 1690.603410659
+      area_tolerance_rel: 0.01
+      loops: 1
+      holes: 1
+    description: All ten blades connect through the hub; chord midplane. Shape and source-section audit distinguish
+      camber and twist.
+  - id: hubRearSection
+    plane: z
+    at: 31.5
+    expect:
+      area: 1228.3627275536091
+      area_tolerance_rel: 0.005
+      loops: 1
+      holes: 1
+    description: Hub-only annulus beyond the maximum physical TE projection z=31.25672; no adapter step or flange
+      is present.
+  - id: jointDatumSection
+    plane: z
+    at: 14
+    expect:
+      loops: 1
+      holes: 1
+    description: Fixed own-frame rotorOnShaft datum z=14. Pin one connected section and one coaxial bore through
+      the nominal diameter40 hub. The diameter20 sleeve and diameter34 flange remain coaxial reserved footprints.
+      Thickness edits preserve this datum and topology; jointSection separately records full sectional area.
+  faces:
+  - name: hubFront
+    plane: z
+    at: 0
+    normal: '-'
+    area: 1228.3627275536091
+    area_tolerance_rel: 0.005
+    tolerance: 0.02
+    center:
+    - 0
+    - 0
+    mode: one
+  - name: hubRear
+    plane: z
+    at: 32
+    normal: +
+    area: 1228.3627275536091
+    area_tolerance_rel: 0.005
+    tolerance: 0.02
+    center:
+    - 0
+    - 0
+    mode: one
+  cylinders:
+  - name: shaftBore
+    point:
+    - 0
+    - 0
+    - 0
+    direction:
+    - 0
+    - 0
+    - 1
+    kind: hole
+    diameter: 6
+    radius_tolerance: 0.01
+    axis_tolerance: 0.02
+    length: 32
+    length_tolerance: 0.02
+    t_range:
+    - 0
+    - 32
+    description: 'Only released bore: nominal through diameter 6, no steps. Nominal purchased shaft is a separate
+      hardware envelope.'
+  - name: hubEnvelope
+    point:
+    - 0
+    - 0
+    - 0
+    direction:
+    - 0
+    - 0
+    - 1
+    kind: pin
+    diameter: 40
+    radius_tolerance: 0.025
+    axis_tolerance: 0.02
+    length: 32
+    length_tolerance: 0.02
+    t_range:
+    - 0
+    - 32
+    description: Surviving exposed diameter 40 hub cylinder patches after blade fusion; no additional adapter surface
+      is required.
+  - name: tipEnvelope
+    point:
+    - 0
+    - 0
+    - 0
+    direction:
+    - 0
+    - 0
+    - 1
+    kind: pin
+    diameter: 100
+    radius_tolerance: 0.025
+    axis_tolerance: 0.02
+    description: True analytic cylinder portions created by final coaxial tip trim. Combined global casing clearance
+      also rejects any material beyond radius 50.
+  dimensions:
+  - name: diameterAlongX
+    axis: x
+    expected: 100
+    tolerance: 0.1
+    description: Actual x bbox span equals diameter because blade-zero and its opposite reach theta=0 and pi.
+  - name: clockedSpanY
+    axis: y
+    expected: 97.54061094705699
+    tolerance: 0.1
+    description: Actual y bbox of the ten zero-clock wrapped blades. Do not force 100 mm y span by re-clocking or
+      extending blades. See brief equation.
+  - name: axialEnvelope
+    axis: z
+    expected: 32
+    tolerance: 0.04
+    between:
+    - hubFront
+    - hubRear
+    description: Own-frame hub front-to-rear extent; all blade thickness projections also remain inside these planes.
+  solids:
+  - name: rotor
+    contains_point:
+    - 10
+    - 0
+    - 16
+    description: The sole connected rotating hub/blade solid. Casing and purchased shaft below are evaluator-side
+      hardware only.
+  hardware:
+  - name: casingEnvelope
+    kind: cylinder
+    point:
+    - 0
+    - 0
+    - 0
+    direction:
+    - 0
+    - 0
+    - 1
+    radius: 57
+    length: 32
+    exclude_cylinders:
+    - point:
+      - 0
+      - 0
+      - 0
+      direction:
+      - 0
+      - 0
+      - 1
+      radius: 53
+      length: 32
+    description: Nominal source duct annulus OD114/ID106 over the rotor row only. Evaluator keep-out, not rotor
+      geometry.
+  - name: purchasedShaft
+    kind: cylinder
+    point:
+    - 0
+    - 0
+    - 14
+    direction:
+    - 0
+    - 0
+    - 1
+    radius: 3
+    length: 40
+    description: Nominal purchased diameter 6 shaft occupies z=14..54 in the provisional aligned assembly/part frames;
+      overlap with hub z=14..32 is 18 mm. No fit or retention approval.
+  clearances:
+  - name: nominalRadialTipGap
+    a: rotor
+    b: casingEnvelope
+    min_gap: 2.95
+    max_gap: 3.05
+    interference_tolerance: 0.01
+    description: 3.00 mm nominal radial clearance with +/-0.05 mm digital comparison band, not a hardware running
+      allowance.
+  - name: nominalShaftFit
+    a: rotor
+    b: purchasedShaft
+    min_gap: 0
+    max_gap: 0.02
+    interference_tolerance: 0.01
+    description: Nominal coaxial diameter equality permits contact without geometric interference over the 18 mm
+      engagement. This is not a measured or released fit.
+  passages:
+  - name: shaftThroughPassage
+    point_a:
+    - 0
+    - 0
+    - 4
+    point_b:
+    - 0
+    - 0
+    - 28
+    pitch: 0.5
+    plugs:
+    - - - -4
+        - -4
+        - -1
+      - - 4
+        - 4
+        - 1
+    - - - -4
+        - -4
+        - 31
+      - - 4
+        - 4
+        - 33
+    expect_connected: true
+    description: Uniform through-bore connectivity. Evaluator plugs cover both mouths; no seal_radius is used. Endpoints
+      are 3 mm from the plug inner faces, 4 mm from original mouths and 3 mm from the bore wall. Sealed air volume
+      between plug inner faces z=1 and31 is pi*3^2*30=848.230016469244 mm^3; band800..900 allows digital voxelization
+      at pitch0.5, not an altered bore.
+    volume_min: 800
+    volume_max: 900
+  thickness:
+  - name: trailingRegionWall
+    min: 0.7
+    stat: p05
+    samples: 800
+    region:
+    - - 22
+      - -6
+      - 26
+    - - 48
+      - 4
+      - 30.5
+    description: 'Conservative local trailing-region lower-bound screen: tTE 0.8 less 2*0.05 digital surface allowance
+      = 0.7 mm. Avoid the tip/root and rounded nose; exact full normal tTE=0.8 still requires cylindrical unwrapping.
+      This screen is not structural approval.'
+  probes:
+  - name: hubMaterial
+    state: solid
+    points:
+    - - 10
+      - 0
+      - 16
+    - - 17
+      - 0
+      - 16
+    - - 19.75
+      - 0
+      - 2
+    description: Hub and reserved diameter20/34 radial footprints; root-fusion interior point. Positive root overlap
+      must also be checked in construction, since fused geometry alone cannot reveal overlap history.
+  - name: boreVoid
+    state: void
+    points:
+    - - 0
+      - 0
+      - 4
+    - - 0
+      - 0
+      - 16
+    - - 0
+      - 0
+      - 28
+    description: Bore axis samples at least4 mm from original mouths,3 mm from evaluator plug inner faces and3 mm
+      from the cylindrical wall.
+  - name: tenBladeCenters
+    state: solid
+    points: *id001
+    description: Wrapped camber at r=35, xi=0.5 for all ten 36-degree repeats; inside material, away from leading/trailing
+      edges.
+  - name: candidateAProfileInterior
+    state: solid
+    points: *id002
+    description: Blade-zero camber at r=22,35,48, xi=0.15,0.5,0.85; preserve spanwise change. These supplement,
+      not replace, the full unwrapped-section audit.
+  - name: interbladeVoids
+    state: void
+    points:
+    - - 33.28697807
+      - 10.815594803
+      - 16
+    - - 20.57248383
+      - 28.315594803
+      - 16
+    - - 0.0
+      - 35.0
+      - 16
+    - - -20.57248383
+      - 28.315594803
+      - 16
+    - - -33.28697807
+      - 10.815594803
+      - 16
+    - - -33.28697807
+      - -10.815594803
+      - 16
+    - - -20.57248383
+      - -28.315594803
+      - 16
+    - - -0.0
+      - -35.0
+      - 16
+    - - 20.57248383
+      - -28.315594803
+      - 16
+    - - 33.28697807
+      - -10.815594803
+      - 16
+    description: Ten interblade passages at r=35, z=16, theta=18+36*k degrees; each exceeds 1 mm clearance from
+      every declared surface.
+  cylinder_counts:
+  - name: singleThroughBore
+    diameter: 6
+    radius_tolerance: 0.01
+    kind: hole
+    direction:
+    - 0
+    - 0
+    - 1
+    expected: 1
+    description: One coaxial through-bore; no invented fastener holes, stepped bore or adapter recess.
+  blockout:
+    volume_min: 239000
+    volume_max: 260000
+  export_volume_tolerance_rel: 0.01
+  surface_area:
+    expected: 26298.152691013
+    tolerance_rel: 0.01
+    provenance: derived
+    note: S=exposed hub/bore/end area + bladeCount*(tip cap A(50) + integral of the two wrapped skins and developed-flat
+      TE closure). Exposed hub area=2*pi*20*32-10*A(20)+2*pi*3*32+2*pi*(20^2-3^2)=6626.124741410265 mm^2; skins
+      plus TE=19181.87956431336, tip caps=490.1483852893102. Surface integrals use |dX/dr cross dX/dq| on the exact
+      piecewise-linear-parameter family, split at r=35 and nose/taper. 40/80-point quadratures differ by2.91e-8
+      mm^2. See brief for parameterization; this is an analytic-family target, not a CAD measurement.
+references:
+- path: sources/babyjet-t1-impulse-meridional.svg
+  kind: drawing
+  role: authoritative
+  sha256: e77bf9a89c5728e52392ba8bd197e3415de8344a00f75f1acbeb9b122d162a26
+  units: mm
+  revision: T1-PRE-1
+  note: Explicit dimensions, frame, row order and textual counts; envelopes only. Four native pixels per mm. No
+    blade profile is drawn.
+- path: sources/babyjet-t1-impulse-velocity-triangles.svg
+  kind: drawing
+  role: illustrative
+  sha256: 388bafbb6633a83e523221f449da4c169553c3c679c3cd31a582f2b556bf45dd
+  units: m/s; deg; radius mm
+  revision: T1-PRE-1
+  note: Flow vectors and sign context, 10 native pixels per m/s; exit flow beta is not a blade metal angle.
+- path: sources/babyjet-t1-system-and-test-requirements.md
+  kind: text
+  role: authoritative
+  sha256: 968cc7ab31668c70e4e8d65de358e277da72cc482ea6f5d96e5e4977c1986621
+  units: SI; geometry mm
+  revision: T1-PRE-1
+  note: Hardware/test claim boundary; 2.2 mm/0.8 mm rotor requires new material/process/root review.
+- path: sources/babyjet_t1_evolution_plan.md
+  kind: text
+  role: authoritative
+  sha256: 666332a3e758526073630655cedb469ede28e0e1b2b9b9a687c76af9d2f2e914
+  units: mixed, labeled
+  revision: provided frozen plan, 2026-11-05
+  note: Phase workflow; later Phase 3 decision conditionally permits draft/blockout only.
+- path: sources/common-fidelity-trade.md
+  kind: text
+  role: authoritative
+  sha256: 9d5f160ffc0ff409146f0dbfae288b298e27314e23c140b11b17ec7438009f43
+  units: SI; geometry mm; displayed angles deg
+  revision: T1-PRE-1
+  note: Candidate A selection and exact family definition; analytical claims only.
+- path: sources/operators-v1.json
+  kind: table
+  role: authoritative
+  sha256: eb93f12affa654f2e112015fdf61f16081f6aa2e90399c6f58d7799a03ef7367
+  units: SI; m; rad
+  revision: 1.0.0 / T1-PRE-1
+  note: Right-hand frame, fluid-on-rotor torque and extracted-work signs; not blade geometry.
+- path: sources/phase3-qualification-decision.md
+  kind: text
+  role: authoritative
+  sha256: 8b80b5902a7e3694ef297b31ea038670ce603f89e993b0c939492ab67b16c002
+  units: SI; runtime seconds/hours
+  revision: provided Phase 3N decision, 2026-11-05
+  note: Conditional GO to contracts and dimensional blockouts; aerodynamic HOLD; supersedes earlier blanket pre-CAD
+    gate.
+- path: sources/system-definition.md
+  kind: text
+  role: authoritative
+  sha256: 4a5e52dbbfa7a28554dcccb0709040cea58bf2d1d896872c889c09e6206b8c7e
+  units: geometry mm; other quantities SI
+  revision: T1-PRE-1
+  note: Frozen source dimensions, inherited B1/U1 envelopes and unresolved joints.
+- path: sources/tooling-qualification.md
+  kind: text
+  role: authoritative
+  sha256: c67de911a1fccc39ae6bf9d1893c76624a14070d968454c90bf309fc11c1d837
+  units: SI
+  revision: development status 2026-11-05
+  note: Software evidence only; production T1 simulation remains disabled.
+- path: sources/trade-calculations.json
+  kind: table
+  role: authoritative
+  sha256: 906848250935e11593f1fa2f641aa64a3f298b77718f7012c36f9061d47ee956
+  units: SI; m; rad
+  revision: 1.0.0 / T1-PRE-1
+  note: Selected Candidate A provisional_sections.rotor coefficients and coordinate aids. Formula governs; no measured
+    reference model.
+open_questions:
+- What material, density, manufacturing process, surface finish and dimensional fit are approved? The diameter 40
+  hub and nominal diameter 6 bore are blockout defaults; mass, balance, strength and complete-train inertia remain
+  unverified.
+- What engagement lengths, recesses, retention method and load path are approved for the reserved coaxial diameter
+  20 adapter sleeve and diameter 34 flange? No adapter geometry, bore steps or fastener pattern is released; geometry
+  outside the reviewed interfaces requires an assembly amendment.
+- Does the purchased shaft and load-machine selection confirm z=14..54, the rotorOnShaft datum [0,0,14], and the
+  provisional 18 mm hub engagement? Actual fits, runout, axial restraint and bearing loads remain unresolved.
+- Will the frozen nose-to-taper slope break be retained after section qualification, or replaced by a reviewed blend?
+  No automatic smoothing, root fillet, independent stagger rotation or freeform optimization is authorized.
+- Can the CAD backend reproduce the normal-offset family, linear parameter interpolation, positive root overlap
+  and cylindrical tip trim within the declared digital tolerances? Cylindrical unwrapping, developed metal angles,
+  true chords, local leading/trailing-edge thickness and tenfold cyclic correspondence require a separate geometric
+  audit; the planar schema cannot fully score them.
+- Will reviewed assembly geometry and a full rotation clearance check confirm the nominal 3 mm radial gap and adjacent-row/hub
+  clearances? The evaluator casing and shaft are nominal envelopes, not selected or measured hardware.
+- 'What reviewed steady low-Mach section screen and bounded transient pilot replace the infeasible Phase 3N screen
+  before detailed CAD acceptance? Aerodynamic qualification remains HOLD; the assembly retains simulations: [] and
+  no performance, fabrication or spin approval is implied.'

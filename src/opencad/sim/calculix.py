@@ -11,11 +11,13 @@ modal: fixed boundaries, `settings.modes` natural frequencies."""
 
 from __future__ import annotations
 
+import copy
 import math
 import os
 import re
 import subprocess
 import time
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -48,8 +50,52 @@ DOC = """`calculix` — physics thermal_transient | structural_static | modal (g
   time_of_max_temperature, line_max_temperature (observable.line), temperature (observable.location), produced_heat, stored_heat,
   dissipated_heat (J), hotspot_radius (unit m or mm).
 - structural_static: one body; inputs <body>.youngsModulus (Pa), <body>.poissonRatio, <body>.density, pressure.<boundary> (Pa); `fixed`
-  boundaries clamp; centrifugal load from the body's drive speed at the case. Quantities: max_displacement, displacement (location), mm.
-- modal: as structural_static without loads; settings.modes; quantities natural_frequency_<k> (Hz)."""
+  boundaries clamp; centrifugal load from the body's drive speed at the case. Quantities: max_displacement, displacement (location),
+  tip_radial_displacement (the largest outward radial displacement about the rotating joint's axis within settings.tip_band_mm,
+  default 0.5, of the outer radius: tip-clearance growth), mm. Settings: mesh_size_mm, solver, timeout_s (per ccx run, default 7200).
+- modal: as structural_static without loads; settings.modes; quantities natural_frequency_<k> (Hz).
+- Both: settings.cyclic_sectors N models one of N identical sectors about the body's rotating joint (a blisk: N blades) with
+  *CYCLIC SYMMETRY MODEL, cut where a half-plane crosses the least material (settings.cyclic_phase_deg fixes the angle); a static
+  is then the nodal-diameter-0 solution (loads that repeat every sector); a modal run solves settings.nodal_diameters [min, max]
+  (default 0 to N/2) with `modes` modes each. A modal ladder sweeps that range on its coarsest level; finer levels solve the
+  coarsest minimum's nodal diameter and its neighbours (the two nearest at an end, within the configured range).
+  settings.cyclic_full_sweep: true keeps the full sweep at every level; single-level runs and static cases are unchanged.
+  Each cyclic modal run records its solved diameters and, when narrowed, the coarsest level and its per-diameter minima;
+  reuse keys include the selected range. natural_frequency_k counts the whole wheel's modes among the solved diameters."""
+
+DOC += """
+- structural_static with settings.thermal_static: true: one full body; steady conduction followed by small-strain static elasticity.
+  Inputs <body>.conductivity (W/mK), youngsModulus (Pa), poissonRatio (1), thermalExpansion (1/K), referenceTemperature (K);
+  temperature.<boundary> (K), or filmCoefficient.<boundary> (W/m2K) and sinkTemperature.<boundary> (K). Unspecified faces are insulated.
+  Existing fixed boundaries, pressure.<boundary> and case centrifugal loads apply. Quantities max_temperature (K), max_von_mises
+  (Pa or MPa), max_displacement/displacement (m or mm). Creep inputs <body>.larsonMillerConstant (1) and indexed
+  <body>.larsonMiller.<i>.stress (Pa), .parameter (K, unscaled), each with source and stated/measured provenance.
+  Larson and Miller (1952), A Time-Temperature Relationship for Rupture and Creep Stresses, doi:10.1115/1.4015909:
+  P=T_K*(C+log10(t_hours)); piecewise linear P versus log10(stress_Pa), no extrapolation. Quantities larson_miller_parameter (K),
+  creep_life_hours (h), evaluated at the hottest integration point with von Mises >= settings.creep_stress_fraction (default .8)
+  of peak. This is a rupture screen, not creep deformation. Inputs' independent standard uncertainties are propagated by centered
+  perturbations on the finest mesh (u_input); failed perturbations leave uncertainty unavailable with reasons.
+- modal settings.engine_orders: positive integers; settings.speed_key (default speedRpm) selects rpm from sim.cases.
+  Campbell: constant unloaded modal frequencies, crossing rpm=60*f/order; margin=min distance from operating rpm interval to
+  each crossing divided by crossing rpm (zero if inside). Per-case margins use the case rpm. Quantity campbell_margin (1).
+  Per-level Campbell families and diagram series report every computed family; enabling this check disables cyclic sweep narrowing.
+- settings.solver: pardiso runs ccx with Intel MKL PARDISO from settings.image (default opencad/calculix-pardiso:2.22, linux/amd64,
+  under Rosetta on Apple silicon) via opencad.sim.runtime; no automatic fallback. settings.container_solver: spooles explicitly
+  selects the image's SPOOLES fallback. Other solver settings retain host ccx. The container gets the solver's threads (8 at
+  most) and settings.memory (e.g. 16G), else a request from the deck's node count (8 GB at least, capped by
+  OPENCAD_FEA_MEMORY_CAP_GB, 40); a run killed for memory is retried once at twice the request."""
+
+ASSUMPTIONS = [
+    "Steady heat conduction with constant isotropic conductivity and prescribed film coefficients; unspecified faces are insulated.",
+    "One-way thermal-to-elastic coupling, constant isotropic expansion and elastic properties, small displacement and no plasticity.",
+    "Larson-Miller life is a screening estimate using local von Mises stress and the supplied material curve, with no extrapolation.",
+    "Campbell lines use unloaded frequencies independent of speed; centrifugal stiffening, gyroscopic splitting and damping are omitted.",
+]
+
+
+def _input_record(iv: Any) -> dict[str, Any]:
+    return {k: getattr(iv, k, None) for k in ("value", "unit", "provenance", "source", "formula", "rationale", "uncertainty")}
+
 
 CCX = os.environ.get("OPENCAD_CCX", "/Applications/FreeCAD.app/Contents/Resources/bin/ccx")
 SIGMA = 5.670374419e-8
@@ -97,22 +143,95 @@ def deck_material(body: str, props: dict[str, float]) -> list[str]:
         out += ["*SPECIFIC HEAT", f"{props['specificHeat']:.9e}"]
     if "youngsModulus" in props:
         out += ["*ELASTIC", f"{props['youngsModulus']:.9e},{props.get('poissonRatio', 0.3):.6f}"]
+    if "thermalExpansion" in props:
+        out += [f"*EXPANSION, ZERO={props['referenceTemperature']:.9e}", f"{props['thermalExpansion']:.9e}"]
     return out + [f"*SOLID SECTION, ELSET={_set(body)}, MATERIAL={name}"]
 
 
-def run_ccx(work: Path, deck: list[str], *, timeout: float = 7200) -> dict[str, Any]:
+PARDISO_IMAGE = "opencad/calculix-pardiso:2.22"  # docker/calculix-pardiso (MKL has no arm64 build)
+
+
+def _container_solver(sim: Any) -> bool:
+    return str(sim.settings.get("solver", "")).lower() == "pardiso"
+
+
+def _solver(sim: Any, nodes: int = 0) -> str | None:
+    selected = sim.settings.get("solver")
+    if _container_solver(sim):
+        selected = str(sim.settings.get("container_solver", "pardiso")).upper()
+        if selected not in ("PARDISO", "SPOOLES"):
+            raise ValueError("container_solver must be pardiso or spooles")
+    return str(selected).upper() if selected else ("ITERATIVE CHOLESKY" if nodes > ITERATIVE_NODES else None)
+
+
+def _execute(sim: Any, work: Path, deck: list[str]) -> dict[str, Any]:
+    kwargs = {"timeout": float(sim.settings.get("timeout_s", 7200))}
+    if _container_solver(sim):
+        kwargs.update(solver="pardiso", image=str(sim.settings.get("image", PARDISO_IMAGE)), memory=sim.settings.get("memory"))
+    return run_ccx(work, deck, **kwargs)
+
+
+FEA_MEMORY_CAP_GB = float(os.environ.get("OPENCAD_FEA_MEMORY_CAP_GB", "40.0"))  # this host's container budget
+
+
+def _deck_nodes(deck: list[str]) -> int:
+    """Data lines of the deck's *NODE blocks."""
+    n, on = 0, False
+    for line in deck:
+        if line.startswith("**"):
+            continue
+        if line.startswith("*"):
+            on = line.split(",")[0].strip().upper() == "*NODE"
+        elif on and line.strip():
+            n += 1
+    return n
+
+
+def _container_memory_gb(nodes: int) -> float:
+    """PARDISO's factor of a solid mesh grows about as nodes^(4/3); 88.6 k C3D8I nodes failed in 2 GB and solved in 4 GB, so
+    the request is half again that estimate, at least 8 GB and at most the host's budget."""
+    return min(FEA_MEMORY_CAP_GB, max(8.0, float(math.ceil(1.5 * 4.0 * (max(nodes, 1) / 88.6e3) ** (4 / 3)))))
+
+
+def run_ccx(work: Path, deck: list[str], *, timeout: float = 7200, solver: str | None = None,
+            image: str = PARDISO_IMAGE, memory: str | None = None) -> dict[str, Any]:
+    """Keep every deck and log; the PARDISO image runs through the container runtime with the host's threads and a memory
+    request from the deck's size (`memory` overrides it; a run killed for memory is retried once at twice the request, up to
+    the cap) and records its digest."""
     work.mkdir(parents=True, exist_ok=True)
     (work / "job.inp").write_text("\n".join(deck) + "\n", encoding="utf-8")
+    (work / "job.dat").unlink(missing_ok=True)
     t0 = time.time()
-    env = {**os.environ, "OMP_NUM_THREADS": str(min(8, os.cpu_count() or 2)), "CCX_NPROC_EQUATION_SOLVER": str(min(8, os.cpu_count() or 2))}
-    with (work / "ccx.log").open("w", encoding="utf-8") as fh:
-        try:
-            code = subprocess.run([CCX, "-i", "job"], cwd=work, stdout=fh, stderr=subprocess.STDOUT, timeout=timeout, env=env, check=False).returncode
-        except subprocess.TimeoutExpired:
-            code = 124
+    threads = str(min(8, os.cpu_count() or 2))
+    env = {"OMP_NUM_THREADS": threads, "MKL_NUM_THREADS": threads, "CCX_NPROC_EQUATION_SOLVER": threads, "OPENBLAS_NUM_THREADS": "1"}
+    extra: dict[str, Any] = {}
+    try:
+        if str(solver).lower() == "pardiso":
+            from opencad.sim import runtime
+
+            gb = _container_memory_gb(_deck_nodes(deck))
+            for _ in range(2):
+                request = memory or f"{gb:g}G"
+                extra = runtime.run(image, ["ccx", "-i", "job"], mounts={work.resolve(): "/work"}, workdir="/work",
+                                    env=env, timeout=timeout, log=work / "ccx.log", platform="linux/amd64",
+                                    cpus=int(threads), memory=request)
+                extra["memory"] = request
+                code = extra["code"]
+                if code != 137 or memory or gb >= FEA_MEMORY_CAP_GB:
+                    break
+                gb = min(FEA_MEMORY_CAP_GB, 2 * gb)
+        else:
+            with (work / "ccx.log").open("w", encoding="utf-8") as fh:
+                code = subprocess.run([CCX, "-i", "job"], cwd=work, stdout=fh, stderr=subprocess.STDOUT,
+                                      timeout=timeout, env={**os.environ, **env}, check=False).returncode
+    except subprocess.TimeoutExpired:
+        code = 124
+    except (OSError, RuntimeError) as exc:
+        code = 127
+        (work / "ccx.log").write_text(str(exc), encoding="utf-8")
     log = (work / "ccx.log").read_text(encoding="utf-8", errors="replace")
     ok = code == 0 and (work / "job.dat").exists() and "*ERROR" not in log
-    return {"ok": ok, "code": code, "seconds": round(time.time() - t0, 1), "log_tail": log[-1500:] if not ok else ""}
+    return {**extra, "ok": ok, "code": code, "seconds": round(time.time() - t0, 1), "log_tail": log[-1500:] if not ok else ""}
 
 
 def parse_dat(path: Path, what: str) -> dict[float, dict[int, np.ndarray]]:
@@ -243,7 +362,7 @@ def pad_footprint(points: np.ndarray, o: np.ndarray, ax: np.ndarray, bins_mm: fl
     phi = (th - c + math.pi) % (2 * math.pi) - math.pi
     edges = np.arange(r.min(), r.max() + bins_mm, bins_mm)
     lo, hi, mid = [], [], []
-    for a, b in zip(edges[:-1], edges[1:]):
+    for a, b in pairwise(edges):
         sel = (r >= a) & (r < b)
         if sel.sum() >= 2:
             lo.append(float(phi[sel].min()))
@@ -343,7 +462,7 @@ def thermal_transient(sim: Any, obs: list[Any], geom: Any, cases: dict[str, Any]
         deck += ["*AMPLITUDE, NAME=AFILM"] + [f"{t:.5f},{h / h_ref:.9e}" for t, h in zip(grid[::4], hfilm[::4])]
         deck += ["*TIME POINTS, NAME=TP"] + [f"{t:.5f}" for t in times]
         dt = dt0 * f
-        deck += ["*STEP, INC=100000", f"*HEAT TRANSFER, SOLVER={sim.settings.get('solver', 'ITERATIVE CHOLESKY')}",
+        deck += ["*STEP, INC=100000", f"*HEAT TRANSFER, SOLVER={_solver(sim) or 'ITERATIVE CHOLESKY'}",
                  f"{dt:.6f},{t_end:.6f},{dt / 100:.8f},{dt:.6f}", "*DFLUX, AMPLITUDE=APOWER"]
         deck += [f"{e},S{k},{q_disc:.9e}" for (e, k), inb in zip(mesh.faces[key_d], band) if inb]
         deck += [f"{e},S{k},{q_pad:.9e}" for e, k in mesh.faces[key_p]]
@@ -358,7 +477,7 @@ def thermal_transient(sim: Any, obs: list[Any], geom: Any, cases: dict[str, Any]
                 for lab in exposed[b]:
                     deck += [f"{e},R{k},{t_amb:.6f},{eps[b]:.6f}" for e, k in mesh.faces.get(f"{b}:{lab}", [])]
         deck += ["*NODE PRINT, NSET=NALL, TIME POINTS=TP", "NT", "*END STEP"]
-        r = run_ccx(work, deck)
+        r = _execute(sim, work, deck)
         runs.append({"level": f, "mesh": mesh.size, "tet10_midnode_error": check_tet10(mesh, disc), "dt": dt, "band_mm": [r_in, r_out],
                      "band_area_m2": a_band, "pad_area_m2": a_pad, **r})
         if not r["ok"]:
@@ -486,89 +605,702 @@ def _fixed_nodes(mesh: Any, geom: Any, body: str) -> np.ndarray:
     return np.unique(np.concatenate([mesh.face_nodes.get(f"{body}:{lab}", np.array([], int)) for lab in labs])) if labs else np.array([], int)
 
 
-def _solid_deck(sim: Any, geom: Any, body: str, size: float) -> tuple[Any, list[str], np.ndarray]:
+def _spin(geom: Any, body: str) -> tuple[Any, np.ndarray, np.ndarray] | tuple[None, None, None]:
+    """The rotating joint the body turns on (a blade row fixed to a spinning drum turns on the drum's joint) and its axis."""
+    j = next((x for x in reversed(chain(geom.contract, body)) if x.rotates), None)
+    if j is None:
+        return None, None, None
+    o, ax = geom.joint_axis(j.name)
+    return j, np.asarray(o, float), np.asarray(ax, float) / np.linalg.norm(ax)
+
+
+def _nset(name: str, ids: np.ndarray) -> list[str]:
+    return [f"*NSET, NSET={name}"] + [",".join(str(int(n)) for n in ids[i:i + 12]) for i in range(0, len(ids), 12)]
+
+
+def _solid_deck(sim: Any, geom: Any, body: str, size: float, work: Path) -> tuple[Any, list[str], np.ndarray, dict[str, Any] | None]:
+    """The body's mesh, material and clamp; with settings.cyclic_sectors N, one sector about the body's rotating joint tied to its
+    neighbours by *CYCLIC SYMMETRY MODEL (the returned `cyclic` describes the cut)."""
+    from opencad.sim import sector
     from opencad.sim.mesh import tet_mesh
 
-    mesh = tet_mesh({body: geom.step(body)}, _labels(geom, [body]), size=size)
+    labels = _labels(geom, [body])
+    n = int(sim.settings.get("cyclic_sectors", 0) or 0)
+    cyc = None
+    if n:
+        j, o, ax = _spin(geom, body)
+        if j is None:
+            raise ValueError(f"{body} turns on no rotating joint: settings.cyclic_sectors needs its axis")
+        roles = _roles(geom, body)
+        keep = {lab: rows for lab, rows in (labels.get(body) or {}).items() if roles.get(lab) == "fixed" or f"pressure.{lab}" in sim.inputs}
+        work.mkdir(parents=True, exist_ok=True)
+        phase = sim.settings.get("cyclic_phase_deg")
+        cut = sector.cut(geom.step(body), work / "sector.step", n, o, ax, keep, phase_deg=None if phase is None else float(phase))
+        rot = sector.rotation(o, ax, cut["pitch"])
+        mesh = tet_mesh({body: work / "sector.step"}, {body: cut["labels"]}, size=size, periodic={body: (sector.CYCLIC_LEFT, sector.CYCLIC_RIGHT, rot)})
+        if any(mesh.unmatched.values()):
+            raise RuntimeError(f"gmsh surfaces of the {body} sector did not match its faces: {mesh.unmatched}")
+        cyc = {"sectors": n, "origin": o.tolist(), "axis": ax.tolist(), "cut_angle_deg": math.degrees(cut["angle"]), "cut_area_mm2": cut["cut_area_mm2"],
+               "node_mismatch_mm": sector.periodic_mismatch(mesh, body, rot), "_o": o, "_ax": ax, "_angle": cut["angle"], "_pitch": cut["pitch"]}
+    else:
+        mesh = tet_mesh({body: geom.step(body)}, labels, size=size)
     fixed = _fixed_nodes(mesh, geom, body)
     deck = deck_mesh(mesh) + deck_material(body, _props(sim, body, ("density", "youngsModulus", "poissonRatio")))
-    deck += ["*NSET, NSET=NFIXED"] + [",".join(str(int(n)) for n in fixed[i:i + 12]) for i in range(0, len(fixed), 12)]
-    deck += ["*BOUNDARY", "NFIXED,1,3"]
-    return mesh, deck, fixed
+    deck += _nset("NFIXED", fixed) + ["*BOUNDARY", "NFIXED,1,3"]
+    if cyc:
+        # a clamped node cannot also be a dependent of the cyclic constraint; its independent partner is clamped too
+        left = np.setdiff1d(mesh.face_nodes[f"{body}:{sector.CYCLIC_LEFT}"], fixed)
+        a, b = cyc["_o"] * MM, (cyc["_o"] + cyc["_ax"]) * MM
+        deck += _nset("NCYCLEFT", left) + ["*SURFACE, NAME=SCYCLEFT, TYPE=NODE", "NCYCLEFT"]
+        deck += ["*SURFACE, NAME=SCYCRIGHT, TYPE=ELEMENT"] + [f"{e},S{k}" for e, k in mesh.faces[f"{body}:{sector.CYCLIC_RIGHT}"]]
+        deck += ["*TIE, NAME=CYC, CYCLIC SYMMETRY, POSITION TOLERANCE=1e-4", "SCYCLEFT,SCYCRIGHT",
+                 f"*CYCLIC SYMMETRY MODEL, N={n}, NGRAPH=1, TIE=CYC", ",".join(f"{x:.9e}" for x in (*a, *b))]
+    return mesh, deck, fixed, cyc
+
+
+def _public(cyc: dict[str, Any] | None) -> dict[str, Any]:
+    return {"cyclic": {k: v for k, v in cyc.items() if not k.startswith("_")}} if cyc else {}
+
+
+def parse_cyclic_frequencies(path: Path) -> dict[int, list[float]]:
+    """Frequencies (Hz) per nodal diameter from a cyclic-symmetry .dat. CalculiX lists each eigenvalue of a nodal diameter twice
+    (its cosine and sine modes); each pair is one entry here."""
+    out: dict[int, list[float]] = {}
+    for blk in path.read_text(encoding="utf-8", errors="replace").split("E I G E N V A L U E   O U T P U T")[1:]:
+        rows, seen = [], False
+        for line in blk.splitlines():
+            parts = line.split()
+            if len(parts) >= 5 and parts[0].isdigit() and parts[1].isdigit():
+                seen = True
+                rows.append((int(parts[0]), float(parts[4])))
+            elif seen and not parts:
+                break
+        for nd in sorted({r[0] for r in rows}):
+            fs = [f for d, f in rows if d == nd]
+            paired = len(fs) % 2 == 0 and all(abs(fs[i] - fs[i + 1]) <= 1e-6 * max(abs(fs[i]), 1.0) for i in range(0, len(fs), 2))
+            out.setdefault(nd, []).extend(fs[::2] if paired else fs)
+    return out
+
+
+REUSE_REV = 5  # bump when a change here alters what a level computes from the same inputs
+
+
+def _level_key(sim: Any, obs: list[Any], geom: Any, body: str, factor: float, rpm: float | None, *,
+               cyclic: dict[str, Any] | None = None) -> str:
+    """Digest of everything one level reads (the body's STEP, its labelled faces, inputs, settings, the observables, the speed);
+    the mesh itself is not in it, since gmsh's parallel mesher does not repeat node for node."""
+    import hashlib
+    import json
+
+    h = hashlib.sha256(Path(geom.step(body)).read_bytes())
+    spec = {"rev": REUSE_REV, "physics": sim.physics, "body": body, "factor": factor, "rpm": rpm,
+            "settings": {k: v for k, v in sim.settings.items() if k != "timeout_s"},
+            "inputs": {k: _input_record(v) for k, v in sim.inputs.items()}, "labels": _labels(geom, [body]), "roles": _roles(geom, body),
+            "observables": [[o.id, o.quantity, o.unit, o.case, None if o.location is None else list(o.location)] for o in obs]}
+    if cyclic is not None:
+        # Selection depends on the coarsest result, not just settings; retain its provenance on adoption too.
+        spec["cyclic"] = cyclic
+    h.update(json.dumps(spec, sort_keys=True, default=str).encode())
+    return h.hexdigest()
+
+
+def _reused(geom: Any, sim_id: str, name: str, key: str) -> dict[str, Any] | None:
+    """A finished level with these inputs in this attempt's work directory, or the last attempt's (moved into place)."""
+    import shutil
+
+    from opencad.io import load_json
+
+    work, old = geom.work_dir(sim_id) / name, geom.previous_dir(sim_id) / name
+    for d in (work, old):
+        if (d / "result.json").exists() and load_json(d / "result.json").get("hash") == key:
+            if d == old:
+                shutil.rmtree(work, ignore_errors=True)
+                old.rename(work)
+            return load_json(work / "result.json")
+    return None
+
+
+def _finish(work: Path, key: str, values: dict[str, float], run: dict[str, Any]) -> None:
+    from opencad.io import dump_json
+
+    dump_json(work / "result.json", {"hash": key, "values": values, "run": run})
 
 
 def structural_static(sim: Any, obs: list[Any], geom: Any, cases: dict[str, Any]) -> dict[str, Any]:
+    if sim.settings.get("thermal_static", False):
+        return structural_thermal(sim, obs, geom, cases)
     body = sim.bodies[0]
     case = cases.get(sim.cases[0]) if sim.cases else None
     h0 = float(sim.settings.get("mesh_size_mm", 3.0))
+    band = float(sim.settings.get("tip_band_mm", 0.5))
     levels: dict[str, list[float]] = {}
     runs = []
+    j, o, ax = _spin(geom, body)
+    rpm = None
+    if j is not None and j.drive is not None:
+        rpm = j.drive.speed if j.drive.speed is not None else (case.values.get(j.drive.case_value) if case and j.drive.case_value else None)
     for f in (lv.factor for lv in sim.levels()):
-        mesh, deck, fixed = _solid_deck(sim, geom, body, h0 * f)
+        work = geom.work_dir(sim.id) / f"level-{f:g}"
+        key = _level_key(sim, obs, geom, body, f, rpm)
+        done = _reused(geom, sim.id, work.name, key)
+        if done is not None:
+            runs.append({**done["run"], "reused": True})
+            for k, v in done["values"].items():
+                levels.setdefault(k, []).append(v)
+            continue
+        mesh, deck, fixed, cyc = _solid_deck(sim, geom, body, h0 * f, work)
         if len(fixed) == 0:
             return unavailable(f"{body} has no `fixed` boundary: the static problem is singular")
-        solver = sim.settings.get("solver") or ("ITERATIVE CHOLESKY" if len(mesh.nodes) > ITERATIVE_NODES else None)
+        solver = _solver(sim, len(mesh.nodes))
         deck += ["*STEP", "*STATIC" + (f", SOLVER={solver}" if solver else "")]
-        # a blade row fixed to a spinning drum turns on the drum's joint
-        j = next((x for x in reversed(chain(geom.contract, body)) if x.rotates), None)
-        if j is not None and j.drive is not None:
-            rpm = j.drive.speed if j.drive.speed is not None else (case.values.get(j.drive.case_value) if case and j.drive.case_value else None)
-            if rpm:
-                o, ax = geom.joint_axis(j.name)
-                w = rpm * 2 * math.pi / 60
-                deck += ["*DLOAD", f"{_set(body)},CENTRIF,{w * w:.9e},{o[0] * MM:.9e},{o[1] * MM:.9e},{o[2] * MM:.9e},{ax[0]:.9f},{ax[1]:.9f},{ax[2]:.9f}"]
-        for key, iv in sim.inputs.items():
-            if key.startswith("pressure."):
-                lab = key.split(".", 1)[1]
+        if rpm:
+            w = rpm * 2 * math.pi / 60
+            deck += ["*DLOAD", f"{_set(body)},CENTRIF,{w * w:.9e},{o[0] * MM:.9e},{o[1] * MM:.9e},{o[2] * MM:.9e},{ax[0]:.9f},{ax[1]:.9f},{ax[2]:.9f}"]
+        for name, iv in sim.inputs.items():
+            if name.startswith("pressure."):
+                lab = name.split(".", 1)[1]
                 deck += ["*DLOAD"] + [f"{e},P{k},{float(iv.value):.9e}" for e, k in mesh.faces.get(f"{body}:{lab}", [])]
         deck += ["*NODE PRINT, NSET=NALL", "U", "*END STEP"]
-        r = run_ccx(geom.work_dir(sim.id) / f"level-{f:g}", deck)
-        runs.append({"level": f, "mesh": mesh.size, **r})
+        r = _execute(sim, work, deck)
+        runs.append({"level": f, "mesh": mesh.size, **_public(cyc), **r})
         if not r["ok"]:
             return failed(f"ccx failed: {r['log_tail'][-600:]}", runs=runs)
-        disp = parse_dat(geom.work_dir(sim.id) / f"level-{f:g}" / "job.dat", "displacements")
+        disp = parse_dat(work / "job.dat", "displacements")
         u = next(iter(disp.values())) if disp else {}
         mags = {n: float(np.linalg.norm(v[:3])) / MM for n, v in u.items()}
+        vals: dict[str, float] = {}
         for ob in obs:
             if ob.quantity == "max_displacement":
-                levels.setdefault(ob.id, []).append(max(mags.values(), default=float("nan")))
+                vals[ob.id] = max(mags.values(), default=float("nan"))
             elif ob.quantity == "displacement" and ob.location is not None:
-                k = int(np.argmin(np.linalg.norm(mesh.nodes - np.asarray(ob.location, float), axis=1)))
-                levels.setdefault(ob.id, []).append(mags.get(int(mesh.ids[k]), float("nan")))
-    return _pack(sim, obs, levels, runs, ["linear elastic, small displacement", "fixed boundaries clamp all three translations"])
+                p = np.asarray(ob.location, float)
+                if cyc:
+                    from opencad.sim.sector import into_sector
+
+                    p = into_sector(p, cyc["_o"], cyc["_ax"], cyc["_angle"], cyc["_pitch"])
+                k = int(np.argmin(np.linalg.norm(mesh.nodes - p, axis=1)))
+                vals[ob.id] = mags.get(int(mesh.ids[k]), float("nan"))
+            elif ob.quantity == "tip_radial_displacement" and j is not None:
+                vals[ob.id] = tip_radial(mesh, u, o, ax, band)
+        for k, v in vals.items():
+            levels.setdefault(k, []).append(v)
+        _finish(work, key, vals, runs[-1])
+    notes = ["linear elastic, small displacement", "fixed boundaries clamp all three translations"]
+    if any(ob.quantity == "tip_radial_displacement" for ob in obs):
+        notes.append(f"tip_radial_displacement: the largest outward radial displacement about the rotating joint's axis of the nodes within "
+                     f"{band:g} mm of the body's outer radius")
+    return _pack(sim, obs, levels, runs, notes + _cyclic_notes(sim))
+
+
+# -------------------------------------------------------------------------------------------- steady thermal / elastic
+
+THERMAL_KEYS = ("youngsModulus", "poissonRatio", "conductivity", "thermalExpansion", "referenceTemperature")
+
+
+def parse_stresses(path: Path) -> dict[float, dict[tuple[int, int], np.ndarray]]:
+    """.dat stresses retain (element, integration point); parse_dat intentionally keys nodal fields only."""
+    out: dict[float, dict[tuple[int, int], np.ndarray]] = {}
+    cur = None
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        m = re.match(r"\s*stresses .*time\s+([-+0-9.EeDd]+)", line)
+        if m:
+            cur = out.setdefault(float(m[1].replace("D", "E")), {})
+        elif cur is not None and line.strip():
+            parts = line.split()
+            try:
+                if len(parts) != 8:
+                    raise ValueError("not a stress row")
+                cur[int(parts[0]), int(parts[1])] = np.array([float(v.replace("D", "E")) for v in parts[2:]])
+            except ValueError:
+                cur = None
+    return out
+
+
+def von_mises(s: np.ndarray) -> float:
+    xx, yy, zz, xy, xz, yz = s
+    return math.sqrt(((xx - yy)**2 + (yy - zz)**2 + (zz - xx)**2) / 2 + 3 * (xy*xy + xz*xz + yz*yz))
+
+
+def _ip_temperature(mesh: Any, body: str, temp: dict[int, np.ndarray]) -> dict[tuple[int, int], float]:
+    """C3D4/C3D10 shape interpolation at ccx gauss.f's gauss3d4/gauss3d5 locations."""
+    el = mesh.elements[body]
+    if el.shape[1] == 4:
+        weights = np.full((1, 4), .25)
+    elif el.shape[1] == 10:
+        from opencad.sim.mesh import TET10_EDGES
+
+        lam = np.full((4, 4), (5 - math.sqrt(5)) / 20)
+        np.fill_diagonal(lam, (5 + 3 * math.sqrt(5)) / 20)
+        weights = np.column_stack([lam * (2 * lam - 1), *[4 * lam[:, a] * lam[:, b] for a, b, _ in TET10_EDGES]])
+    else:
+        raise ValueError("thermal screening supports only C3D4 and C3D10")
+    nodal = np.array([[temp[int(n)][0] for n in row] for row in el])
+    values = nodal @ weights.T
+    return {(int(e), k + 1): float(t) for e, ts in zip(mesh.elem_ids[body], values) for k, t in enumerate(ts)}
+
+
+def _curve(sim: Any, body: str) -> tuple[float, list[tuple[float, float]]]:
+    prefix = f"{body}.larsonMiller."
+    names = [k for k in sim.inputs if k.startswith(prefix)]
+    ids = sorted({k[len(prefix):].split(".")[0] for k in names})
+    if len(ids) < 2:
+        raise KeyError("creep screen requires at least two material Larson-Miller curve points")
+    required = [f"{body}.larsonMillerConstant"] + [f"{prefix}{i}.{k}" for i in ids for k in ("stress", "parameter")]
+    for key in required:
+        iv = sim.inputs[key]
+        if getattr(iv, "provenance", None) not in ("stated", "measured", "measured (reference model)") or not getattr(iv, "source", None):
+            raise ValueError(f"{key} needs stated/measured provenance and a material source")
+        expected = "Pa" if key.endswith(".stress") else "K" if key.endswith(".parameter") else "1"
+        if iv.unit != expected:
+            raise ValueError(f"{key} must use {expected} (Larson-Miller P is unscaled kelvin)")
+    points = sorted((_v(sim, f"{prefix}{i}.stress"), _v(sim, f"{prefix}{i}.parameter")) for i in ids)
+    if not all(math.isfinite(x) and x > 0 for point in points for x in point):
+        raise ValueError("Larson-Miller curve points must be finite and positive")
+    if any(a[0] >= b[0] or a[1] <= b[1] for a, b in pairwise(points)):
+        raise ValueError("Larson-Miller stresses must be unique and P must decrease with stress")
+    c = _v(sim, f"{body}.larsonMillerConstant")
+    if not math.isfinite(c):
+        raise ValueError("Larson-Miller C must be finite")
+    return c, points
+
+
+def creep_screen(sim: Any, body: str, stresses: dict[tuple[int, int], np.ndarray],
+                 temperatures: dict[tuple[int, int], float]) -> dict[str, Any]:
+    c, points = _curve(sim, body)
+    frac = float(sim.settings.get("creep_stress_fraction", .8))
+    if not 0 < frac <= 1:
+        raise ValueError("creep_stress_fraction must be in (0, 1]")
+    vm = {k: von_mises(s) for k, s in stresses.items()}
+    peak = max(vm.values(), default=0)
+    if peak <= 0:
+        return unavailable("no positive equivalent stress for the supplied rupture curve")
+    candidates = [k for k, stress in vm.items() if stress >= frac * peak]
+    if any(k not in temperatures for k in candidates):
+        raise ValueError("temperature missing at a stress integration point")
+    key = max(candidates, key=lambda k: (temperatures[k], vm[k], k))
+    stress, temp = vm[key], temperatures[key]
+    if not math.isfinite(temp) or temp <= 0:
+        raise ValueError("Larson-Miller requires a positive absolute temperature")
+    site = {"element": key[0], "integration_point": key[1], "temperature_K": temp, "von_mises_Pa": stress,
+            "stress_threshold_Pa": frac * peak, "constant": c, "curve": [[x, y] for x, y in points],
+            "provenance": {k: _input_record(v) for k, v in sim.inputs.items() if k.startswith(f"{body}.larsonMiller")}}
+    if not points[0][0] <= stress <= points[-1][0]:
+        return unavailable("local stress lies outside the stated Larson-Miller curve; no extrapolation", **site)
+    p = float(np.interp(math.log10(stress), np.log10([x for x, _ in points]), [y for _, y in points]))
+    exponent = p / temp - c
+    if not -300 < exponent < 300:
+        return unavailable("rupture life is outside the representable screening range", **site)
+    return {"status": "ok", "larson_miller_parameter": p, "creep_life_hours": 10**exponent, **site}
+
+
+def _thermal_conditions(sim: Any, mesh: Any, body: str) -> list[str]:
+    labels = sorted({name.split(".", 1)[1] for name in sim.inputs
+                     if name.startswith(("temperature.", "filmCoefficient.", "sinkTemperature."))})
+    if not labels:
+        raise KeyError("steady thermal analysis needs a fixed temperature or film boundary")
+    deck, assigned = [], {}
+    for lab in labels:
+        nodes = mesh.face_nodes.get(f"{body}:{lab}", [])
+        if not len(nodes):
+            raise ValueError(f"thermal boundary {lab!r} has no matched mesh nodes")
+        fixed = f"temperature.{lab}" in sim.inputs
+        film = f"filmCoefficient.{lab}" in sim.inputs or f"sinkTemperature.{lab}" in sim.inputs
+        if fixed and film:
+            raise ValueError(f"{lab}: choose a fixed temperature or a film condition")
+        if fixed:
+            t = _v(sim, f"temperature.{lab}")
+            if not math.isfinite(t) or t <= 0:
+                raise ValueError(f"{lab}: temperature must be positive kelvin")
+            deck += ["*BOUNDARY"]
+            for node in nodes:
+                n = int(node)
+                if n in assigned and not math.isclose(assigned[n], t, rel_tol=0, abs_tol=1e-9):
+                    raise ValueError(f"node {n} has conflicting fixed temperatures")
+                assigned[n] = t
+                deck.append(f"{n},11,11,{t:.9e}")
+        else:
+            h, sink = _v(sim, f"filmCoefficient.{lab}"), _v(sim, f"sinkTemperature.{lab}")
+            if not (math.isfinite(h) and h > 0 and math.isfinite(sink) and sink > 0):
+                raise ValueError(f"{lab}: film coefficient and sink temperature must be finite and positive")
+            faces = mesh.faces.get(f"{body}:{lab}", [])
+            if not len(faces):
+                raise ValueError(f"film boundary {lab!r} has no matched element faces")
+            deck += ["*FILM"] + [f"{e},F{k},{sink:.9e},{h:.9e}" for e, k in faces]
+    return deck
+
+
+def _thermal_solve(sim: Any, obs: list[Any], mesh: Any, fixed: np.ndarray, body: str, work: Path,
+                   rpm: float | None, o: Any, ax: Any) -> tuple[dict[str, float], dict[str, Any]]:
+    material_units = {"youngsModulus": "Pa", "poissonRatio": "1", "conductivity": "W/mK", "thermalExpansion": "1/K",
+                      "referenceTemperature": "K", "density": "kg/m3"}
+    for name, iv in sim.inputs.items():
+        expected_unit = material_units.get(name[len(body) + 1:]) if name.startswith(f"{body}.") else None
+        for prefix, unit in (("temperature.", "K"), ("filmCoefficient.", "W/m2K"), ("sinkTemperature.", "K"), ("pressure.", "Pa")):
+            if name.startswith(prefix):
+                expected_unit = unit
+        if expected_unit and getattr(iv, "unit", expected_unit) != expected_unit:
+            raise ValueError(f"{name} must use {expected_unit}")
+        if not math.isfinite(float(iv.value)):
+            raise ValueError(f"{name} must be finite")
+    props = _props(sim, body, THERMAL_KEYS + ("density",))
+    for key in THERMAL_KEYS:
+        if key not in props:
+            raise KeyError(f"{body}.{key}")
+    if not all(math.isfinite(v) for v in props.values()):
+        raise ValueError("material inputs must be finite")
+    if props["youngsModulus"] <= 0 or props["conductivity"] <= 0 or props["referenceTemperature"] <= 0:
+        raise ValueError("modulus, conductivity and reference temperature must be positive")
+    if not -1 < props["poissonRatio"] < .5:
+        raise ValueError("poissonRatio must be between -1 and .5")
+    solver = _solver(sim, len(mesh.nodes))
+    option = f", SOLVER={solver}" if solver else ""
+    heat = deck_mesh(mesh) + deck_material(body, {"conductivity": props["conductivity"]})
+    heat += ["*INITIAL CONDITIONS, TYPE=TEMPERATURE", f"NALL,{props['referenceTemperature']:.9e}",
+             "*STEP", "*HEAT TRANSFER, STEADY STATE" + option, "1.,1."]
+    heat += _thermal_conditions(sim, mesh, body) + ["*NODE PRINT, NSET=NALL", "NT", "*END STEP"]
+    hr = _execute(sim, work / "heat", heat)
+    if not hr["ok"]:
+        raise RuntimeError(f"steady heat solve failed: {hr['log_tail']}")
+    blocks = parse_dat(work / "heat" / "job.dat", "temperatures")
+    temp = blocks[max(blocks)] if blocks else {}
+    if set(temp) != set(map(int, mesh.ids)) or not all(len(v) == 1 and np.isfinite(v[0]) and v[0] > 0 for v in temp.values()):
+        raise RuntimeError("heat solve did not return a finite positive temperature for every node")
+    deck = deck_mesh(mesh) + deck_material(body, props) + _nset("NFIXED", fixed)
+    deck += ["*BOUNDARY", "NFIXED,1,3", "*INITIAL CONDITIONS, TYPE=TEMPERATURE", f"NALL,{props['referenceTemperature']:.9e}",
+             "*STEP", "*STATIC" + option, "*TEMPERATURE"]
+    deck += [f"{n},{v[0]:.9e}" for n, v in sorted(temp.items())]
+    if rpm:
+        if props.get("density", 0) <= 0:
+            raise KeyError(f"{body}.density (positive, required for centrifugal load)")
+        w = rpm * 2 * math.pi / 60
+        deck += ["*DLOAD", f"{_set(body)},CENTRIF,{w*w:.9e}," + ",".join(f"{x:.9e}" for x in (* (o * MM), *ax))]
+    for name, iv in sim.inputs.items():
+        if name.startswith("pressure."):
+            faces = mesh.faces.get(f"{body}:{name.split('.', 1)[1]}", [])
+            if not faces:
+                raise ValueError(f"{name} has no matched element faces")
+            deck += ["*DLOAD"] + [f"{e},P{k},{float(iv.value):.9e}" for e, k in faces]
+    deck += ["*NODE PRINT, NSET=NALL", "U", f"*EL PRINT, ELSET={_set(body)}", "S", "*END STEP"]
+    sr = _execute(sim, work / "static", deck)
+    if not sr["ok"]:
+        raise RuntimeError(f"thermal static solve failed: {sr['log_tail']}")
+    blocks = parse_dat(work / "static" / "job.dat", "displacements")
+    disp = blocks[max(blocks)] if blocks else {}
+    stresses = parse_stresses(work / "static" / "job.dat")
+    stress = stresses[max(stresses)] if stresses else {}
+    expected = {(int(e), k) for e in mesh.elem_ids[body] for k in range(1, 5 if mesh.elements[body].shape[1] == 10 else 2)}
+    if (set(stress) != expected or set(disp) != set(map(int, mesh.ids))
+            or not all(np.isfinite(v).all() for v in [*disp.values(), *stress.values()])):
+        raise RuntimeError("static solve returned incomplete or nonfinite displacement/stress fields")
+    mags = {n: float(np.linalg.norm(v[:3])) for n, v in disp.items()}
+    raw = {"max_temperature": max(v[0] for v in temp.values()), "max_displacement": max(mags.values()),
+           "max_von_mises": max(von_mises(s) for s in stress.values())}
+    screen = unavailable("no material Larson-Miller curve supplied")
+    if any(k.startswith(f"{body}.larsonMiller") for k in sim.inputs):
+        screen = creep_screen(sim, body, stress, _ip_temperature(mesh, body, temp))
+        if screen["status"] == "ok":
+            raw.update({k: screen[k] for k in ("larson_miller_parameter", "creep_life_hours")})
+    vals = {}
+    for ob in obs:
+        q = ob.quantity
+        value = raw.get(q)
+        if q in ("temperature", "displacement") and ob.location is not None:
+            node = int(mesh.ids[np.argmin(np.linalg.norm(mesh.nodes - np.asarray(ob.location), axis=1))])
+            value = float(temp[node][0]) if q == "temperature" else mags[node]
+        if q == "tip_radial_displacement" and o is not None:
+            value = tip_radial(mesh, disp, o, ax, float(sim.settings.get("tip_band_mm", .5))) * MM
+        units = {"max_temperature": {"K": 1}, "temperature": {"K": 1}, "max_von_mises": {"Pa": 1, "MPa": 1e-6},
+                 "larson_miller_parameter": {"K": 1}, "creep_life_hours": {"h": 1},
+                 **{k: {"m": 1, "mm": 1 / MM} for k in ("displacement", "max_displacement", "tip_radial_displacement")}}
+        if q in units and ob.unit not in units[q]:
+            raise ValueError(f"{q} does not support unit {ob.unit!r}")
+        if value is not None:
+            vals[ob.id] = float(value) * units[q][ob.unit]
+    return vals, {"heat": hr, "static": sr, "creep_screen": screen, "max_temperature_K": float(raw["max_temperature"]),
+                  "max_von_mises_Pa": float(raw["max_von_mises"]), "max_displacement_m": raw["max_displacement"]}
+
+
+def structural_thermal(sim: Any, obs: list[Any], geom: Any, cases: dict[str, Any]) -> dict[str, Any]:
+    if len(sim.bodies) != 1:
+        return unavailable("steady thermal/elastic analysis requires exactly one body")
+    if sim.settings.get("cyclic_sectors"):
+        return unavailable("steady thermal/elastic currently requires the full body; thermal cyclic constraints are not implemented")
+    body = sim.bodies[0]
+    if any(ob.body and ob.body != body for ob in obs):
+        return unavailable("thermal observables must refer to the analyzed body")
+    if len(sim.cases) > 1 and any(ob.case is None for ob in obs):
+        return unavailable("thermal observables need explicit case ids when more than one case is selected")
+    case_ids = sim.cases or [None]
+    if any(ob.case is not None and ob.case not in case_ids for ob in obs):
+        return unavailable("thermal observable case is not selected in sim.cases")
+    levels, runs, uncertainties, incomplete = {}, [], {}, set()
+    j, o, ax = _spin(geom, body)
+    for ci, cid in enumerate(case_ids):
+        if cid is not None and cid not in cases:
+            raise KeyError(f"operating case {cid}")
+        case = cases.get(cid)
+        selected = [ob for ob in obs if ob.case == cid or ob.case is None]
+        rpm = None
+        if j is not None and j.drive is not None:
+            rpm = j.drive.speed
+            if rpm is None and j.drive.case_value:
+                if case is None or j.drive.case_value not in case.values:
+                    raise KeyError(f"centrifugal speed {j.drive.case_value}")
+                rpm = case.values[j.drive.case_value]
+        ladder = sim.levels()
+        for li, lv in enumerate(ladder):
+            work = geom.work_dir(sim.id) / (f"case-{ci}/level-{lv.factor:g}" if len(case_ids) > 1 else f"level-{lv.factor:g}")
+            mesh, _, fixed, _ = _solid_deck(sim, geom, body, float(sim.settings.get("mesh_size_mm", 3)) * lv.factor, work)
+            if not len(fixed):
+                return unavailable(f"{body} has no fixed boundary: static problem is singular")
+            if any(mesh.unmatched.values()):
+                raise ValueError(f"unmatched boundary faces: {mesh.unmatched}")
+            vals, detail = _thermal_solve(sim, selected, mesh, fixed, body, work, rpm, o, ax)
+            runs.append({"level": lv.factor, "case": cid, "mesh": mesh.size, **detail})
+            incomplete.update(ob.id for ob in selected if ob.id not in vals)
+            for key, value in vals.items():
+                levels.setdefault(key, []).append(value)
+            if li != len(ladder) - 1:
+                continue
+            uncertain = [(k, iv) for k, iv in sim.inputs.items() if getattr(iv, "uncertainty", None)]
+            sums, errors = {ob.id: 0.0 for ob in selected}, {ob.id: [] for ob in selected}
+            for ui, (key, iv) in enumerate(uncertain):
+                delta = float(iv.uncertainty)
+                samples = []
+                try:
+                    for sign, label in ((-1, "minus"), (1, "plus")):
+                        perturbed = copy.deepcopy(sim)
+                        perturbed.inputs[key].value = float(iv.value) + sign * delta
+                        v, _ = _thermal_solve(perturbed, selected, mesh, fixed, body, work / f"uncertainty-{ui}-{label}", rpm, o, ax)
+                        samples.append(v)
+                    for ob in selected:
+                        if ob.id in samples[0] and ob.id in samples[1]:
+                            sums[ob.id] += ((samples[1][ob.id] - samples[0][ob.id]) / 2)**2
+                        else:
+                            errors[ob.id].append(f"{key}: perturbed observable unavailable")
+                except (KeyError, ValueError, RuntimeError) as exc:
+                    for ob in selected:
+                        errors[ob.id].append(f"{key}: {exc}")
+            for ob in selected:
+                uncertainties[ob.id] = {"u_input": None if errors[ob.id] else math.sqrt(sums[ob.id]),
+                                        "input_uncertainty_errors": errors[ob.id], "input_uncertainty_method": "independent centered +/-1 sigma, finest mesh"}
+    for key in incomplete:
+        levels.pop(key, None)
+    result = _pack(sim, obs, levels, runs, ASSUMPTIONS[:3])
+    result["inputs_used"] = {k: _input_record(v) for k, v in sim.inputs.items()}
+    for ob in obs:
+        result["observables"][ob.id].update(uncertainties.get(ob.id, {}))
+        if ob.id in incomplete:
+            result["observables"][ob.id]["u_input"] = None
+        if ob.quantity in ("creep_life_hours", "larson_miller_parameter") and ob.id not in levels:
+            result["observables"][ob.id]["note"] = "creep screen unavailable; see runs[].creep_screen for missing curve or range limits"
+    return result
+
+
+def tip_radial(mesh: Any, u: dict[int, np.ndarray], o: np.ndarray, ax: np.ndarray, band: float) -> float:
+    """Largest outward radial displacement (mm) about the axis over the nodes within `band` mm of the largest node radius."""
+    w = mesh.nodes - o
+    radial = w - np.outer(w @ ax, ax)
+    r = np.linalg.norm(radial, axis=1)
+    tip = r >= r.max() - band
+    e = radial[tip] / r[tip, None]
+    disp = np.array([u.get(int(n), np.full(3, np.nan))[:3] for n in mesh.ids[tip]]) / MM
+    return float(np.nanmax(np.einsum("ij,ij->i", disp, e)))
+
+
+def _cyclic_notes(sim: Any) -> list[str]:
+    n = int(sim.settings.get("cyclic_sectors", 0) or 0)
+    if not n:
+        return []
+    out = [(f"one of {n} identical sectors about the rotating joint's axis with cyclic symmetry (*CYCLIC SYMMETRY MODEL); the cut faces are "
+            "meshed periodically and tied")]
+    if sim.physics == "structural_static":
+        out.append("a cyclic static is the nodal-diameter-0 solution: the load must repeat every sector (centrifugal, uniform pressure)")
+    return out
+
+
+def campbell_check(families: list[dict[str, Any]], engine_orders: list[int], speeds: dict[str, float]) -> dict[str, Any]:
+    """Constant-frequency Campbell screen. Distances are normalized by each candidate crossing's rpm."""
+    if not engine_orders or any(isinstance(n, bool) or not math.isfinite(float(n)) or int(n) != n or n <= 0 for n in engine_orders):
+        raise ValueError("engine_orders must be a nonempty list of positive integers")
+    if not speeds or any(not math.isfinite(v) or v < 0 for v in speeds.values()):
+        raise ValueError("Campbell needs finite nonnegative case speeds in rpm")
+    orders = sorted(set(map(int, engine_orders)))
+    lo, hi = min(speeds.values()), max(speeds.values())
+    rows, all_crossings = [], []
+    for mode in families:
+        freq = float(mode["frequency_hz"])
+        if not math.isfinite(freq) or freq <= 0:
+            raise ValueError("Campbell frequencies must be finite and positive")
+        lines = []
+        for order in orders:
+            rpm = 60 * freq / order
+            inside = lo <= rpm <= hi
+            margin = max(lo - rpm, rpm - hi, 0.0) / rpm
+            crossing = {"engine_order": order, "rpm": rpm, "in_range": inside, "campbell_margin": margin,
+                        "case_margins": {cid: abs(v - rpm) / rpm for cid, v in speeds.items()}}
+            lines.append(crossing)
+            if inside:
+                all_crossings.append({**mode, **crossing})
+        nearest = min(lines, key=lambda row: (row["campbell_margin"], row["rpm"], row["engine_order"]))
+        rows.append({**mode, "engine_orders": lines, "crossings": [r for r in lines if r["in_range"]],
+                     "nearest_crossing_rpm": nearest["rpm"], "campbell_margin": nearest["campbell_margin"],
+                     "case_margins": {cid: min(r["case_margins"][cid] for r in lines) for cid in speeds}})
+    if not rows:
+        raise ValueError("Campbell needs at least one computed mode family")
+    grid = sorted({lo, hi, *speeds.values(), *(r["rpm"] for r in all_crossings)})
+    return {"speed_range_rpm": [lo, hi], "case_speeds_rpm": speeds, "families": rows, "crossings": all_crossings,
+            "campbell_margin": min(r["campbell_margin"] for r in rows),
+            "case_margins": {cid: min(r["case_margins"][cid] for r in rows) for cid in speeds},
+            "series": {"rpm": grid,
+                       "engine_orders": [{"order": n, "frequency_hz": [n * rpm / 60 for rpm in grid]} for n in orders],
+                       "mode_families": [{**m, "frequency_hz": [m["frequency_hz"] for _ in grid]} for m in families]},
+            "assumption": ASSUMPTIONS[3]}
+
+
+def _campbell_speeds(sim: Any, cases: dict[str, Any]) -> dict[str, float]:
+    key = str(sim.settings.get("speed_key", "speedRpm"))
+    if not sim.cases:
+        raise KeyError("Campbell needs sim.cases containing operating speeds")
+    speeds = {}
+    for cid in sim.cases:
+        case = cases[cid]
+        if case.units.get(key, "rpm") != "rpm":
+            raise ValueError(f"Campbell case {cid}: {key} must use rpm")
+        speeds[cid] = float(case.values[key])
+    return speeds
 
 
 def modal(sim: Any, obs: list[Any], geom: Any, cases: dict[str, Any]) -> dict[str, Any]:
     body = sim.bodies[0]
     h0 = float(sim.settings.get("mesh_size_mm", 5.0))
     n = int(sim.settings.get("modes", 10))
+    sectors = int(sim.settings.get("cyclic_sectors", 0) or 0)
+    nd = tuple(int(k) for k in (sim.settings.get("nodal_diameters") or [0, sectors // 2]))
+    ladder = sim.levels()  # declared coarse to fine
+    orders = sim.settings.get("engine_orders")
+    speeds = _campbell_speeds(sim, cases) if orders is not None else {}
+    if orders is not None:
+        campbell_check([{ "nodal_diameter": None, "mode": 1, "frequency_hz": 1.0}], orders, speeds)
+    narrow = sectors and len(ladder) > 1 and not sim.settings.get("cyclic_full_sweep", False) and orders is None
+    coarsest_min: dict[int, float] = {}
+    coarsest_label = getattr(ladder[0], "label", f"{ladder[0].factor:g}") if ladder else ""
     levels: dict[str, list[float]] = {}
     runs = []
-    for f in (lv.factor for lv in sim.levels()):
-        mesh, deck, _ = _solid_deck(sim, geom, body, h0 * f)
-        deck += ["*STEP", "*FREQUENCY", f"{n}", "*END STEP"]
-        r = run_ccx(geom.work_dir(sim.id) / f"level-{f:g}", deck)
-        runs.append({"level": f, "mesh": mesh.size, **r})
-        if not r["ok"]:
-            return failed(f"ccx failed: {r['log_tail'][-600:]}", runs=runs)
-        freqs = parse_frequencies(geom.work_dir(sim.id) / f"level-{f:g}" / "job.dat")
-        for ob in obs:
-            m = re.match(r"natural_frequency_(\d+)$", ob.quantity)
-            if m and int(m.group(1)) <= len(freqs):
-                levels.setdefault(ob.id, []).append(freqs[int(m.group(1)) - 1])
-    return _pack(sim, obs, levels, runs, ["linear modal analysis about the unloaded state", "fixed boundaries clamp all three translations"])
+    for i, lv in enumerate(ladder):
+        f = lv.factor
+        selected = nd
+        selection: dict[str, Any] = {"case_speeds_rpm": speeds} if orders is not None else {}
+        if sectors:
+            if narrow and i:
+                argmin = min(coarsest_min, key=lambda d: (coarsest_min[d], d))
+                width = min(3, nd[1] - nd[0] + 1)
+                lo = max(nd[0], min(argmin - 1, nd[1] - width + 1))
+                selected = (lo, lo + width - 1)
+            selection["nodal_diameters"] = list(range(selected[0], selected[1] + 1))
+            if selected != nd:
+                selection.update(narrowed_from=coarsest_label,
+                                 coarsest_min_frequencies_hz={str(k): v for k, v in coarsest_min.items()})
+        work = geom.work_dir(sim.id) / f"level-{f:g}"
+        key = _level_key(sim, obs, geom, body, f, None, cyclic=selection or None)
+        done = _reused(geom, sim.id, work.name, key)
+        if done is not None:
+            run, vals = {**done["run"], "reused": True}, done["values"]
+            runs.append(run)
+        else:
+            mesh, deck, _, cyc = _solid_deck(sim, geom, body, h0 * f, work)
+            frequency = "*FREQUENCY" + (f", SOLVER={_solver(sim)}" if _solver(sim) else "")
+            if cyc:
+                cyc.update(selection)
+                deck += ["*STEP", frequency, f"{2 * n}",
+                         f"*SELECT CYCLIC SYMMETRY MODES, NMIN={selected[0]}, NMAX={selected[1]}", "*END STEP"]
+            else:
+                deck += ["*STEP", frequency, f"{n}", "*END STEP"]
+            r = _execute(sim, work, deck)
+            run = {"level": f, "mesh": mesh.size, **_public(cyc), **r}
+            runs.append(run)
+            if not r["ok"]:
+                return failed(f"ccx failed: {r['log_tail'][-600:]}", runs=runs)
+            if cyc:
+                from opencad.sim.sector import full_wheel
+
+                per_nd = parse_cyclic_frequencies(work / "job.dat")
+                run["frequencies_by_nodal_diameter"] = {str(k): v for k, v in per_nd.items()}
+                freqs = full_wheel(per_nd, sectors)
+            else:
+                freqs = parse_frequencies(work / "job.dat")
+            run["frequencies_hz"] = freqs
+            if orders is not None:
+                families = ([{"nodal_diameter": d, "mode": k, "frequency_hz": freq}
+                             for d, fs in sorted(per_nd.items()) for k, freq in enumerate(fs, 1)] if cyc else
+                            [{"nodal_diameter": None, "mode": k, "frequency_hz": freq} for k, freq in enumerate(freqs, 1)])
+                run["campbell"] = campbell_check(families, orders, speeds)
+            vals: dict[str, float] = {}
+            for ob in obs:
+                m = re.match(r"natural_frequency_(\d+)$", ob.quantity)
+                if m and 1 <= int(m.group(1)) <= len(freqs):
+                    vals[ob.id] = freqs[int(m.group(1)) - 1]
+                elif ob.quantity == "campbell_margin" and orders is not None:
+                    if ob.unit not in ("1", "fraction"):
+                        raise ValueError("campbell_margin requires unit 1 or fraction")
+                    vals[ob.id] = (run["campbell"]["case_margins"][ob.case] if ob.case else run["campbell"]["campbell_margin"])
+        if sectors:
+            minima = {int(k): min(fs) for k, fs in run["frequencies_by_nodal_diameter"].items() if fs}
+            if set(minima) != set(selection["nodal_diameters"]) or not all(math.isfinite(v) for v in minima.values()):
+                return failed(f"the cyclic sweep at level {f:g} did not return a finite minimum for every selected nodal diameter", runs=runs)
+            if narrow and i == 0:
+                coarsest_min = minima
+        for k, v in vals.items():
+            levels.setdefault(k, []).append(v)
+        if done is None:
+            _finish(work, key, vals, run)
+    notes = ["linear modal analysis about the unloaded state", "fixed boundaries clamp all three translations"]
+    if sectors:
+        notes.append(f"nodal diameters {nd[0]} to {nd[1]}, {n} modes each; natural_frequency_k counts the whole wheel's modes among "
+                     "the solved diameters (a nodal diameter between 0 and N/2 is a degenerate pair)")
+        if narrow:
+            notes.append(f"finer levels solve the minimum-frequency nodal diameter at level {coarsest_label} and its two nearest neighbours "
+                         "within the swept range; the first frequency is the minimum over the solved diameters")
+    result = _pack(sim, obs, levels, runs, notes + _cyclic_notes(sim))
+    if orders is not None:
+        result["campbell"] = runs[-1]["campbell"]
+        result["series"] = {"campbell": result["campbell"]["series"]}
+        result["assumptions"].append(ASSUMPTIONS[3])
+        result["assumptions"].append("Campbell checks force the full configured nodal-diameter sweep on every mesh level.")
+    return result
 
 
 def _pack(sim: Any, obs: list[Any], levels: dict[str, list[float]], runs: list[dict[str, Any]], assumptions: list[str]) -> dict[str, Any]:
     out, ref = _studies(sim, obs, levels)
-    return {"status": "ok", "solver": {"name": "calculix", "version": version(), "binary": CCX}, "model": sim.physics, "observables": out, "runs": runs,
+    solver = {}
+    if _container_solver(sim):
+        execution = (runs[-1].get("static") or runs[-1]) if runs else {}
+        solver = {"name": "calculix", "linear_solver": _solver(sim).lower(), "version": "2.22 (image recipe; see digest)",
+                  "image": execution.get("image", str(sim.settings.get("image", PARDISO_IMAGE))),
+                  "runtime": execution.get("runtime"), "digest": execution.get("digest"), "binary": "ccx (container)"}
+    else:
+        solver = {"name": "calculix", "version": version(), "binary": CCX}
+    return {"status": "ok", "solver": solver, "model": sim.physics, "observables": out, "runs": runs,
             "refinement": ref, "assumptions": assumptions}
 
 
 def run(sim: Any, obs: list[Any], geom: Any, cases: dict[str, Any]) -> dict[str, Any]:
-    if not available():
-        return unavailable(f"CalculiX not found at {CCX} (OPENCAD_CCX)")
-    fn = {"thermal_transient": thermal_transient, "structural_static": structural_static, "modal": modal}.get(sim.physics)
-    if fn is None:
-        return unavailable(f"physics {sim.physics} is not implemented in the CalculiX adapter")
-    return fn(sim, obs, geom, cases)
+    try:
+        if _container_solver(sim):
+            _solver(sim)  # validate the explicit in-image fallback before checking the runtime
+            from opencad.sim import runtime
+
+            rt = runtime.detect()
+            image = str(sim.settings.get("image", PARDISO_IMAGE))
+            if rt is None or not runtime.has_image(image, rt):
+                return unavailable(f"PARDISO needs a running container runtime and local image {image}")
+        elif not available():
+            return unavailable(f"CalculiX not found at {CCX} (OPENCAD_CCX)")
+        fn = {"thermal_transient": thermal_transient, "structural_static": structural_static, "modal": modal}.get(sim.physics)
+        if fn is None:
+            return unavailable(f"physics {sim.physics} is not implemented in the CalculiX adapter")
+        return fn(sim, obs, geom, cases)
+    except (ImportError, KeyError) as exc:
+        return unavailable(f"CalculiX dependency or input missing: {exc}")
+    except (ValueError, RuntimeError, OSError, ArithmeticError) as exc:
+        return failed(f"CalculiX: {exc}")

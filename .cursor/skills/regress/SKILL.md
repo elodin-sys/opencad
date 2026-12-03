@@ -1,6 +1,6 @@
 ---
 name: regress
-description: Runs the opencad parallel regression on demand. It drafts each truth case once (Opus) and runs every case x backend in parallel (Grok), handing every worker turn to a cad-worker Task. It then reports pass or fail per backend and the wall time against the promoted baseline. Use only when explicitly invoked as /regress.
+description: Runs the opencad parallel regression on demand. It drafts each truth case once and runs every case x backend in parallel, handing every worker turn to a cad-worker Task. It then reports pass or fail per backend and the wall time against the promoted baseline. Use only when explicitly invoked as /regress.
 disable-model-invocation: true
 ---
 
@@ -25,15 +25,21 @@ disable-model-invocation: true
 
 Exit 2 lists what blocks a run: pending orders, vaulted or missing truth, or a failed engine preflight. Report it and stop; do not work around it. Warnings (battery power, model or lean-turn overrides) go into the report.
 
+For a known simulation failure, reproduce it first on the saved public input. For Stage 35, Rotor 37 or LS-89, run the [short case checks](../../../opengrid/docs/failure-reproductions.md) for the affected case. Record the failing original, test one change against it and a healthy control, and require a bounded native check of the production path before commissioning the longer validation. Return the case to diagnosis if the change fails its physical checks. For a late failure, save a short window around the first bad reading and, when available, the complete restart immediately before it. Record whether a replay checks saved readings or actually advances the solver. The normal scorer decides the final verdict.
+
+For assembly cases with cloud or expensive solver work, apply the [cloud core and diagnostic checks](../create-assembly/SKILL.md#cloud-cores-and-short-diagnostics) before releasing the full simulations. Use the arm's visible inputs and keep scorer references vaulted.
+
+Run the scorer's single serial mesh check locally when the mesh fits. Its local container requests two CPUs. For an above-cap check, the current remote command also invokes one serial checker. Before assigning that work to a 368-core Azure node, qualify a parallel check against the serial verdict or pack enough independent checks to use the node within its memory limit. Bound the diagnostic with `--timeout` and verify actual CPU use.
+
 ## 2. Launch
 
-Run from the repository root. Give the Shell call `block_until_ms: 20000` so it moves to the background, and note the PID it reports:
+Run from the repository root in a foreground terminal that covers the projected duration. In Cursor Shell, `block_until_ms: 20000` returns control to the chat for monitoring. For runs longer than the shell executor's command limit, use a regular visible terminal. Record the driver PID.
 
 ```bash
 mkdir -p results/_logs && caffeinate -i -s .venv/bin/python -m opencad.truth regress --tag <tag> [options] > results/_logs/<tag>.log 2>&1
 ```
 
-Output goes to the log file only. Never pipe it through `tee` into the terminal: when the host restarts, the terminal dies and the session dies at its next print. Never detach it (`nohup`, `setsid`, `&`). Closing Cursor stops the session.
+Redirect all output to the log file and keep the process in the foreground. Keep its hosting terminal open. Closing Cursor stops a Cursor-hosted session.
 
 ## 3. Event loop
 
@@ -41,10 +47,10 @@ The session writes numbered `EVENT#k {...}` lines to its log, but the orders the
 
 1. Run `.venv/bin/python -m opencad next --watch --pid <session pid> --backend <be> --timeout 1800` with `block_until_ms: 1900000`. It returns as soon as there is work:
    - `NEXT {...}` lines: every order nobody has dispatched yet. The orders of a pass arrive together.
-     - If `resume` is null, launch `Task(subagent_type="cad-worker", model=<model>, file_attachments=<images>, run_in_background=true, prompt=<template>)`. Omit `model` only when it is `inherit`.
-     - Otherwise resume `resume` with "Read the new brief at <prompt> and follow its Worker protocol; do not re-read the skills."
+     - If `resume` is null, launch `Task(subagent_type="cad-worker", file_attachments=<images>, run_in_background=true, prompt=<template>)`. With the default `model=inherit`, omit model and effort so the Task inherits the coordinator's settings. Pass `model=<model>` for an explicit override.
+     - Otherwise resume the recorded agent without a model or effort override. Tell it "Read the new brief at <prompt> and follow its Worker protocol; do not re-read the skills."
      - Launch all of a pass's `NEXT` lines in one message.
-     - Record every launch before watching again, since the record is what marks the order as taken: `.venv/bin/python -m opencad dispatch <order> --agent-id <id> --model <model>`.
+     - Record every launch before watching again with `.venv/bin/python -m opencad dispatch <order> --agent-id <id> --model <actual-slug>`. Use the coordinator's actual model for an inherited launch and the original worker's model for a resume.
    - `STALE {...}`: a dispatched order has been idle past 1.25 × its budget (or past `--stale S`). Resume `resume` with `interrupt: true` and "Stop at the executing checkpoint; write result.md, metrics.json and done now." If nothing moves within 10 minutes, launch a fresh worker on the same brief and record it.
    - `EXITED` (exit 3): the session ended; go to section 4.
    - `TIMEOUT` (exit 4): nothing needed a worker for 30 minutes. Read the log tail and repeat.

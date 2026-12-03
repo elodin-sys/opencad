@@ -84,7 +84,7 @@ def provenance(extra: dict[str, Any] | None = None) -> dict[str, Any]:
         "opencad_version": __version__,
         "backend": bid,
         "engine_version": ev,
-        "zoo_version": ev if bid == "zoo" else zoo_version(),
+        "zoo_version": ev if bid == "zoo" else None,
         "host": platform.node(),
         "git": git_state(),
     }

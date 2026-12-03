@@ -1,0 +1,244 @@
+schema_version = 1
+
+# The cost ledger's milestones (GUIDE §8, §6.10): `just ledger` renders docs/performance.md from
+# this table, baseline.json and fixtures.toml. `orders` are the order-number prefixes whose
+# acceptances a milestone owns (every acceptance in baseline.json must have one owner);
+# `capability` says why the milestone costs what it does; `pending` names the source of a cost
+# not yet accepted. An order that accepted fixtures for several milestones (the integration apply,
+# 069) is named per fixture as `<order>/<fixture>`.
+
+[[milestone]]
+id = "M1"
+title = "Rust skeleton, distributions, TFI, exact metrics, oracle runner, telemetry foundation"
+status = "passed"
+orders = ["001", "003"]
+capability = "The exact OpenFOAM metric evaluation and the stage-span collector every later rate is measured with; order 003 made the probes portable and fixed the collector's overhead under 1 %."
+
+[[milestone]]
+id = "M2"
+title = "Canonical geometry: BladeRowSpec, CAD extraction, parameterized blade surface"
+status = "passed"
+capability = "Sealed row specifications and the blade-surface parameterization. It adds no bench fixture; the parse cost of its sealed cases is accepted under M4 (order 037, exact JSON parsing, spec parse +28 %)."
+
+[[milestone]]
+id = "M3"
+title = "2-D section mesher: OH template, elliptic solver, profiles, development set"
+status = "passed"
+orders = ["004", "005", "030"]
+capability = "Orders 004 and 005 are the first search's synthetic mesher (retired by D28, kept as negative evidence); order 030 is the conventional OH template with the elliptic solve (D33), the profile gates and the development set. smooth_2d dominates every 2-D fixture (D44: 0.3–1.2 % of each level's solve)."
+
+[[milestone]]
+id = "M4"
+title = "Exporters, solver round trips, manifest, DS-1"
+status = "passed"
+orders = ["032", "037", "039"]
+capability = "The OpenFOAM, SU2 and CGNS writers and the manifest (032), the solver-exact face rows and exact JSON parsing (037, D39–D41), and the planar-loop intake opencad's cascades mesh through (039, DS-1)."
+
+[[milestone]]
+id = "M5"
+title = "3-D single row without clearance: LSRR S1"
+status = "passed"
+orders = ["045", "049"]
+capability = "Per-stream-surface stacking (D46) and the 3-D pipeline (045); the ring look-ahead (047, D48) and the compact poly view with streamed audit and writers (048), accepted on an idle machine by 049."
+
+[[milestone]]
+id = "M6"
+title = "Clearances: Rotor 37, LSRR R1; DS-2"
+status = "passed"
+orders = ["055", "058", "087"]
+capability = "The clearance stack (v4 footprint, QT-6 wall gates, D53–D54) and its Rotor 37 fixtures (055); order 058 re-measured the per-stage peak memory entry (D57). Order 087 accepted the v5 gap fixture at M6's close (D65, D93 idle gate): 316,810 cells in 3.216 s (10.15 us/cell) against v4's 321,994 cells in 3.358 s; the butterfly costs +37.7 % cells and +8.9 % total time against its twin rotor-37-oh3d-f0.50 (2.953 s), with the gap's own stages at 0.6 % of the total."
+
+[[milestone]]
+id = "M7"
+title = "Multirow: Stage 35 and the LSRR 180° sector; D4; DS-3"
+status = "passed"
+orders = ["069/stage35-multizone-f0.50", "069/lsrr-sector-f0.445", "069/devset-f1.00", "069/lsrr-s1-oh3d-f0.50", "100/stage35-ds3-l1", "100/lsrr-r1-replicate-f0.445"]
+capability = "Machines of rows joined at station planes, the SU2 multizone and OpenFOAM AMI writers (068), and the span-fidelity stage; DS-3's stage meshing is 0.14–0.31 % of each level's legacy solve (order 075). Orders 068, 070 and 072 landed together in the integration apply (069), whose idle bench accepted the multirow fixtures' first runs and the development set's and LSRR S1's declared costs (068's corner grading and span fidelity). Order 099 adds the production Stage 35 (DS-3's sealed level-1 rows, 4.38 M cells, NFR-3 ≤ 120 s) and `replicate`'s linearity fixture on LSRR R1 (1–14 passages, judged from 2 passages by §6.10: T(p) = a + b·p within 5 % and passages/s within 10 %; one passage's recorded), and reports the interface build as its own stage; the D104 break's second idle run accepted both (47.78 s against 120 s; replicate fit 4.82 %, spread 8.36 %)."
+
+[[milestone]]
+id = "M8"
+title = "Benchtop geometry: babyjet, babyjet-t1, full-annulus sliding meshes; DS-4"
+status = "passed"
+orders = ["069/babyjet-t1-annulus-f0.50"]
+capability = "Plate rows, balanced tip ends, the disconnected full annulus with AMI pairs and the streaming machine writer (072, first accepted by the integration apply 069); DS-4 meshes 4.9× / 4.6× faster than the snappyHexMesh it replaces (order 076, D85)."
+
+[[milestone]]
+id = "M9"
+title = "Validation campaign and envelope"
+status = "in progress"
+capability = "Stage 35’s original three VMs used 36.38 VM-hours and an estimated $551.78. The two finer grids overlapped, giving 23 h 40 min from first provisioning through final cleanup. The original Rotor 37 campaign took 17 h 48 min 19 s from launch to score. Its three serial jobs recorded 17.2364 controller hours ($341.28 at the recorded rate) and returned all nine cases. Stage 35’s accepted D133 coarse peak used two 1,500-iteration pressure searches at 1,047.831 and 1,027.184 s, then an 8,000-iteration solve at 5,141.04 s. The 368-rank driver selected 100,000 Pa, took 7,218.1 s with zero retries and returned 572,918,688 bytes. The failed D133 near-stall job passed its 25-iteration check in 80.07 s. Across 14 pressure selections, 25 native launches occupied 16,392.940 s. Three final attempts followed. The guest exited 1 after 16,705.1 s and the incomplete return produced collector code 2. These native and guest clocks overlap. Local post-score mesh checks on three Stage grids and four Rotor grids took 467.51 and 411.58 s. Four local eight-rank Rotor coarse runs reproduced the 12-row histories and complete fields with and without a zero-initializing allocator."
+pending = "Six of nine Stage 35 operating cases returned verified native solver files. All three chokes and all three peaks meet the 0.20% mass limit and the 0.20% energy limit between the rotor and stator. All six also meet the 0.10% axial and 0.12% tangential momentum limits. All three near-stall cases and the full campaign wall time remain open. Future long validations require repaired native short tests and an eligible method. Three public failure checks now run in 0.05 s. A separate six-hundredths-of-a-second check reproduces a Rotor 37 hub-flow input error on two meshes and passes the corrected inputs. The five-update wall change still fails its flow limits. Seven of 44 fine production outlet pressures missed ±250 Pa. Rotor 37 misses peak efficiency, three required rows remain unresolved and fourth-grid full-duration memory is unmeasured. Both required LS-89 blade-loading measurements still miss their references."
+# Supporting jobs closed on 2026-11-29 UTC. Paths are relative to this file and followed by SHA-256.
+# ../../results/_spikes/opengrid/_recovery-review/m9-takeover/combined-budget-public-restarts-20261128/rotor37-memory-only-public-peak/r37peak-9c0f8a192e5740cd/financial-close/settled.json  32f2e3d14e1d000a4d3aa8ad6b7e731073b415ffa9596fbd012ff49da75eb198
+# ../../results/_spikes/opengrid/_recovery-review/m9-takeover/combined-budget-public-restarts-20261128/rotor37-memory-only-public-peak/r37peak-9c0f8a192e5740cd/disposition.json  a44bd9f895a0dd1fa143435b76315b6083694a8f783d9e0009b31be1d2380079
+# ../../results/_spikes/opengrid/_recovery-review/m9-takeover/combined-budget-public-restarts-20261128/rotor37-memory-only-public-peak-image-reissue/r37peak-a3cd3c8c435c4d0a/financial-close/settled.json  bd3681d9ebf6b2327cda18db6b68554d91b68a9799f78eb97932d7d4654c72dd
+# ../../results/_spikes/opengrid/_recovery-review/m9-takeover/combined-budget-public-restarts-20261128/rotor37-memory-only-public-peak-image-reissue/r37peak-a3cd3c8c435c4d0a/scientific-result.json  0a613bd2fef4239927f6102fc4b499fecabac844831b70a36e3685d38107dee0
+# ../../results/_spikes/opengrid/_recovery-review/m9-takeover/combined-budget-public-restarts-20261128/stage35-pressure-dispatch/middle-20261129T0837Z/financial-close/settled.json  58c368716ae6edfff8adc7a70439a982f11c544d19b3f6167b764053d18d2441
+# ../../results/_spikes/opengrid/_recovery-review/m9-takeover/combined-budget-public-restarts-20261128/stage35-pressure-dispatch/middle-20261129T0837Z/execution/scientific-disposition.json  e34b03119c8938300b1d5c6a311b953f3b82d5221cfdeb564504d54343341644
+# ../../results/_spikes/opengrid/_recovery-review/m9-takeover/combined-budget-public-restarts-20261128/stage35-pressure-dispatch/middle-20261129T0837Z/execution/short-native.json  045a5a1db95e14e17735834db1b02d60e6eee0e408c626b65d39d6332b1992e1
+# ../../results/_spikes/opengrid/_recovery-review/m9-takeover/combined-budget-public-restarts-20261128/stage35-pressure-dispatch/coarse-high-20261129T0906Z/financial-close/settled.json  9e13a5a2ee5e09274d2fd575de399acd3e4901b7fe1f4fea286b7925ec57615e
+# ../../results/_spikes/opengrid/_recovery-review/m9-takeover/combined-budget-public-restarts-20261128/stage35-pressure-dispatch/coordinator-coarse-high-20261129T0906Z/native-pressure.json  636e33cbd8a74a00f5448bd90dff903e52803de1811bf63e994a5b3a51c0ec96
+# ../../results/_spikes/opengrid/_recovery-review/m9-takeover/combined-budget-public-restarts-20261128/stage35-pressure-dispatch/coarse-high-20261129T0906Z/execution/short-native.json  ae0d988521ef32b0c1fbd430abd9e5f1841daf1a39507690183f2f598b3c9abd
+
+[milestone.evidence]
+title = "M9 mesh and solver times by level"
+note = "As of December 01, 2026 at 15:09 UTC, Stage 35 and Rotor 37 each had an allowance of 100 Azure VM-hours. Stage 35 had 38 closed allocations totaling 60.181533 VM-hours and an estimated $1,023.08 in VM compute, with 0.000000 hours reserved and 39.818467 available. Rotor 37 had 21 closed allocations totaling 21.410718 VM-hours and an estimated $423.93 in VM compute, with 0.000000 hours reserved and 78.589282 available. Together, 59 closed allocations used 81.592251 VM-hours at an estimated $1,447.01. Estimates use the recorded regional rates and exclude network and storage. Allocation seconds are shown to at most three decimal places. Totals use unrounded charges. The original Rotor fine controller stopped at 32,852.7 s. Confirmed deletion extended its financial clock by 15.504 s to 32,868.204 s. Original Stage fine finance retained 54,359.541 s, 0.000432 s below the later clock reconstruction. The first 11 rows preserve the operating-case record. Mesh build includes writing the mesh. OpenGrid time is the sum of native mesh stages. Case-driver time includes retries and excludes VM setup and transfer. A successful level total requires all cases to return successfully. Case time spent can include a failed case when every clock is verified. Levels can overlap. A dash marks an unavailable or inapplicable measurement. Each later row describes a separate paid allocation, including diagnostics and ordinary attempts. Its native phases fall inside its allocation. LS-89 ran locally. Order 113 checked the meshes and configurations against freeze 334888924d5f306717998d9b829873756a6d8816951d989135f50103601da71a."
+# M9 allocation identity, financial boundaries, source hashes and phase evidence (paths from bench/).
+# ../../results/_spikes/opengrid/_recovery-review/m9-takeover/combined-budget-public-restarts-20261128/m9-allocation-ledger-20261129/allocations.json  e7fc6be750f8d8559c2058bbbad2e7eeb76886eb147d3db9424e5a12ceb6d9cc
+# ../../results/_spikes/opengrid/_recovery-review/m9-takeover/combined-budget-public-restarts-20261128/stage35-ancillary-pressure-clock-20261129/README.md  997bfaf35d114458c39699c4696d36426e8c3dd05c4d1c9ccc8317d14e76d3f2
+# ../../results/_spikes/opengrid/_recovery-review/m9-takeover/combined-budget-public-restarts-20261128/rotor37-four-grid-handback/README.md  672a7839aa7ebe135dc050ec616afee1234846e140b5175dcb67ec61f6ef9cee
+# ../../results/_spikes/opengrid/_recovery-review/m9-takeover/combined-budget-public-restarts-20261128/rotor37-memory-only-public-peak-image-reissue/coordinator-20261129T0744Z/RESULT.md  72afdb378e80d7cfe6200f6f71b642d746cc9a46ce7ba3f59cad316da863ab67
+# ../../results/_spikes/opengrid/_recovery-review/m9-takeover/rotor37-incremental-points/operating-point-jump/README.md  0714fa37eea117fa1491dcb567f4a7c0338a4f1067e9947b1f6b3923573104ca
+# Historical live passage under the former combined budget view (November 28, Pacific): 57.4724 h consumed and 4 h reserved at 14:40; final started 15:22 on 368 ranks; at 16:06, row 4,012/8,000 and 1.570 iterations/s since row 100; coarse peak closed 16:49 with 40.375965 h available, and the later failed near-stall closed with 35.582706 h.
+# November 29's four supporting jobs together used 1.466651 h, $29.04. The 09:56 source retains these and the original live checkpoints.
+# ../../results/_spikes/opengrid/_recovery-review/m9-takeover/combined-budget-public-restarts-20261128/m9-ancillary-cost-ledger-20261129/staged/opengrid/bench/milestones.toml  2d0eb9d0816355c2f8e53276efd7c5bb332175e15593a683b801fe3e137eb814
+# ../../results/_spikes/opengrid/_recovery-review/m9-takeover/campaign-ledger-refresh/middle-peak-allocation/accepted26/allocations.json  89b9a081dd67a06d0e787c5104637fe0c45ba5aeb607edaec513fff243a54e9c
+# Per-machine expense and open reservation snapshot: ../../results/_spikes/opengrid/_recovery-review/m9-takeover/campaign-ledger-refresh/per-machine/snapshots/a7d7d98fc6b1ee3c5c4fe4a75320706a38877a0e1bc3e132159f75135fbaff6d.json  a7d7d98fc6b1ee3c5c4fe4a75320706a38877a0e1bc3e132159f75135fbaff6d
+columns = ["Machine", "Level", "Cells", "Mesh build (s)", "OpenGrid (s)", "OpenGrid components (s)", "Operating-case driver (s)", "Successful level total (s)", "Case time spent (s)", "Charged VM allocation (s)", "Estimated VM compute (USD)", "Stage 35 rotor-to-stator mismatch, mass / energy / axial momentum / tangential momentum (%)"]
+rows = [
+  ["ls-89", "1", "20434", "0.783", "0.770", "single row 0.770", "MUR43 204.8, MUR47 217.8, MUR235 167.4", "590.0", "590.0", "local", "—", "—"],
+  ["ls-89", "0.8", "31830", "1.501", "1.484", "single row 1.484", "MUR43 235.6, MUR47 268.6, MUR235 209.8", "714.0", "714.0", "local", "—", "—"],
+  ["ls-89", "0.64", "49628", "2.550", "2.525", "single row 2.525", "MUR43 326.0, MUR47 365.9, MUR235 243.3", "935.2", "935.2", "local", "—", "—"],
+  # Verified settlement row: opencad-level-1-4f2e28be
+  ["stage-35", "1", "4380059", "57.940", "54.286", "rotor 22.977, stator 27.711, stage write 3.599", "choke 5490.3, peak 7012.1, nearstall 18016.3 (exit 1 after 2 retries)", "—", "30518.7", "30842.7", "169.63", "choke: 0.10463 / 0.14006 / 0.06423 / 0.09545 (pass)"],
+  # Verified settlement row: opencad-level-0.8-9dabe5b3
+  ["stage-35", "0.8", "8464566", "87.854", "83.392", "rotor 49.663, stator 27.017, stage write 6.711", "choke 13758.3, peak 10965.4, nearstall 20611.2 (exit 1 after 2 retries)", "—", "45334.9", "45760.3", "251.68", "choke: 0.10960 / 0.14375 / 0.06271 / 0.10401 (pass)"],
+  # Verified settlement row: opencad-level-0.64-6483e19c
+  ["stage-35", "0.64", "16764499", "260.105", "253.859", "rotor 142.025, stator 98.793, stage write 13.042", "choke 36937.2 (checkpoint), peak ≥16853.7 s observed (interrupted), nearstall never started", "—", "—", "54359.541", "130.46", "choke: 0.11125 / 0.14419 / 0.05723 / 0.11241 (pass)"],
+  # Verified settlement row: s35peak-c8e825ba20b84c7a
+  ["stage-35 (D133)", "1 / peak only", "4380059", "reused", "reused", "existing coarse mesh", "peak 7218.1 (368 ranks, 0 retries)", "—", "7218.1 (peak only)", "7745.843", "42.60", "peak: 0.10283 / 0.13768 / 0.06230 / 0.09276 (pass)"],
+  # Verified settlement row: s35d133-b7bc0086b8394333
+  ["stage-35 (D133)", "1 / near-stall attempt", "4380059", "reused", "reused", "existing coarse mesh", "guest 16705.1 (exit 1), case-only time unavailable", "—", "—", "17255.732", "94.91", "—"],
+  # Verified settlement row: opencad-level-1-c45b7eec
+  ["rotor-37", "1", "1798208", "11.566", "8.483", "single row 8.483", "choke 2160.9, peak 6308.6, nearstall 6083.2", "14552.7", "14552.7", "15175.1", "83.46", "—"],
+  # Verified settlement row: opencad-level-0.8-0c7976d3
+  ["rotor-37", "0.8", "3427943", "18.397", "13.795", "single row 13.795", "choke 3532.7, peak 4921.1, nearstall 5086.9", "13540.7", "13540.7", "14023.4", "77.13", "—"],
+  # Verified settlement row: 00348f77-0f6f-4d61-8d63-e6846b548649
+  ["rotor-37", "0.64", "6761892", "34.744", "26.448", "single row 26.448", "choke 5954.2, peak 10139.7, nearstall 16337.1", "32431.0", "32431.0", "32868.204", "180.78", "—"],
+  # Verified settlement row: oct35-9d6a8fdec9094607
+  ["stage-35", "October legacy / startup", "3029792", "—", "—", "—", "Capacity check returned 25 rows. A permission error stopped the controller before acknowledgment.", "—", "—", "523.33", "2.88", "—"],
+  # Verified settlement row: oct35-dadb94f94b034bce
+  ["stage-35", "October legacy / retry", "3029792", "—", "—", "—", "Two 25-row checks returned. Their elapsed time ruled out the extension.", "—", "—", "793.758", "4.37", "—"],
+  # Verified settlement row: oct35ref-5952cd4d930d4f39
+  ["stage-35", "October legacy / reference", "3029792", "—", "—", "—", "25 and 1,500 rows returned. The fixed pressure reference qualified.", "—", "—", "1342.496", "7.38", "—"],
+  # Verified settlement row: oct35br-b0c6a4f4d43c40bf
+  ["stage-35", "October legacy / bracket", "3029792", "—", "—", "—", "Hold and rise each ran for 25 and 1,500 rows. The proposed target method remained unqualified.", "—", "—", "2437.334", "13.41", "—"],
+  # Verified settlement row: r37cross-ad05c2e582ea4d35
+  ["rotor-37", "0.8 / pressure step", "3427943", "—", "—", "—", "Two public pressure-test phases returned. The effect of the pressure change remained inconclusive.", "—", "—", "1395.004", "7.67", "—"],
+  # Verified settlement row: r37cross-254d76c613a644a1
+  ["rotor-37", "0.8 / continuation", "3427943", "—", "—", "—", "A separate 3,600-step continuation returned the public pressure comparison.", "—", "—", "1825.174", "10.04", "—"],
+  # Verified settlement row: r37held-95dcb54e1eba8f48
+  ["rotor-37", "0.64 / peak pilot", "6761892", "—", "—", "—", "The 50-row diagnostic passed. Projected runtime exceeded the ceiling for the changed-pressure solve.", "—", "—", "641.252", "3.53", "—"],
+  # Verified settlement row: s35med-5ee89a59d3f3a504
+  ["stage-35", "0.8 / warm restart", "8464566", "—", "—", "—", "The interpolated start failed its 25-row check. The long solve was withheld.", "—", "—", "639.557", "3.52", "—"],
+  # Verified settlement row: s35fin-d71476a126d28cb0
+  ["stage-35", "0.8 / final-deck restart", "8464566", "—", "—", "—", "25 and 51 rows returned. The 51-row temperature failed its limit, withholding production.", "—", "—", "886.713", "4.88", "—"],
+  # Verified settlement row: r37held-e5ad4e5f3c6158b7
+  ["rotor-37", "0.512 / stock", "13259520", "—", "—", "—", "50-row choke and peak tests returned. Ordinary return plus cleanup transferred 5.276 GB against 3 GB planned.", "—", "—", "1419.704", "7.81", "—"],
+  # Verified settlement row: r37held-0c2ffb8f4a464963
+  ["rotor-37", "0.512 / memory comparison", "13259520", "—", "—", "—", "Choke fields matched, strict history comparison failed and peak was withheld. Return plus cleanup totaled 1.347 GB.", "—", "—", "854.195", "4.70", "—"],
+  # Verified settlement row: s35peak-90c463cdab8c401f
+  ["stage-35", "1 / D133 peak, attempt 1", "4380059", "—", "—", "—", "The 368-rank pilot passed. The full solve selected one rank and was stopped.", "—", "—", "653.878", "3.60", "—"],
+  # Verified settlement row: s35peak-46362b6cb34444eb
+  ["stage-35", "1 / D133 peak, attempt 2", "4380059", "—", "—", "—", "The 368-rank pilot passed. Measured speed triggered the time guard before the full solve.", "—", "—", "459.043", "2.52", "—"],
+  # Verified settlement row: r37peak-9c0f8a192e5740cd
+  ["rotor-37", "0.512 / peak startup", "13259520", "—", "—", "—", "Image verification stopped the job before MPI or SU2 ran.", "—", "—", "525.792", "2.89", "—"],
+  # Verified settlement row: r37peak-a3cd3c8c435c4d0a
+  ["rotor-37", "0.512 / peak memory rerun", "13259520", "—", "—", "—", "25-row preflight and 50-row peak comparison returned. History and fields matched stock.", "—", "—", "1090.627", "6.00", "—"],
+  # Verified settlement row: s35pr-be1a663a9aca49b9
+  ["stage-35", "0.8 / conditioning", "8464566", "—", "—", "—", "25-row check (101.29 s) and 1,000-row solve (912.01 s) returned two qualified starting fields.", "—", "—", "1547.75", "8.51", "—"],
+  # Verified settlement row: s35pr-24f8c1f11c54452a
+  ["stage-35", "1 / coarse pressure", "4380059", "—", "—", "—", "25-row check (79.65 s) and 2,501-row solve (1,638.63 s). Of the final 1,000 pressures, 43 exceeded ±250 Pa.", "—", "—", "2115.773", "11.64", "—"],
+  # Verified settlement row: s35d133-f5c79b812a20407a
+  ["stage-35 (D133)", "0.8 / peak allocation", "8464566", "reused", "reused", "existing middle mesh", "peak 15178.1 (368 ranks, 0 retries)", "—", "15178.1 (peak only)", "15749.551", "86.62", "peak: 0.10760 / 0.14143 / 0.06140 / 0.10185 (pass)"],
+  # Verified settlement row: s35build-400377a63a284605
+  ["stage-35", "AMD64 solver build", "—", "—", "—", "—", "368 compiler probes passed. The build reproduced the parent executable and returned a 21,858,440-byte candidate.", "—", "—", "537.933", "2.96", "—"],
+  # Verified settlement row: r37peak-389caabfdc5d4f9d
+  ["rotor-37", "0.512 / restart writer diagnostic", "13259520", "—", "—", "—", "Engineering allocation closed. Native results are assessed separately.", "—", "—", "1089.013", "5.99", "—"],
+  # Verified settlement row: s35short-b38a32242e9645c7
+  ["stage-35", "1 / selector short series", "4380059", "—", "—", "—", "Engineering allocation closed with an owner error. See the linked disposition.", "—", "—", "374.036", "2.06", "—"],
+  # Verified settlement row: s35short-2934d3da943c4035
+  ["stage-35", "1 / selector short series", "4380059", "—", "—", "—", "Engineering allocation closed with an owner error. See the linked disposition.", "—", "—", "394.875", "2.17", "—"],
+  # Verified settlement row: r37peak-4228a22904f04540
+  ["rotor-37", "0.64 / peak pressure response", "6761892", "—", "—", "—", "Two 50-update engineering diagnostics from the same fine-grid restart.", "—", "—", "708.105", "3.89", "—"],
+  # Verified settlement row: s35short-3f275a09addc4398
+  ["stage-35", "1 / selector short series", "4380059", "—", "—", "—", "Engineering allocation closed. Native results are assessed separately.", "—", "—", "664.174", "3.65", "—"],
+  # Verified settlement row: r37peak-297d1faff40147f8
+  ["rotor-37", "0.64 / peak 200-step pressure response", "6761892", "—", "—", "—", "Two 200-update engineering diagnostics from the same fine-grid restart.", "—", "—", "922.543", "5.07", "—"],
+  # Verified settlement row: s35d133-7e72bbf868fc4335
+  ["stage-35 (D133)", "0.64 / peak allocation", "16764499", "reused", "reused", "existing fine mesh", "peak 19338.3 (368 ranks, 0 retries)", "—", "19338.3 (peak only)", "20464.986", "112.56", "peak: 0.10801 / 0.14087 / 0.05613 / 0.10876 (pass)"],
+  # Verified settlement row: r37peak-94074f3614e04695
+  ["rotor-37", "0.64 / one-update restart comparison", "6761892", "reused", "reused", "original fine mesh", "One constant-pressure and one changing-pressure restart update. Diagnostic only.", "—", "—", "732.239", "4.03", "—"],
+  # Verified settlement row: r37peak-2fc59761db0f4896
+  ["rotor-37", "0.64 / one-update density residual", "6761892", "reused", "reused", "original fine mesh", "One constant-pressure update on the original fine grid to locate the mass residual.", "—", "—", "517.376", "2.85", "—"],
+  # Verified settlement row: r37peak-1398f5f1c7274ce4
+  ["rotor-37", "0.64 / first full-pressure window", "6761892", "reused", "reused", "original fine mesh", "The first fully commanded flow window failed at update 302 (upper bound 20.50888506300 kg/s against 20.52). The changed-pressure arm returned 303 updates. Settled flow remains open.", "—", "—", "737.797", "4.06", "—"],
+  # Verified settlement row: r37peak-76ea28df44a24f95
+  ["rotor-37", "0.64 / whole-grid contact comparison", "6761892", "reused", "reused", "original fine mesh", "The equal-work one-update comparison changed the whole-grid squared density residual by -9.55275%. The terminal convergence window and the separate 137000 Pa operating point remain open.", "—", "—", "656.698", "3.61", "—"],
+  # Verified settlement row: r37peak-49697ea19bc74a43
+  ["rotor-37", "0.64 / shared-state second correction", "6761892", "reused", "reused", "original fine mesh", "After reproducing the first corrected state, the fresh correction changed the next squared density residual by -9.5886% versus carrying the same state. The second correction passed at this sample. A settling window is still needed. The 137000 Pa operating point and rig efficiency remain open.", "—", "—", "685.002", "3.77", "—"],
+  # Verified settlement row: s35short-1deffe61c3884fa9
+  ["stage-35", "1 / mature peak limiter diagnostic", "4380059", "reused", "reused", "original coarse mesh", "The paid diagnostic stopped before an eligible scientific handback. Its disposition records the failure.", "—", "—", "342.502", "1.88", "—"],
+  # Verified settlement row: s35short-1ed2b1979ecf4984
+  ["stage-35", "1 / mature peak limiter retry", "4380059", "reused", "reused", "original coarse mesh", "The paid diagnostic stopped before an eligible scientific handback. Its disposition records the failure.", "—", "—", "400.038", "2.20", "—"],
+  # Verified settlement row: s35short-48dd6ffa55bc4e11
+  ["stage-35", "1 / mature peak MPI runtime repair", "4380059", "reused", "reused", "original coarse mesh", "Stock and limiter each completed eight updates. The limiter ended with 0 rotor and 0 stator points below 100 K. The mature peak operating case remains open.", "—", "—", "560.412", "3.08", "—"],
+  # Verified settlement row: s35fine-76d0b364444848e3
+  ["stage-35", "0.64 / mature peak limiter diagnostic", "16764499", "reused", "reused", "original fine mesh", "The paid fine-grid diagnostic stopped. A separate receipt recovered eight verified stock updates. The limiter comparison remains open.", "—", "—", "799.941", "4.40", "—"],
+  # Verified settlement row: s35cap-ae8a7b2a3c1746f8
+  ["stage-35", "0.64 / fine peak candidate-only diagnostic", "16764499", "reused", "reused", "original fine mesh", "The native candidate exited 1 after 4 complete master rows. Review the captured native log before repeating it.", "—", "—", "639.416", "3.52", "—"],
+  # Verified settlement row: s35cap-45bbee6d981e4ce2
+  ["stage-35", "0.64 / fine peak fixed CFL 10", "16764499", "reused", "reused", "original fine mesh", "Fixed-CFL comparison: 5 verified updates. The native candidate exited 1 after 5 complete master rows. Review the captured native log before repeating it.", "—", "—", "647.259", "3.56", "—"],
+  # Verified settlement row: s35cap-eea196cccb1a4a90
+  ["stage-35", "0.64 / fine peak residual location", "16764499", "reused", "reused", "original fine mesh", "The target control stopped before the Stage 35 inputs were transferred. No Stage solver measurement was made.", "—", "—", "430.364", "2.37", "—"],
+  # Verified settlement row: s35cap-7184d6bf6990421d
+  ["stage-35", "0.64 / fine peak residual location, target time recovery", "16764499", "reused", "reused", "original fine mesh", "Native failure after 5 complete updates. Zone 0, SST equation k, point 8907632 on rank 350 had a non-finite residual.", "—", "—", "715.929", "3.94", "—"],
+  # Verified settlement row: s35cap-3dc03c6703a44252
+  ["stage-35", "0.64 / fine peak SST turbulence terms", "16764499", "reused", "reused", "original fine mesh", "The target control stopped before the Stage 35 inputs were transferred. No Stage solver measurement was made.", "—", "—", "727.491", "4.00", "—"],
+  # Verified settlement row: s35cap-fb6303b2c191476e
+  ["stage-35", "0.64 / fine peak SST second admission", "16764499", "reused", "reused", "original fine mesh", "Native failure after 5 complete updates. Zone 0, SST equation k, point 8907632 on rank 350 had a non-finite residual. At outer iteration 5, point 8907632 first recorded a nonfinite visc contribution or accumulator (point 8898380).", "—", "—", "764.563", "4.21", "—"],
+  # Verified settlement row: s35short-7212615397fc4805
+  ["stage-35", "1 / coarse peak outlet-pressure sensitivity", "4380059", "reused", "reused", "original coarse mesh", "The 100 kPa baseline returned 401 updates. There is no verified two-pressure result.", "—", "—", "1329.684", "7.31", "—"],
+  # Verified settlement row: s35short-c827d75ab7434815
+  ["stage-35", "0.64 / fine peak fifth gas update", "16764499", "reused", "reused", "original fine mesh", "The allocation closed without a verified comparison of the two blade-wall gas rows.", "—", "—", "445.332", "2.45", "—"],
+  # Verified settlement row: s35short-01f2945f8b844e36
+  ["stage-35", "0.64 / fine peak gas update with separate rank streams", "16764499", "reused", "reused", "original fine mesh", "Both fifth-update gas rows matched the prior states. All 515 native history values matched the earlier run.", "—", "—", "742.6", "4.08", "—"],
+  # Verified settlement row: s35short-0ca52a728f03474c
+  ["stage-35", "0.64 / fine choke U201 to U222 warm restart", "16764499", "reused", "reused", "original fine mesh", "After 21 updates, the rotor minimum was 287.769 K and the stator minimum was 288.254 K.", "—", "—", "719.858", "3.96", "—"],
+  # Verified settlement row: s35short-7d01b1b314234397
+  ["stage-35", "0.64 / fine choke half gas-update cap", "16764499", "reused", "reused", "original fine mesh", "At update 222 the rotor and stator minima were 287.76933537076206 K and 288.2536576677114 K. The complete censuses counted 0 and 0 points below 100 K. The temperature and station comparisons use the independently settled 21-update stock run.", "—", "—", "755.381", "4.15", "—"],
+  # Verified settlement row: s35short-69723a8c3b654a03
+  ["stage-35", "0.64 / fine choke U201 to U202 gas row", "16764499", "reused", "reused", "original fine mesh", "The fine-grid gas-row diagnostic closed without a verified native measurement.", "—", "—", "347.041", "1.91", "—"],
+  # Verified settlement row: s35short-cddf0370045c486d
+  ["stage-35", "0.64 / fine choke U202 with bounded preliminary return", "16764499", "reused", "reused", "original fine mesh", "The fine native process exited 137. Signed rank output recovered 4 local gas rows and 50 matrix rows. The main station history contains 0 complete updates, so the full 88-channel observation remains open.", "—", "—", "736.404", "4.05", "—"],
+  # Verified settlement row: r37peak-b401421c52e94dd3
+  ["rotor-37", "0.64 / fine peak at the common outlet pressure", "6761892", "reused", "reused", "original fine mesh", "The fine input and native run plan were verified on the allocated machine. No complete station measurement returned for either pressure.", "—", "—", "426.815", "2.35", "—"],
+  # Verified settlement row: r37peak-d1d499a586d24754
+  ["rotor-37", "0.64 / fine peak at the common outlet pressure, protected owner", "6761892", "reused", "reused", "original fine mesh", "The independent boot and the pinned stock solver image were verified. The pre-upload platform probe did not return a receipt, and neither pressure setting produced a native measurement.", "—", "—", "264.308", "1.45", "—"],
+  # Verified settlement row: r37peak-8e76a7d96fe5403f
+  ["rotor-37", "0.64 / fine peak at the common outlet pressure, per-rank preflight", "6761892", "reused", "reused", "original fine mesh", "A single Rotor 37 trajectory returned 51 baseline updates and 200 updates after the pressure change. These are engineering measurements at the reported inlet flows.", "—", "—", "520.234", "2.86", "—"],
+]
+
+[[milestone]]
+id = "M10"
+title = "Productization, lean audit, full cost ledger and extraction"
+status = "in progress"
+capability = "The view verb, the wheel's CLI entry and this ledger live in the CLI crate, outside every fixture's code path, so no fixture rate should move."
+pending = "All nine original Rotor 37 operating cases have checked timings. Stage 35 still needs a completed campaign for its full timing comparison. D130 defers the first baseline in a separate repository while OpenGrid is used inside OpenCAD."
+
+[milestone.evidence]
+title = "M10 fresh-clone benchmarks"
+note = "Each row preserves its original comparison. Children are the summed samples from the attached and detached arms. The ratios are the largest attached median wall time and peak RSS as fractions of their fixture budgets. A dash means this ledger has no verified suite clock. The first three runs lack recorded launch idle checks. The fourth passed both checks, then overlapped an independent CI compilation and another benchmark. Its three collector overhead failures preceded the compilation. The fifth used host Python for two fixtures and has no recorded pair of qualifying launch observations. Both overhead failures exceeded 1%. Its three baseline changes were notes. The earlier-checkout control also used host Python and lacks qualifying D93 launch observations. Its time runs from timed-driver start through the comparison write. The final release used the isolated wheel environment, passed both D93 checks 60 seconds apart and recorded no external interference. Its wall time covers the complete foreground benchmark and comparison. D127 retired the OS stage footprint and introduced the Rust heap peak. Across 118 fixture stages, both the last accepted run and the milestone entry lack a prior heap value, giving 236 retired-footprint and 236 unbaselined-heap notes. The whole-process RSS budget passed. The release benchmark preserved the existing baseline."
+columns = ["Run", "Run context", "Fixtures", "Children", "Suite wall time", "Max wall/budget", "Max RSS/budget", "Compare", "Reported failures"]
+rows = [
+  ["just-20261126T011840Z-30529", "Fresh-clone comparison", "17", "162", "—", "0.634", "0.230", "INVALID_NOISE", "noise 1, rate regressions 1"],
+  ["just-20261126T014411Z-41027", "Fresh-clone comparison", "17", "162", "—", "0.639", "0.230", "FAIL", "noise 1, overhead 1, rate regressions 1"],
+  ["just-20261127T023155Z-18990", "Fresh-clone comparison", "17", "162", "—", "0.631", "0.229", "FAIL", "noise 2, overhead 1, scaling 2, rate regressions 1"],
+  ["just-20261127T041158Z-77036", "Fresh-clone comparison", "17", "162", "—", "0.641", "0.231", "FAIL", "noise 5, overhead 3, scaling 2, rate regressions 1"],
+  ["just-20261127T054759Z-33089", "Fresh-clone comparison", "17", "162", "—", "0.640", "0.230", "FAIL", "noise 1, overhead 2"],
+  ["just-20261127T065206Z-69845", "Earlier-checkout control", "17", "162", "23m 47s", "0.637", "0.230", "PASS", "None"],
+  ["just-20261127T071922Z-81701", "D93 release benchmark", "17", "462", "30m 57s", "0.637", "0.230", "PASS_WITH_NOTES", "None"],
+  ["just-20261129T080525Z-81212", "D93 release, corrected wheel (13 notes across 7 metrics)", "17", "462", "32m 05s", "0.646", "0.230", "PASS_WITH_NOTES", "None"],
+  # Independent benchmark readback: results/_spikes/opengrid/_recovery-review/m10-release-candidate/blade-coordinate-bench-readback-20261130/localbuild/results/full-20261130T090345Z-5ba70313/seal.json  19997856ef6480a264871572f1f6861f3de39bddfec3a9313df2c5d859d92690
+  ["just-20261130T090445Z-34299", "In-tree wheel 02078529, Rotor 37 writer variability", "17", "462", "31m 39s", "0.648", "0.229", "INVALID_NOISE", "noise 3"],
+]

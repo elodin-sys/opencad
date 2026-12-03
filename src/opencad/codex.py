@@ -8,14 +8,15 @@ rules, the contract digest, the report-section parser and the Codex event/timeli
 from __future__ import annotations
 
 import json
+import mmap
+import os
 import re
 from datetime import datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import yaml
-
-from opencad.schemas import PartContract
+if TYPE_CHECKING:
+    from opencad.schemas import PartContract
 
 REPORT_SECTIONS = ("Result", "Files changed", "Verification", "Open questions", "Not this module")
 HEADER_RE = re.compile(r"thread_id=(\S+) exit=(\d+) seconds=(\d+) commands=(\d+) usage=in:(\d+) cached:(\d+) out:(\d+) reasoning:(\d+)")
@@ -69,6 +70,63 @@ def sum_turn_usage(events: list[dict]) -> dict[str, Any]:
     total = {key: sum(turn[key] for turn in chosen) for key in ("input", "cached", "output", "reasoning")}
     total.update({"turns": len(turns), "mode": mode, "note": note, "events": raw})
     return total
+
+
+def rollout_path(thread_id: str | None, sessions_root: Path | None = None) -> Path | None:
+    """Find the exact named thread. A missing or malformed ID cannot select another conversation."""
+    if not thread_id or not re.fullmatch(r"[A-Za-z0-9_-]+", thread_id):
+        return None
+    if sessions_root is None:
+        sessions_root = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex") / "sessions"
+    return max(sessions_root.glob(f"**/rollout-????-??-??T??-??-??-{thread_id}.jsonl"), default=None)
+
+
+def thread_settings(thread_id: str | None, *, since: float | None = None) -> tuple[str | None, str | None]:
+    """Read only the latest turn_context of this thread. After exec, an older turn cannot attest this run."""
+    path = rollout_path(thread_id)
+    if path is None:
+        return None, None
+    try:
+        with path.open("rb") as src, mmap.mmap(src.fileno(), 0, access=mmap.ACCESS_READ) as data:
+            end = len(data)
+            while (at := data.rfind(b'"turn_context"', 0, end)) >= 0:
+                start = data.rfind(b"\n", 0, at) + 1
+                stop = data.find(b"\n", at, end)
+                line_end = end if stop < 0 else stop
+                end = start
+                try:
+                    event = json.loads(data[start:line_end])
+                except ValueError:  # a partial final record while Codex is still writing
+                    continue
+                if not isinstance(event, dict) or event.get("type") != "turn_context":
+                    continue
+                if since is not None and datetime.fromisoformat(event["timestamp"]).timestamp() < since:
+                    break
+                context = event["payload"]
+                model, effort = context.get("model"), context.get("effort")
+                return (model if isinstance(model, str) and model else None,
+                        effort if isinstance(effort, str) and effort else None)
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        pass
+    return None, None
+
+
+def record_worker_settings(run_dir: Path, thread_id: str | None, started: float) -> dict:
+    """Keep requested settings separate from the settings recorded by the actual worker turn."""
+    path = run_dir / "settings.json"
+    try:
+        settings = json.loads(path.read_bytes())
+    except (OSError, ValueError):
+        settings = {}
+    if (thread_id and settings.get("observed_thread_id") == thread_id
+            and (settings.get("observed_since") or 0) >= started):
+        return settings  # The standalone wrapper already observed this invocation.
+    model, effort = thread_settings(thread_id, since=started)
+    settings.update(model=model, reasoning_effort=effort,
+                    observed_thread_id=thread_id if model or effort else None,
+                    observed_since=started if model or effort else None)
+    path.write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
+    return settings
 
 
 def rollout_usage(rollout: Path, since: datetime | None = None) -> dict[str, int] | None:
@@ -321,6 +379,8 @@ def contract_digest(c: PartContract, design_dir: Path | None = None) -> str:
 
 
 def yaml_from_report(text: str) -> dict[str, Any] | None:
+    import yaml
+
     block = extract_block(text, "yaml") or extract_block(text, "yml")
     if not block:
         return None

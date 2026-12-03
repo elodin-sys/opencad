@@ -1,0 +1,433 @@
+diff --git a/SU2_CFD/include/solvers/CEulerSolver.hpp b/SU2_CFD/include/solvers/CEulerSolver.hpp
+--- a/SU2_CFD/include/solvers/CEulerSolver.hpp
++++ b/SU2_CFD/include/solvers/CEulerSolver.hpp
+@@ -1202,6 +1202,8 @@
+     return AverageTurboVelocity[valMarker][valSpan];
+   }
+ 
++  static void TurboRingCheckpoint(CSolver* flow, CGeometry* geometry, CConfig* config, const char* directory, bool load);
++
+   /*!
+    * \brief Provide the average density at the boundary of interest.
+    * \param[in] val_marker - bound marker.
+diff --git a/SU2_CFD/src/drivers/CMultizoneDriver.cpp b/SU2_CFD/src/drivers/CMultizoneDriver.cpp
+--- a/SU2_CFD/src/drivers/CMultizoneDriver.cpp
++++ b/SU2_CFD/src/drivers/CMultizoneDriver.cpp
+@@ -25,6 +25,8 @@
+  * License along with SU2. If not, see <http://www.gnu.org/licenses/>.
+  */
+ 
++#include <cstdlib>
++#include "../../include/solvers/CEulerSolver.hpp"
+ #include "../../include/drivers/CMultizoneDriver.hpp"
+ #include "../../include/definition_structure.hpp"
+ #include "../../../Common/include/interface_interpolation/CInterpolator.hpp"
+@@ -289,6 +291,14 @@
+ 
+   for (iZone = 0; iZone < nZone; iZone++) {
+     config_container[iZone]->SetOuterIter(0ul);
++  }
++
++  if (const char* dir = std::getenv("SU2_RING_READ")) {
++    for (unsigned short zone=0; zone<nZone; ++zone)
++      CEulerSolver::TurboRingCheckpoint(solver_container[zone][INST_0][MESH_0][FLOW_SOL],
++        geometry_container[zone][INST_0][MESH_0], config_container[zone], dir, true);
++    // No rank enters either direction of the transfer until every local roster validated.
++    SU2_MPI::Barrier(SU2_MPI::GetComm());
+   }
+ 
+   /*--- Loop over the number of outer iterations ---*/
+diff --git a/SU2_CFD/src/integration/CMultiGridIntegration.cpp b/SU2_CFD/src/integration/CMultiGridIntegration.cpp
+--- a/SU2_CFD/src/integration/CMultiGridIntegration.cpp
++++ b/SU2_CFD/src/integration/CMultiGridIntegration.cpp
+@@ -25,6 +25,7 @@
+  * License along with SU2. If not, see <http://www.gnu.org/licenses/>.
+  */
+ 
++#include "../../include/solvers/sst_k_checkpoint.hpp"
+ #include "../../include/integration/ComputeLinSysResRMS.hpp"
+ #include "../../include/integration/CMultiGridIntegration.hpp"
+ #include "../../../Common/include/parallelization/omp_structure.hpp"
+@@ -365,10 +366,15 @@
+ 
+   /*--- Computes primitive variables and gradients in the finest mesh (useful for the next solver (turbulence) and output ---*/
+ 
++  if (RunTime_EqSystem == RUNTIME_FLOW_SYS && sst_k_checkpoint::writer())
++    sst_k_checkpoint::begin_write(geometry[iZone][iInst][MESH_0], solver_container[iZone][iInst][MESH_0], config[iZone]);
+   solver_container[iZone][iInst][MESH_0][Solver_Position]->Preprocessing(geometry[iZone][iInst][MESH_0],
+                                                                          solver_container[iZone][iInst][MESH_0],
+                                                                          config[iZone], MESH_0, NO_RK_ITER,
+                                                                          RunTime_EqSystem, true);
++  if (RunTime_EqSystem == RUNTIME_FLOW_SYS && sst_k_checkpoint::writer())
++    sst_k_checkpoint::end_write(geometry[iZone][iInst][MESH_0],
++                                solver_container[iZone][iInst][MESH_0], config[iZone]);
+ 
+   /*--- Compute non-dimensional parameters and the convergence monitor ---*/
+ 
+diff --git a/SU2_CFD/src/output/COutput.cpp b/SU2_CFD/src/output/COutput.cpp
+--- a/SU2_CFD/src/output/COutput.cpp
++++ b/SU2_CFD/src/output/COutput.cpp
+@@ -25,7 +25,10 @@
+  * License along with SU2. If not, see <http://www.gnu.org/licenses/>.
+  */
+ 
++#include "../../include/solvers/sst_k_checkpoint.hpp"
+ #include <iostream>
++#include <cstdlib>
++#include "../../include/solvers/CEulerSolver.hpp"
+ #include <csignal>
+ 
+ #include "../../../Common/include/geometry/CGeometry.hpp"
+@@ -864,6 +867,11 @@
+      * the partitioned and sorted data stored in the data sorters. ---*/
+ 
+     WriteToFile(config, geometry, VolumeFiles[iFile]);
++    if (VolumeFiles[iFile] == OUTPUT_TYPE::RESTART_BINARY) {
++      if (sst_k_checkpoint::writer()) sst_k_checkpoint::store(geometry,solver_container,config);
++      if (const char* dir = std::getenv("SU2_RING_WRITE"))
++        CEulerSolver::TurboRingCheckpoint(solver_container[FLOW_SOL], geometry, config, dir, false);
++    }
+ 
+     /*--- Write any additonal files defined in the child class ----*/
+ 
+diff --git a/SU2_CFD/src/solvers/CEulerSolver.cpp b/SU2_CFD/src/solvers/CEulerSolver.cpp
+--- a/SU2_CFD/src/solvers/CEulerSolver.cpp
++++ b/SU2_CFD/src/solvers/CEulerSolver.cpp
+@@ -26,6 +26,16 @@
+  */
+ 
+ #include "../../include/solvers/CEulerSolver.hpp"
++#include <cmath>
++#include <cstdint>
++#include <cstdio>
++#include <cstdlib>
++#include <fstream>
++#include <iomanip>
++#include <limits>
++#include <locale>
++#include <sstream>
++#include <vector>
+ #include "../../include/variables/CNSVariable.hpp"
+ #include "../../../Common/include/toolboxes/geometry_toolbox.hpp"
+ #include "../../../Common/include/toolboxes/printing_toolbox.hpp"
+@@ -8875,6 +8885,116 @@
+ 
+     nodes->SetPrimVar(iPoint, GetFluidModel());
+     nodes->SetSecondaryVar(iPoint, GetFluidModel());
++  }
++}
++
++// A small, opt-in engineering hook for passive, steady, 3-D, two-zone RANS/SST restarts.
++// The host binds every rank's bytes to both volume files, solver, mesh and case inputs.
++void CEulerSolver::TurboRingCheckpoint(CSolver* flow, CGeometry* geo, CConfig* cfg, const char* directory, bool load) {
++  const auto fatal = [](const string& why) { SU2_MPI::Error("Turbo ring checkpoint: "+why, CURRENT_FUNCTION); };
++  if (geo->GetnDim() != 3 || geo->GetnZone() != 2 || !cfg->GetBoolTurbomachinery() || cfg->GetTime_Domain() ||
++      cfg->GetKind_Solver() != MAIN_SOLVER::RANS || cfg->GetKind_Turb_Model() != TURB_MODEL::SST ||
++      (load && !(cfg->GetRestart() || cfg->GetRestart_Flow()))) fatal("unsupported solver or checkpoint mode");
++  // MAIN_SOLVER::RANS is the compressible CNSSolver (derived from CEulerSolver).
++  auto* native = static_cast<CEulerSolver*>(flow);
++  if (std::getenv("SU2_RING_READ") && std::getenv("SU2_RING_WRITE")) fatal("choose one checkpoint role");
++  const char* token = std::getenv("SU2_RING_EPOCH");
++  const string epoch = token ? token : "";
++  if (epoch.size() != 64 || epoch.find_first_not_of("0123456789abcdef") != string::npos || !*directory)
++    fatal("invalid bundle epoch or directory");
++
++  const auto zone = cfg->GetiZone();
++  const auto ranks = SU2_MPI::GetSize();
++  const auto rank = SU2_MPI::GetRank();
++  const string file = string(directory) + "/z" + std::to_string(zone) + "-r" + std::to_string(rank) + ".bin";
++  const auto nSpan = cfg->GetnSpanWiseSections();
++  std::ostringstream layout;
++  layout.imbue(std::locale::classic());
++  layout << "S2RING01 " << epoch << ' ' << zone << ' ' << rank << ' ' << ranks << ' ' << nSpan << '\n';
++  std::vector<su2double*> fields;
++  for (unsigned short m = 0; m < geo->GetnMarker(); ++m) {
++    if (!cfg->GetMarker_All_Turbomachinery(m)) continue;
++    const auto flag = cfg->GetMarker_All_TurbomachineryFlag(m);
++    if (flag != INFLOW && flag != OUTFLOW) fatal("invalid turbo marker flag");
++    if (geo->GetnSpanWiseSections(flag) != nSpan) fatal("unsupported unequal local span layouts");
++    const string tag = cfg->GetMarker_All_TagBound(m);
++    if (tag.find_first_of("\r\n ") != string::npos) fatal("unsupported marker tag");
++    layout << tag << ' ' << m << ' ' << flag << '\n';
++    for (unsigned short i = 0; i <= nSpan; ++i) {
++      if (i != nSpan) {
++        // Local ownership and global IDs govern which rank's regenerated marker layout is admissible.
++        layout << std::hexfloat << SU2_TYPE::GetValue(geo->GetSpanWiseValue(flag)[i]) << ' ';
++        for (unsigned long j = 0; j < geo->GetnVertexSpan(m,i); ++j) {
++          const auto id = geo->turbovertex[m][i][j]->GetNode();
++          if (geo->nodes->GetDomain(id)) layout << geo->nodes->GetGlobalIndex(id) << ',';
++        }
++        layout << '\n';
++      }
++      // The ordinary native transfer reads these first eight channels in this exact order.
++      fields.push_back(&native->AverageDensity[m][i]); fields.push_back(&native->AveragePressure[m][i]);
++      for (unsigned short d = 0; d < 3; ++d) fields.push_back(&native->AverageTurboVelocity[m][i][d]);
++      fields.push_back(&native->AverageNu[m][i]); fields.push_back(&native->AverageKine[m][i]); fields.push_back(&native->AverageOmega[m][i]);
++      // An old seed/fallback is written before the axial backflow clamp. Preserve it separately.
++      fields.push_back(&native->OldAverageDensity[m][i]); fields.push_back(&native->OldAveragePressure[m][i]);
++      for (unsigned short d = 0; d < 3; ++d) fields.push_back(&native->OldAverageTurboVelocity[m][i][d]);
++      for (unsigned short d = 0; d < 3; ++d) fields.push_back(&native->AverageVelocity[m][i][d]);
++    }
++  }
++  layout << "DATA " << fields.size() << '\n';
++  const string header = layout.str();
++  // The pinned passive Linux executable and host bundle reader share IEEE binary64 little-endian.
++  const std::uint16_t endian = 1;
++  if (*reinterpret_cast<const unsigned char*>(&endian) != 1 || sizeof(double) != 8 ||
++      !std::numeric_limits<double>::is_iec559) fatal("unsupported binary representation");
++  std::vector<double> values(fields.size());
++  const auto bytes = static_cast<std::streamsize>(values.size()*sizeof(double));
++  auto checksum = [&]() {
++    std::uint64_t h = UINT64_C(14695981039346656037);
++    auto add = [&](const unsigned char* p, size_t n) {
++      for (size_t i=0; i<n; ++i) { h ^= p[i]; h *= UINT64_C(1099511628211); }
++    };
++    add(reinterpret_cast<const unsigned char*>(header.data()), header.size());
++    add(reinterpret_cast<const unsigned char*>(values.data()), static_cast<size_t>(bytes));
++    return h;
++  };
++  if (load) {
++    std::uint64_t expected = 0;
++    std::ifstream input(file, std::ios::binary);
++    string got(header.size(), '\0');
++    if (!input.read(&got[0], static_cast<std::streamsize>(got.size())) || got != header ||
++        (bytes && !input.read(reinterpret_cast<char*>(values.data()), bytes)) ||
++        !input.read(reinterpret_cast<char*>(&expected), sizeof(expected)) || expected != checksum() ||
++        input.peek() != std::char_traits<char>::eof() || input.bad()) fatal("incomplete, stale or different local layout: "+file);
++    for (auto x: values) if (!std::isfinite(x)) fatal("nonfinite ring");
++    for (size_t k=0; k<fields.size(); ++k) *fields[k] = values[k];
++    for (size_t k=0; k<fields.size(); ++k) values[k] = SU2_TYPE::GetValue(*fields[k]);
++    if (checksum() != expected) fatal("installed values differ from checkpoint");
++    const char* auditDir = std::getenv("SU2_RING_RECEIPTS");
++    if (!auditDir || !*auditDir) fatal("restore requires a fresh receipt directory");
++    const string proof = string(auditDir)+"/read-z"+std::to_string(zone)+"-r"+std::to_string(rank)+".txt";
++    std::ifstream previous(proof);
++    if (previous.good()) fatal("restore receipt already exists");
++    std::ofstream done(proof);done.imbue(std::locale::classic());
++    done << epoch << ' ' << zone << ' ' << rank << ' ' << ranks << ' ' << fields.size() << ' '
++         << std::hex << std::setw(16) << std::setfill('0') << expected << '\n';
++    done.close();
++    if (!done) fatal("could not write restore receipt");
++  } else {
++    // A capture directory is exclusively created for one completed pair. Never recycle an older rank file.
++    std::ifstream existing(file, std::ios::binary);
++    if (existing.good()) fatal("rank checkpoint already exists: "+file);
++    for (size_t k=0; k<fields.size(); ++k) {
++      values[k] = SU2_TYPE::GetValue(*fields[k]);
++      if (!std::isfinite(values[k])) fatal("nonfinite ring");
++    }
++    const string temp = file+".partial";
++    std::ofstream out(temp, std::ios::binary | std::ios::trunc);
++    out.write(header.data(), static_cast<std::streamsize>(header.size()));
++    if (bytes) out.write(reinterpret_cast<const char*>(values.data()), bytes);
++    const auto signature = checksum();
++    out.write(reinterpret_cast<const char*>(&signature), sizeof(signature));
++    out.close();
++    if (!out || std::rename(temp.c_str(), file.c_str())) fatal("incomplete write: "+file);
+   }
+ }
+ 
+diff --git a/SU2_CFD/src/solvers/CNSSolver.cpp b/SU2_CFD/src/solvers/CNSSolver.cpp
+--- a/SU2_CFD/src/solvers/CNSSolver.cpp
++++ b/SU2_CFD/src/solvers/CNSSolver.cpp
+@@ -25,6 +25,7 @@
+  * License along with SU2. If not, see <http://www.gnu.org/licenses/>.
+  */
+ 
++#include "../../include/solvers/sst_k_checkpoint.hpp"
+ #include "../../include/solvers/CNSSolver.hpp"
+ #include "../../include/variables/CNSVariable.hpp"
+ #include "../../../Common/include/toolboxes/printing_toolbox.hpp"
+@@ -136,6 +137,7 @@
+ 
+   const TURB_MODEL turb_model = config->GetKind_Turb_Model();
+   const bool tkeNeeded = (turb_model == TURB_MODEL::SST);
++  auto* const k_window = sst_k_checkpoint::scalar_window(this);
+ 
+   AD::StartNoSharedReading();
+ 
+@@ -161,6 +163,10 @@
+     /*--- Compressible flow, primitive variables nDim+5, (T, vx, vy, vz, P, rho, h, c, lamMu, eddyMu, ThCond, Cp) ---*/
+ 
+     auto* ns_nodes = static_cast<CNSVariable*>(nodes);
++    if (k_window) {
++      if (k_window->replacement) turb_ke = k_window->replacement[iPoint];
++      k_window->actual[iPoint] = SU2_TYPE::GetValue(turb_ke);
++    }
+     bool physical = ns_nodes->SetPrimVar(iPoint, eddy_visc, turb_ke, GetFluidModel());
+     ns_nodes->SetSecondaryVar(iPoint, GetFluidModel());
+ 
+diff --git a/SU2_CFD/src/solvers/CTurbSolver.cpp b/SU2_CFD/src/solvers/CTurbSolver.cpp
+--- a/SU2_CFD/src/solvers/CTurbSolver.cpp
++++ b/SU2_CFD/src/solvers/CTurbSolver.cpp
+@@ -25,6 +25,7 @@
+  * License along with SU2. If not, see <http://www.gnu.org/licenses/>.
+  */
+ 
++#include "../../include/solvers/sst_k_checkpoint.hpp"
+ #include "../../include/solvers/CTurbSolver.hpp"
+ #include "../../../Common/include/parallelization/omp_structure.hpp"
+ #include "../../../Common/include/toolboxes/geometry_toolbox.hpp"
+@@ -185,8 +186,10 @@
+ 
+   /*--- For turbulent+species simulations the solver Pre-/Postprocessing is done by the species solver. ---*/
+   if (config->GetKind_Species_Model() == SPECIES_MODEL::NONE && config->GetKind_Trans_Model() == TURB_TRANS_MODEL::NONE) {
++    if (sst_k_checkpoint::reader()) sst_k_checkpoint::begin_read(geometry[MESH_0],solver[MESH_0],config);
+     solver[MESH_0][FLOW_SOL]->Preprocessing(geometry[MESH_0], solver[MESH_0], config, MESH_0, NO_RK_ITER,
+                                             RUNTIME_FLOW_SYS, false);
++    if (sst_k_checkpoint::reader()) sst_k_checkpoint::end_read(geometry[MESH_0],solver[MESH_0],config);
+     solver[MESH_0][TURB_SOL]->Postprocessing(geometry[MESH_0], solver[MESH_0], config, MESH_0);
+   }
+ 
+diff --git a/SU2_CFD/include/solvers/sst_k_checkpoint.hpp b/SU2_CFD/include/solvers/sst_k_checkpoint.hpp
+new file mode 100644
+--- /dev/null
++++ b/SU2_CFD/include/solvers/sst_k_checkpoint.hpp
+@@ -0,0 +1,147 @@
++#pragma once
++// Isolated, passive steady-RANS restart study. No state allocated or IO when both switches are absent.
++#include "CNSSolver.hpp"
++#include "../../../Common/include/geometry/CGeometry.hpp"
++#include <array>
++#include <algorithm>
++#include <cstdint>
++#include <cmath>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <limits>
++#include <string>
++#include <vector>
++
++namespace sst_k_checkpoint {
++using U = std::uint64_t;
++using Header = std::array<U,13>;
++constexpr U basis=14695981039346656037ull, prime=1099511628211ull;
++inline void require(bool ok,const char* msg) { if(!ok) SU2_MPI::Error(std::string("SST k checkpoint: ")+msg,CURRENT_FUNCTION); }
++inline U extend(U h,const void* p,size_t n) {
++  const auto* s=static_cast<const unsigned char*>(p);
++  while(n--!=0) { h^=*s++; h*=prime; }
++  return h;
++}
++inline const char* writer(){ static const char* p=std::getenv("OPENCAD_SST_K_WRITE"); return p; }
++inline const char* reader(){ static const char* p=std::getenv("OPENCAD_SST_K_READ"); return p; }
++inline std::string epoch(){
++  const char* v=std::getenv("OPENCAD_SST_K_EPOCH"); const std::string s=v?v:"";
++  require(s.size()==64 && s.find_first_not_of("0123456789abcdef")==std::string::npos,"invalid native epoch");return s;
++}
++inline std::string filename(const char* dir,U z,const char* kind,const char* ext){
++  require(dir && *dir,"missing packet path");
++  return std::string(dir)+"/"+kind+"-z"+std::to_string(z)+"-r"+std::to_string(SU2_MPI::GetRank())+ext;
++}
++inline void supported(CGeometry* geo,const CConfig* cfg) {
++  const U one=1; const auto* nt=std::getenv("OMP_NUM_THREADS");
++  require(sizeof(double)==8 && sizeof(U)==8 && *reinterpret_cast<const unsigned char*>(&one)==1,"little-endian binary64 only");
++  require((writer()!=nullptr)!=(reader()!=nullptr),"choose exactly one native role");
++  require(nt && std::string(nt)=="1" && (!cfg->GetTime_Domain()) && geo->GetnZone()==2 &&
++    (geo->GetnDim()==2 || geo->GetnDim()==3) && cfg->GetiZone()<2 && cfg->GetTimeIter()==0 && cfg->GetInnerIter()==0 &&
++    cfg->GetKind_Solver()==MAIN_SOLVER::RANS && cfg->GetKind_Turb_Model()==TURB_MODEL::SST &&
++    cfg->GetKind_Species_Model()==SPECIES_MODEL::NONE && cfg->GetKind_Trans_Model()==TURB_TRANS_MODEL::NONE &&
++    cfg->GetnMGLevels()==0 && !cfg->GetContinuous_Adjoint() && !cfg->GetDiscrete_Adjoint(),"unsupported steady solver or phase");
++}
++struct Slot {
++  CSolver* flow=nullptr; Header head{}; std::vector<double> k; bool ready=false,finished=false;
++};
++struct Window {
++  CSolver* flow=nullptr; double* actual=nullptr; const double* replacement=nullptr; unsigned int calls=0;
++};
++inline std::array<Slot,2> slots{};
++inline Window window{};
++inline std::vector<double> read_actual;
++inline bool neutral=false;
++inline std::string mode() {
++  auto* p=std::getenv("OPENCAD_SST_K_MODE");std::string v=p?p:"";require(v=="identity"||v=="prior_k","missing explicit read role");return v;
++}
++inline Header current(CGeometry* geo,CSolver** sol,const CConfig* cfg,bool accepted) {
++  const auto n=geo->GetnPoint(),owned=geo->GetnPointDomain(); const auto dim=geo->GetnDim();
++  Header h{{cfg->GetiZone(),U(SU2_MPI::GetRank()),U(SU2_MPI::GetSize()),U(dim),U(n),U(owned),
++            cfg->GetOuterIter(),cfg->GetInnerIter(),cfg->GetTimeIter(),basis,basis,basis,0}};
++  require(owned>0 && owned<=n && sol[FLOW_SOL] && sol[TURB_SOL],"invalid owned equation structure");
++  for(unsigned long i=0;i<n;++i) {
++    U id=geo->nodes->GetGlobalIndex(i);h[9]=extend(h[9],&id,sizeof(id));
++    if(!accepted || i>=owned)continue;
++    for(unsigned short j=0;j<dim+2;++j) {
++      double v=SU2_TYPE::GetValue(sol[FLOW_SOL]->GetNodes()->GetSolution(i,j));
++      require(std::isfinite(v),"nonfinite accepted gas");h[10]=extend(h[10],&v,sizeof(v));
++    }
++    for(unsigned short j=0;j<2;++j) {
++      double v=SU2_TYPE::GetValue(sol[TURB_SOL]->GetNodes()->GetSolution(i,j));
++      require(std::isfinite(v) && v>=0.,"inadmissible accepted SST state");h[11]=extend(h[11],&v,sizeof(v));
++    }
++  }
++  return h;
++}
++inline void begin_write(CGeometry* g,CSolver** sol,CConfig* c) {
++  if(!writer())return;
++  supported(g,c);auto& s=slots[c->GetiZone()];
++  require(window.flow==nullptr && !s.ready && !s.finished,"multiple or unsealed gas refreshes in single-checkpoint experiment");
++  s.head=current(g,sol,c,false);s.flow=sol[FLOW_SOL];s.k.assign(g->GetnPoint(),std::numeric_limits<double>::quiet_NaN());
++  window={s.flow,s.k.data(),nullptr,0};
++}
++inline Window* scalar_window(CSolver* flow){
++  if(window.flow==nullptr)return nullptr;
++  require(window.flow==flow && ++window.calls==1,"unexpected or repeated gas primitive sweep");return &window;
++}
++inline void end_write(CGeometry* g, CSolver** sol, CConfig* c){
++  if(!writer())return;
++  auto& s=slots[c->GetiZone()];require(window.calls==1 && window.flow==s.flow,"missing actual native k use");window={};
++  for(double k:s.k)require(std::isfinite(k)&&k>=0.,"invalid recorded historical scalar");
++  // The ordinary gas primitive pass has returned, including any physicality fallback.
++  // Bind that actual accepted conserved gas, before the SST solve, to the written state.
++  const auto refresh=current(g,sol,c,true);
++  require(std::equal(s.head.begin(),s.head.begin()+10,refresh.begin()),"state/partition changed during gas refresh");
++  s.head[10]=refresh[10];
++  s.ready=true;
++}
++inline void store(CGeometry* g,CSolver** sol,CConfig* c) {
++  if(!writer())return;
++  supported(g,c);auto& s=slots[c->GetiZone()];auto h=current(g,sol,c,true);
++  require(s.ready && !s.finished && s.flow==sol[FLOW_SOL] && std::equal(h.begin(),h.begin()+11,s.head.begin()),"checkpoint departed from captured state or schedule");
++  h[12]=extend(basis,s.k.data(),s.k.size()*sizeof(double));s.head=h;
++  const std::string name=filename(writer(),h[0],"k",".bin"),part=name+".partial", e=epoch();
++  std::FILE* exists=std::fopen(name.c_str(),"rb");if(exists){std::fclose(exists);require(false,"stale writer shard");}
++  auto* out=std::fopen(part.c_str(),"wbx");require(out,"failed exclusive checkpoint creation");
++  require(std::fwrite("SSTK0001",1,8,out)==8 && std::fwrite(e.data(),1,64,out)==64 &&
++          std::fwrite(h.data(),sizeof(U),h.size(),out)==h.size() && std::fwrite(s.k.data(),sizeof(double),s.k.size(),out)==s.k.size(),"short checkpoint write");
++  require(std::fclose(out)==0 && std::rename(part.c_str(),name.c_str())==0,"checkpoint commit failed");s.finished=true;
++}
++inline void begin_read(CGeometry* g,CSolver** sol,CConfig* c){
++  if(!reader())return;
++  supported(g,c);auto& s=slots[c->GetiZone()];require(!s.finished && !s.ready && window.flow==nullptr,"repeated read scope");
++  const auto original=current(g,sol,c,true);const auto name=filename(reader(),c->GetiZone(),"k",".bin"),e=epoch();
++  auto* in=std::fopen(name.c_str(),"rb");require(in,"missing native checkpoint");
++  std::array<char,8> magic{};std::array<char,64> other{};Header h{};
++  require(std::fread(magic.data(),1,8,in)==8 && std::memcmp(magic.data(),"SSTK0001",8)==0 &&
++          std::fread(other.data(),1,64,in)==64 && std::memcmp(e.data(),other.data(),64)==0 &&
++          std::fread(h.data(),sizeof(U),h.size(),in)==h.size(),"wrong packet edition or epoch");
++  require(std::equal(original.begin(),original.begin()+6,h.begin()) && h[6]==0 && h[7]==0 && h[8]==0 &&
++          std::equal(original.begin()+9,original.begin()+12,h.begin()+9),"rank geometry or accepted original gas/SST mismatch");
++  s.k.resize(g->GetnPoint());require(std::fread(s.k.data(),sizeof(double),s.k.size(),in)==s.k.size() &&
++        std::fgetc(in)==EOF && !std::ferror(in) && std::fclose(in)==0 && extend(basis,s.k.data(),s.k.size()*8)==h[12],"incomplete or corrupt payload");
++  for(double k:s.k)require(std::isfinite(k)&&k>=0.,"invalid stored scalar");
++  s.head=h;s.flow=sol[FLOW_SOL];neutral=mode()=="identity";read_actual.assign(s.k.size(),std::numeric_limits<double>::quiet_NaN());
++  window={s.flow,read_actual.data(),neutral?nullptr:s.k.data(),0};
++}
++inline void end_read(CGeometry* g,CSolver** sol,CConfig* c){
++  if(!reader())return;
++  auto& s=slots[c->GetiZone()];require(window.flow==s.flow && window.calls==1,"historical k not consumed in expected primitive sweep");window={};
++  const auto h=current(g,sol,c,true);require(std::equal(h.begin()+9,h.begin()+12,s.head.begin()+9),"primitive fallback or native SST state was altered");
++  U current_k=basis;
++  for(unsigned long i=0;i<g->GetnPoint();++i){
++    const double k=SU2_TYPE::GetValue(sol[TURB_SOL]->GetNodes()->GetSolution(i,0));
++    require(std::isfinite(read_actual[i]) && read_actual[i]>=0. && std::memcmp(&read_actual[i],neutral?&k:&s.k[i],sizeof(k))==0,"native gas did not consume exact selected scalar");
++    current_k=extend(current_k,&k,sizeof(k));
++  }
++  const U consumed=extend(basis,read_actual.data(),read_actual.size()*8);const auto e=epoch(),name=filename(std::getenv("OPENCAD_SST_K_ACK"),h[0],"ack",".txt");
++  auto* f=std::fopen(name.c_str(),"wx");require(f,"stale or missing role receipt directory");
++  require(std::fprintf(f,"SSTKACK1 %s %s %llu %llu %llu %llu %llu %016llx %016llx %016llx %016llx %016llx %016llx\n",
++      e.c_str(),mode().c_str(),(unsigned long long)h[0],(unsigned long long)h[1],(unsigned long long)h[2],
++      (unsigned long long)h[4],(unsigned long long)h[5],(unsigned long long)h[9],(unsigned long long)h[10],(unsigned long long)h[11],
++      (unsigned long long)s.head[12],(unsigned long long)current_k,(unsigned long long)consumed)>0 && std::fclose(f)==0,"read receipt failed");
++  s.finished=true;
++}
++} // namespace sst_k_checkpoint

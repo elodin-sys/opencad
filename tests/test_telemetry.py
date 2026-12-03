@@ -63,6 +63,12 @@ def test_turn_rows_alerts_and_summary(tmp_path: Path, capsys):
     assert row["reasoning_share"] == 0.75 and not row["over_budget"]
     assert row["usd"] == 21.8 and row["price_card"] == "gpt-6-astra-fast-short-2026-10-14"
     assert "codex context" in capsys.readouterr().out
+    codex.metrics["reasoning_effort"] = "ultra"
+    for model in ("gpt-6.2-astra", ""):
+        codex.model = model
+        unpriced = telemetry.turn_data(codex, budget_s=900)
+        assert unpriced["reasoning_effort"] == "ultra"
+        assert unpriced["usd"] is None and unpriced["price_card"] is None
     telemetry.record(
         "stage",
         "demo",

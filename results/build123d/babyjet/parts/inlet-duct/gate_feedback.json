@@ -1,0 +1,880 @@
+{
+  "ok": true,
+  "summary": {
+    "pass": 11,
+    "fail": 0,
+    "not_applicable": 1
+  },
+  "passed": [
+    "contract_provenance",
+    "envelope",
+    "mass_properties",
+    "features",
+    "export_agreement",
+    "edit_robustness",
+    "source_hygiene",
+    "export_integrity",
+    "traceability",
+    "evidence_separation",
+    "independence"
+  ],
+  "failed": [],
+  "not_applicable": [
+    "reference_fidelity"
+  ],
+  "tier_a_failed": [],
+  "retryable_failed": [],
+  "tiers": {
+    "A": "design feasibility / interpretation: fix the contract or the model",
+    "B": "model consistency: reconcile before trusting the part",
+    "C": "artifact truth: fix inputs or generation; never auto-fixed"
+  },
+  "gates": [
+    {
+      "id": "contract_provenance",
+      "tier": "A",
+      "title": "Contract validates; stated/measured sources resolve to bundle files; no blocking open questions; interfaces pinned by checks",
+      "ok": true,
+      "evidence": [
+        "designs/babyjet/parts/inlet-duct/contract.yaml: 22 parameters {'stated': 15, 'derived': 7}; sources unresolved {}; unanchored 0",
+        "open questions: 6 (blocking []); interfaces 4, unenforced [] (fails only for release_status prototype)"
+      ],
+      "failure_means": "the contract is not a usable specification",
+      "knob": "re-run /initialize-cad with better sources, or resolve the blocking question",
+      "details": {
+        "provenance": {
+          "stated": 15,
+          "derived": 7
+        },
+        "soft_values": 0,
+        "open_questions": [
+          "Changed (revision 1, reviewer notes): Added one CAD-only flangeOuterDiameter +2 mm regeneration check because the evaluator fails an empty edit list as 0/0. The nominal diameter remains 130 mm. The exact added annulus gives volume increase pi/4*(132^2-130^2)*5 = 2057.743188101 mm3, with 5% numerical tolerance and bbox size delta [2,2,0] within the existing 0.1 mm tolerance. The edit evaluator requires one valid solid and preserves the undriven bore, inlet rim, overallLength, bolt and tap interface checks; inletRim plus overallLength pins the mating plane at z=35 although its area grows. No sweep, infeasible delta, performance expectation or hardware-release requirement is added; nominal geometry, safety limits and physical milestone are unchanged.",
+          "Which documented ambient-service polymer grade and fabrication process will be used, with evidence that the load-carrying 4 mm wall is substantially solid and sound? Density is unselected; no mass claim is made.",
+          "Which purchased M4 bolts, lengths, washers and locknuts will be selected, and do their heads/washers, seating, access and clamp loads suit the flange with its nominal 1.75 mm outer hole-edge ligament?",
+          "What are the actual front support-clamp dimensions and loads near z=-45, and can it support the tube without bore distortion?",
+          "The exported stator-duct and assembly must confirm bore coaxiality and zero-overlap contact at z35; hardware must demonstrate at least 2.0 mm cold rotor-tip gap through a full turn after clamping and alignment. These remain unverified.",
+          "What fittings, sealing and protected tubing route will keep both taps flush and route upstream around the guard-band front at z=-30 without an assumed containment penetration? External tubing and hardware are not dimensioned here."
+        ],
+        "unresolved_sources": {},
+        "unanchored_sources": [],
+        "blocking_questions": [],
+        "unenforced_interfaces": [],
+        "interface_checks": [
+          "matingFace",
+          "commonBore",
+          "flangeOutside",
+          "flangeAxialThickness",
+          "flangeSection",
+          "boltHole45",
+          "boltHole135",
+          "boltHole225",
+          "boltHole315",
+          "inletRim",
+          "inletSection",
+          "overallLength",
+          "tapPositiveX",
+          "tapNegativeX",
+          "tapSection",
+          "tapMeridian",
+          "tubeOutside",
+          "supportSection"
+        ]
+      }
+    },
+    {
+      "id": "envelope",
+      "tier": "A",
+      "title": "Bounding box of the exported STEP equals the contract envelope",
+      "ok": true,
+      "evidence": [
+        "results/build123d/babyjet/parts/inlet-duct/inspect.json bbox.max_error = 0.0 (tol 0.1)",
+        "results/build123d/babyjet/parts/inlet-duct/verify.json engine bbox.max_error = 0.0"
+      ],
+      "failure_means": "the part is the wrong size, position, or orientation",
+      "knob": "fix the frame/parameters in the model (worker correction) or a mis-read dimension in the contract",
+      "details": {
+        "inspect": {
+          "expected_min": [
+            -65.0,
+            -65.0,
+            -60.0
+          ],
+          "expected_max": [
+            65.0,
+            65.0,
+            35.0
+          ],
+          "measured_min": [
+            -65.0,
+            -65.0,
+            -60.0
+          ],
+          "measured_max": [
+            65.0,
+            65.0,
+            35.0
+          ],
+          "max_error": 0.0,
+          "tolerance": 0.1,
+          "ok": true
+        },
+        "engine": {
+          "expected_min": [
+            -65.0,
+            -65.0,
+            -60.0
+          ],
+          "expected_max": [
+            65.0,
+            65.0,
+            35.0
+          ],
+          "measured_min": [
+            -65.0,
+            -65.0,
+            -60.0
+          ],
+          "measured_max": [
+            65.0,
+            65.0,
+            35.0
+          ],
+          "max_error": 0.0,
+          "tolerance": 0.1,
+          "ok": true
+        }
+      }
+    },
+    {
+      "id": "mass_properties",
+      "tier": "A",
+      "title": "Volume, surface area and centre of mass within contract tolerance (independent STEP measurement)",
+      "ok": true,
+      "evidence": [
+        "results/build123d/babyjet/parts/inlet-duct/inspect.json volume = 146306.325 vs 146306.325032",
+        "results/build123d/babyjet/parts/inlet-duct/inspect.json surface_area = 75000.8159 vs 75000.815855",
+        "results/build123d/babyjet/parts/inlet-duct/inspect.json center_of_mass = [-0.0, -0.0, -7.8794] vs [0.0, 0.0, -7.879422549]"
+      ],
+      "failure_means": "material is missing or extra somewhere, or a feature is mis-placed",
+      "knob": "worker correction with the measured deltas; or a wrong analytic expectation in the contract",
+      "details": {
+        "volume": {
+          "declared": true,
+          "expected": 146306.325032,
+          "measured": 146306.325,
+          "error": 0.0,
+          "band": 1463.0633,
+          "ok": true
+        },
+        "surface_area": {
+          "declared": true,
+          "expected": 75000.815855,
+          "measured": 75000.8159,
+          "error": 0.0,
+          "band": 750.0082,
+          "ok": true
+        },
+        "center_of_mass": {
+          "declared": true,
+          "expected": [
+            0.0,
+            0.0,
+            -7.879422549
+          ],
+          "measured": [
+            -0.0,
+            -0.0,
+            -7.8794
+          ],
+          "errors": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "tolerance": 0.1,
+          "ok": true
+        }
+      }
+    },
+    {
+      "id": "features",
+      "tier": "A",
+      "title": "Every required feature, section, named face, cylinder axis, plane, dimension, body, clearance, passage, wall, gear and symmetry check verified on the STEP",
+      "ok": true,
+      "evidence": [
+        "results/build123d/babyjet/parts/inlet-duct/inspect.json features: 5/5 ok; failed required []; failed optional []; unverified []",
+        "sections failed []; faces failed []; cylinders failed []; planes failed []; dimensions failed []",
+        "multi-body/interior checks: all ok or none declared"
+      ],
+      "failure_means": "a hole, wall, cavity, channel, face or declared mirror is missing or in the wrong place",
+      "knob": "worker correction naming the failed feature and its probe evidence",
+      "details": {
+        "failed_required": [],
+        "failed_optional": [],
+        "unverified": [],
+        "sections_failed": [],
+        "faces_failed": [],
+        "cylinders_failed": [],
+        "planes_failed": [],
+        "dimensions_failed": [],
+        "multibody_failed": {
+          "solids": [],
+          "clearances": [],
+          "passages": [],
+          "thickness": [],
+          "probes": [],
+          "cylinder_counts": [],
+          "gears": [],
+          "meshes": []
+        },
+        "symmetry_failed": [],
+        "cylinders": {
+          "commonBore": {
+            "found": true,
+            "axis_offset": 0.0,
+            "axis_tolerance": 0.05,
+            "radius_error": 0.0,
+            "ok": true
+          },
+          "tubeOutside": {
+            "found": true,
+            "axis_offset": 0.0,
+            "axis_tolerance": 0.05,
+            "radius_error": 0.0,
+            "ok": true
+          },
+          "flangeOutside": {
+            "found": true,
+            "axis_offset": 0.0,
+            "axis_tolerance": 0.05,
+            "radius_error": 0.0,
+            "ok": true
+          },
+          "boltHole45": {
+            "found": true,
+            "axis_offset": 5.62721137192265e-13,
+            "axis_tolerance": 0.05,
+            "radius_error": 0.0,
+            "ok": true
+          },
+          "boltHole135": {
+            "found": true,
+            "axis_offset": 9.408897872710444e-12,
+            "axis_tolerance": 0.05,
+            "radius_error": 0.0,
+            "ok": true
+          },
+          "boltHole225": {
+            "found": true,
+            "axis_offset": 1.3294286866167261e-11,
+            "axis_tolerance": 0.05,
+            "radius_error": 0.0,
+            "ok": true
+          },
+          "boltHole315": {
+            "found": true,
+            "axis_offset": 9.408897872710444e-12,
+            "axis_tolerance": 0.05,
+            "radius_error": 0.0,
+            "ok": true
+          },
+          "tapPositiveX": {
+            "found": true,
+            "axis_offset": 0.0,
+            "axis_tolerance": 0.05,
+            "radius_error": 0.0,
+            "ok": true
+          },
+          "tapNegativeX": {
+            "found": true,
+            "axis_offset": 0.0,
+            "axis_tolerance": 0.05,
+            "radius_error": 0.0,
+            "ok": true
+          }
+        },
+        "interfaces": {
+          "matingFace": {
+            "ok": true,
+            "kind": "face"
+          },
+          "commonBore": {
+            "ok": true,
+            "kind": "cylinder"
+          },
+          "flangeOutside": {
+            "ok": true,
+            "kind": "cylinder"
+          },
+          "flangeAxialThickness": {
+            "ok": true,
+            "kind": "dimension"
+          },
+          "flangeSection": {
+            "ok": true,
+            "kind": "section"
+          },
+          "boltHole45": {
+            "ok": true,
+            "kind": "cylinder"
+          },
+          "boltHole135": {
+            "ok": true,
+            "kind": "cylinder"
+          },
+          "boltHole225": {
+            "ok": true,
+            "kind": "cylinder"
+          },
+          "boltHole315": {
+            "ok": true,
+            "kind": "cylinder"
+          },
+          "inletRim": {
+            "ok": true,
+            "kind": "face"
+          },
+          "inletSection": {
+            "ok": true,
+            "kind": "section"
+          },
+          "overallLength": {
+            "ok": true,
+            "kind": "dimension"
+          },
+          "tapPositiveX": {
+            "ok": true,
+            "kind": "cylinder"
+          },
+          "tapNegativeX": {
+            "ok": true,
+            "kind": "cylinder"
+          },
+          "tapSection": {
+            "ok": true,
+            "kind": "section"
+          },
+          "tapMeridian": {
+            "ok": true,
+            "kind": "section"
+          },
+          "tubeOutside": {
+            "ok": true,
+            "kind": "cylinder"
+          },
+          "supportSection": {
+            "ok": true,
+            "kind": "section"
+          }
+        }
+      }
+    },
+    {
+      "id": "reference_fidelity",
+      "tier": "A",
+      "title": "Deviation from the reference model within the contract band (when a reference exists)",
+      "ok": null,
+      "evidence": [
+        "results/build123d/babyjet/parts/inlet-duct/inspect.json deviation.p95 = None hausdorff = None silhouette_iou_min = None",
+        "declared band: none"
+      ],
+      "failure_means": "the reconstruction departs from the measured reference beyond the declared band",
+      "knob": "compare silhouettes; fix the contract measurement or the model",
+      "details": {
+        "deviation": {
+          "declared": false,
+          "ok": null
+        },
+        "not_applicable": true
+      }
+    },
+    {
+      "id": "export_agreement",
+      "tier": "B",
+      "title": "Engine, STEP (OpenCascade) and STL (trimesh) volumes agree",
+      "ok": true,
+      "evidence": [
+        "results/build123d/babyjet/parts/inlet-duct/inspect.json agreement engine=146306.32503208937 step=146306.3250320874 stl=146290.7460794899 (rel tol 0.01; independent=False)",
+        "results/build123d/babyjet/parts/inlet-duct/inspect.json agreement.manifold = 146290.74607948997 (Manifold kernel witness, rel vs STEP 0.00010648174365673093; disclosed, not gated)"
+      ],
+      "failure_means": "the exported files do not represent the modelled solid",
+      "knob": "re-export; report an exchange failure if persistent",
+      "details": {
+        "engine": 146306.32503208937,
+        "kcl": 146306.32503208937,
+        "step": 146306.3250320874,
+        "stl": 146290.7460794899,
+        "tolerance_rel": 0.01,
+        "engine_missing": false,
+        "engine_class": "ok",
+        "engine_independent": false,
+        "manifold": 146290.74607948997,
+        "manifold_vs_step_rel": 0.00010648174365673093,
+        "engine_vs_step_rel": 1.352682784304678e-14,
+        "kcl_vs_step_rel": 1.352682784304678e-14,
+        "stl_vs_step_rel": 0.00010648174365712878,
+        "ok": true
+      }
+    },
+    {
+      "id": "edit_robustness",
+      "tier": "B",
+      "title": "Declared parameter edits rebuild with the expected effect, undriven interfaces stay put, sweeps regenerate, infeasible values are refused; baseline re-export hash unchanged",
+      "ok": true,
+      "evidence": [
+        "results/build123d/babyjet/parts/inlet-duct/edit.json 1/1 edit tests ok; restore.ok = True",
+        "sweep 0/0 values; infeasible refused 0/0; interfaces pinned 18"
+      ],
+      "failure_means": "the model is not parametric in the contract's terms, an edit moved an interface it does not own, an impossible value built silently, or the deliverable changed",
+      "knob": "make features derive from the named constants; guard impossible values with asserts",
+      "details": {
+        "tests": [
+          {
+            "parameter": "flangeOuterDiameter",
+            "delta": 2.0,
+            "ok": true,
+            "checks": {
+              "volume_delta": {
+                "expected": 2057.743188101,
+                "measured": 2057.7431881010416,
+                "ok": true
+              },
+              "direction": {
+                "expected": "increase",
+                "measured": "increase",
+                "ok": true
+              },
+              "bbox_delta": {
+                "expected": [
+                  2.0,
+                  2.0,
+                  0.0
+                ],
+                "measured": [
+                  2.0,
+                  2.0,
+                  0.0
+                ],
+                "ok": true
+              },
+              "solid_count": {
+                "expected": 1,
+                "measured": 1,
+                "ok": true
+              },
+              "valid": {
+                "ok": true
+              },
+              "interfaces_preserved": {
+                "preserved": 14,
+                "driven": [
+                  "flangeAxialThickness",
+                  "flangeOutside",
+                  "flangeSection",
+                  "flangeShoulder",
+                  "matingFace"
+                ],
+                "ok": true,
+                "moved": []
+              }
+            },
+            "error": null,
+            "sweep": null,
+            "infeasible": null
+          }
+        ],
+        "restore": {
+          "baseline_sha256": "7900eb641b8357fa5ca24fc620d7f8492bf8651101eac2d153462c8fae094991",
+          "re_export_sha256": "7900eb641b8357fa5ca24fc620d7f8492bf8651101eac2d153462c8fae094991",
+          "ok": true
+        },
+        "sweep": {
+          "values": 0,
+          "passed": 0
+        },
+        "infeasible": {
+          "declared": 0,
+          "refused": 0
+        }
+      }
+    },
+    {
+      "id": "source_hygiene",
+      "tier": "B",
+      "title": "Dialect, units, formatted, lint-clean, named parameters match the contract, asserts present",
+      "ok": true,
+      "evidence": [
+        "results/build123d/babyjet/parts/inlet-duct/verify.json hygiene: dialect=True unit=True legacy=[] params_ok=True asserts=12",
+        "format ok=True lint ok=True"
+      ],
+      "failure_means": "the source is not maintainable as the contract's parametric program",
+      "knob": "worker correction: rename constants, add asserts, format",
+      "details": {
+        "hygiene": {
+          "settings": "build123d",
+          "kcl_version_2": true,
+          "dialect_ok": true,
+          "default_unit_mm": true,
+          "unit_ok": true,
+          "legacy_v1": [],
+          "legacy": [],
+          "imports": [
+            "math",
+            "build123d"
+          ],
+          "forbidden_imports": [],
+          "asserts": 12,
+          "sketch_blocks": 14,
+          "feature_ops": 14,
+          "construction_ops": {
+            "calls": 14,
+            "has_result": true
+          },
+          "parameters": {
+            "boreDiameter": {
+              "found": true,
+              "value": 106.0,
+              "expected": 106.0,
+              "file": "main.py",
+              "ok": true
+            },
+            "tubeOuterDiameter": {
+              "found": true,
+              "value": 114.0,
+              "expected": 114.0,
+              "file": "main.py",
+              "ok": true
+            },
+            "tubeFrontZ": {
+              "found": true,
+              "value": -60.0,
+              "expected": -60.0,
+              "file": "main.py",
+              "ok": true
+            },
+            "flangeFrontZ": {
+              "found": true,
+              "value": 30.0,
+              "expected": 30.0,
+              "file": "main.py",
+              "ok": true
+            },
+            "matingZ": {
+              "found": true,
+              "value": 35.0,
+              "expected": 35.0,
+              "file": "main.py",
+              "ok": true
+            },
+            "flangeOuterDiameter": {
+              "found": true,
+              "value": 130.0,
+              "expected": 130.0,
+              "file": "main.py",
+              "ok": true
+            },
+            "boltHoleDiameter": {
+              "found": true,
+              "value": 4.5,
+              "expected": 4.5,
+              "file": "main.py",
+              "ok": true
+            },
+            "boltPitchDiameter": {
+              "found": true,
+              "value": 122.0,
+              "expected": 122.0,
+              "file": "main.py",
+              "ok": true
+            },
+            "boltCount": {
+              "found": true,
+              "value": 4.0,
+              "expected": 4.0,
+              "file": "main.py",
+              "ok": true
+            },
+            "boltStartAngle": {
+              "found": true,
+              "value": 45.0,
+              "expected": 45.0,
+              "file": "main.py",
+              "ok": true
+            },
+            "boltStepAngle": {
+              "found": true,
+              "value": 90.0,
+              "expected": 90.0,
+              "file": "main.py",
+              "ok": true,
+              "formula": true
+            },
+            "tapDiameter": {
+              "found": true,
+              "value": 2.0,
+              "expected": 2.0,
+              "file": "main.py",
+              "ok": true
+            },
+            "tapZ": {
+              "found": true,
+              "value": -30.0,
+              "expected": -30.0,
+              "file": "main.py",
+              "ok": true
+            },
+            "tapCount": {
+              "found": true,
+              "value": 2.0,
+              "expected": 2.0,
+              "file": "main.py",
+              "ok": true
+            },
+            "tapStartAngle": {
+              "found": true,
+              "value": 0.0,
+              "expected": 0.0,
+              "file": "main.py",
+              "ok": true
+            },
+            "tapStepAngle": {
+              "found": true,
+              "value": 180.0,
+              "expected": 180.0,
+              "file": "main.py",
+              "ok": true,
+              "formula": true
+            },
+            "tubeLength": {
+              "found": true,
+              "value": 95.0,
+              "expected": 95.0,
+              "file": "main.py",
+              "ok": true,
+              "formula": true
+            },
+            "flangeThickness": {
+              "found": true,
+              "value": 5.0,
+              "expected": 5.0,
+              "file": "main.py",
+              "ok": true,
+              "formula": true
+            },
+            "wallThickness": {
+              "found": true,
+              "value": 4.0,
+              "expected": 4.0,
+              "file": "main.py",
+              "ok": true,
+              "formula": true
+            },
+            "flangeOuterLigament": {
+              "found": true,
+              "value": 1.75,
+              "expected": 1.75,
+              "file": "main.py",
+              "ok": true,
+              "formula": true
+            },
+            "rotorTipRadius": {
+              "found": true,
+              "value": 50.0,
+              "expected": 50.0,
+              "file": "main.py",
+              "ok": true
+            },
+            "nominalTipGap": {
+              "found": true,
+              "value": 3.0,
+              "expected": 3.0,
+              "file": "main.py",
+              "ok": true,
+              "formula": true
+            }
+          },
+          "parameters_ok": true,
+          "unused_parameters": {},
+          "lines": 98,
+          "numeric_literals": 54,
+          "source_size": {
+            "lines": 98,
+            "numeric_literals": 54,
+            "max_lines": 4000,
+            "max_literals": 6000,
+            "ok": true
+          },
+          "ok": true
+        },
+        "format": {
+          "ok": true,
+          "findings": []
+        },
+        "lint": {
+          "ok": true,
+          "code": 0,
+          "output": "\u001b[1;32mAll checks passed!\u001b[0m\n"
+        }
+      }
+    },
+    {
+      "id": "export_integrity",
+      "tier": "C",
+      "title": "Deterministic STEP (two exports identical), valid B-rep, expected solid count, watertight STL (solid shells == solids)",
+      "ok": true,
+      "evidence": [
+        "results/build123d/babyjet/parts/inlet-duct/export.json step.deterministic = True sha256 7900eb641b83; stl=present; glb=present",
+        "results/build123d/babyjet/parts/inlet-duct/inspect.json valid = True solids = 1 (expected 1)",
+        "results/build123d/babyjet/parts/inlet-duct/inspect.json mesh watertight = True components = 1 void_shells = 0",
+        "kernel: evaluator OpenCascade, engine_independent = False; manifold witness = 146290.74607948997"
+      ],
+      "failure_means": "the exchange files are not trustworthy deliverables",
+      "knob": "fix the model topology; never ship a non-deterministic or invalid export",
+      "details": {
+        "export": {
+          "step": {
+            "path": "/Users/stdio/dev/opencad/results/build123d/babyjet/parts/inlet-duct/export/babyjet-inlet-duct.step",
+            "sha256": "7900eb641b8357fa5ca24fc620d7f8492bf8651101eac2d153462c8fae094991",
+            "bytes": 90109,
+            "deterministic": true,
+            "second_sha256": "7900eb641b8357fa5ca24fc620d7f8492bf8651101eac2d153462c8fae094991",
+            "determinism_source": "edit restore re-export"
+          },
+          "stl": {
+            "path": "/Users/stdio/dev/opencad/results/build123d/babyjet/parts/inlet-duct/export/babyjet-inlet-duct.stl",
+            "sha256": "0711c11ef86f51816598fb6db84298b95410d01f83a8854a8df280ee811acb7e",
+            "bytes": 144484
+          },
+          "glb": {
+            "path": "/Users/stdio/dev/opencad/results/build123d/babyjet/parts/inlet-duct/export/babyjet-inlet-duct.glb",
+            "sha256": "a29a9768a6b187ecab891957c75645723bdd88854991e4b7147fc7a49e48c317",
+            "bytes": 52636
+          }
+        },
+        "valid": true,
+        "solid_count": {
+          "expected": 1,
+          "measured": 1,
+          "ok": true
+        },
+        "mesh": {
+          "manifold_volume": 146290.74607948997,
+          "faces": 2888,
+          "vertices": 1432,
+          "watertight": true,
+          "components_watertight": [
+            true
+          ],
+          "solids_watertight": true,
+          "winding_consistent": true,
+          "components": 1,
+          "void_shells": 0,
+          "solid_shells": 1,
+          "degenerate_faces": 0,
+          "volume": 146290.7460794899,
+          "surface_area": 74996.24584098013,
+          "bbox_min": [
+            -65.0,
+            -65.0,
+            -60.0
+          ],
+          "bbox_max": [
+            65.0,
+            65.0,
+            35.0
+          ],
+          "center_of_mass": [
+            4.179538729928178e-06,
+            -5.541625925553267e-08,
+            -7.878907779936543
+          ],
+          "open_edges": {
+            "count": 0,
+            "bbox_min": null,
+            "bbox_max": null,
+            "centroid": null
+          }
+        }
+      }
+    },
+    {
+      "id": "traceability",
+      "tier": "C",
+      "title": "Every stage JSON present with tool versions, git head, worker thread ids, engine-call ledger; no --allow-errors",
+      "ok": true,
+      "evidence": [
+        "stages present: {'plan': True, 'model': True, 'verify': True, 'export': True, 'inspect': True, 'edit': True}",
+        "model thread 01a1a547-8dff-7000-8e8a-e7def1eda529; engine versions ['0.12.0']; engine calls 3; allow-errors used: False"
+      ],
+      "failure_means": "a headline number cannot be traced to evidence",
+      "knob": "re-run the missing stage; never hand-edit stage JSONs",
+      "details": {
+        "stages_present": {
+          "plan": true,
+          "model": true,
+          "verify": true,
+          "export": true,
+          "inspect": true,
+          "edit": true
+        },
+        "engine_calls_total": 3,
+        "allow_errors": false,
+        "engine_versions": [
+          "0.12.0"
+        ],
+        "zoo_versions": [
+          "0.12.0"
+        ]
+      }
+    },
+    {
+      "id": "evidence_separation",
+      "tier": "C",
+      "title": "Contract agreement, reference agreement and physical validation are reported as separate verdicts",
+      "ok": true,
+      "evidence": [
+        "results/build123d/babyjet/parts/inlet-duct/inspect.json carries contract checks (volume/bbox/features) and a separate deviation block (reference = None)",
+        "release_status = prototype; physical validation: not performed"
+      ],
+      "failure_means": "a CAD match is being presented as engineering or experimental validation",
+      "knob": "keep verdict categories separate in the report",
+      "details": {
+        "release_status": "prototype",
+        "physical_validation": "not performed"
+      }
+    },
+    {
+      "id": "independence",
+      "tier": "C",
+      "title": "The source is editable construction: no import of reference geometry, construction ops present, no traced geometry",
+      "ok": true,
+      "evidence": [
+        "results/build123d/babyjet/parts/inlet-duct/verify.json hygiene.forbidden_imports = [] construction_ops = {'calls': 14, 'has_result': True} lines = 98"
+      ],
+      "failure_means": "the deliverable is a re-export or a trace of the reference, not a design",
+      "knob": "rebuild from construction with dimensions as parameters; the reference is for scoring only",
+      "details": {
+        "imports": [
+          "math",
+          "build123d"
+        ],
+        "construction_ops": {
+          "calls": 14,
+          "has_result": true
+        },
+        "sketch_blocks": 14,
+        "feature_ops": 14,
+        "source_size": {
+          "lines": 98,
+          "numeric_literals": 54,
+          "max_lines": 4000,
+          "max_literals": 6000,
+          "ok": true
+        }
+      }
+    }
+  ],
+  "retry": {
+    "attempted": false
+  }
+}

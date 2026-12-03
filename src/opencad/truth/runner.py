@@ -16,21 +16,21 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Self
 
 import yaml
 
 from opencad import initialize
+from opencad.backends.registry import current_id, get
 from opencad.contract import ContractError, check_bundle, load_contract, publish_bundle, stage_bundle
 from opencad.io import dump_json, load_json, utc_now
 from opencad.orchestrator import Ctx, PipelineError
-from opencad.backends.registry import current_id, get
-from opencad.paths import DESIGNS, design_dir, part_dir
+from opencad.paths import DESIGNS, REPO_ROOT, design_dir, part_dir
 from opencad.paths import results_dir as results_of
 from opencad.reference.mesh import ingest
 from opencad.reference.profile import ingest_profile
-from opencad.truth.manifest import CaseManifest, case_dir
 from opencad.truth import scorer
+from opencad.truth.manifest import CaseManifest, case_dir
 from opencad.worker import EXIT_WORKER_PENDING, WorkerPending, orders
 
 VAULT = Path(os.environ.get("OPENCAD_VAULT", Path.home() / ".cache" / "opencad-vault"))
@@ -127,7 +127,7 @@ class Sequester:
         self._holder_id = f"{os.getpid()}-{time.time_ns()}"
 
     @classmethod
-    def attach(cls, case_id: str, dst: Path) -> "Sequester":
+    def attach(cls, case_id: str, dst: Path) -> Self:
         if Path(dst).exists():
             return cls(case_id, Path(dst), consume_pending=True)
         if (case_dir(case_id) / "manifest.yaml").exists():
@@ -192,7 +192,7 @@ class Sequester:
         if self.dst.exists() and not any(self.dst.iterdir()):
             self.dst.rmdir()
 
-    def __enter__(self) -> "Sequester":
+    def __enter__(self) -> Self:
         def _enter(state: dict[str, Any]) -> dict[str, Any]:
             self._move_into_vault()
             if self._consume_pending and state.get("pending", 0) > 0:
@@ -205,7 +205,7 @@ class Sequester:
         self._with_state(_enter)
         return self
 
-    def __exit__(self, *exc: Any) -> None:
+    def __exit__(self, *exc: object) -> None:
         if not self.dst.exists():
             return
 
@@ -346,6 +346,9 @@ def run_case(
 ) -> dict[str, Any]:
     """resume_from: 'publish' takes designs/.staging-<design>; 'blockout' keeps a published design; 'pipeline' also keeps the blockout;
     'retry' keeps the modelled part and its thread (re-verify, gates, bounded retry). `cont` continues an attempt a worker handback interrupted."""
+    from opencad.truth.policy import assert_holdout_access
+
+    assert_holdout_access(case_id, REPO_ROOT)
     arm = next((a for a in m.arms if a.id == arm_id), None)
     if arm is None:
         raise PipelineError(f"arm {arm_id} not in manifest {case_id}")
@@ -689,7 +692,7 @@ def _score_into(entry: dict[str, Any], case_id: str, m: CaseManifest, arm_id: st
             }
             entry["stage_reached"] = "scored"
             t["ok"] = card["verdict"] == "PASS"
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 -- a scorer failure is attempt evidence and must restore the vault
             entry["score_error"] = f"{type(e).__name__}: {e}"
 
 
@@ -828,6 +831,6 @@ def _finish(case_id: str, entry: dict[str, Any], t0: float) -> dict[str, Any]:
             telemetry.attempt_data(case_id, str(entry.get("arm")), entry, design),
             results_dir=results_of(design),
         )
-    except Exception as e:  # telemetry never fails an attempt
+    except Exception as e:  # noqa: BLE001 -- telemetry is best-effort and never fails an otherwise complete attempt
         print(f"[telemetry] attempt row not written: {e!r}", flush=True)
     return entry

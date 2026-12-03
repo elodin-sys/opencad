@@ -1,0 +1,91 @@
+version: 1
+policy: >-
+  A quarantined benchmark's performance outputs may not be downloaded, opened,
+  transcribed, scored, or included in worker briefs until a frozen method is
+  released against this registry.
+
+benchmarks:
+  rotor-67:
+    title: NASA Rotor 67 transonic compressor rotor
+    status: scheduled
+    selected: "2026-11-01"
+    selection_basis: >-
+      Same compressor physics family as Rotor 37, public geometry and measurements,
+      and no numerical performance output has been opened during OpenCAD method
+      development. Prior mentions were governance-only candidate selection.
+    repository_audit:
+      design_or_truth_files_present: false
+      numerical_output_seen: false
+      mentions_before_quarantine: candidate name and governance only
+    forbidden_until_release:
+      - performance maps
+      - radial performance profiles
+      - score thresholds
+      - reference-derived settings
+    schedule:
+      note: >-
+        Scheduled is still quarantined: policy.assert_holdout_access refuses every status but released, and
+        evidence.untouched_benchmark counts only a released row. Scheduling records which method freeze the blind test
+        will run on; it opens, downloads and transcribes nothing.
+      scheduled_at: "2026-12-02"
+      method_freeze_sha256: 6393bfddf04cd25591334dc8be9acdae04bd4f93ccd547ef73ff2f7bb0fbd9f7
+      rescheduled_from:
+        - method_freeze_sha256: 1ac7680df71c322d41e4554921885db62a1a39f701136665427c1f9bf23541f4
+          scheduled_at: "2026-12-02"
+          reason: >-
+            The hashed path keys moved from docs/cfd-priors.yaml and
+            docs/validation-policy.yaml to cfd/. The file bytes behind those
+            hashes were unchanged. The freeze stays unfrozen and no release
+            is enrolled.
+        - method_freeze_sha256: 74d07003200bae89626a5caa0ba08fe8bcac1d00c5c3886cf26a49af697a7897
+          scheduled_at: "2026-11-28"
+          reason: >-
+            The unfrozen freeze's file hashes had drifted (14 of 23 files, including the
+            installed OpenGrid extension, SU2 adapter, measurement operators and clearance golden).
+            Rehashed in place, still unfrozen, with no release. See the calibration log entry
+            pipeline/method-freeze-2026-12-02.
+        - method_freeze_sha256: 4afec0e37ba098057e68e097d0d5dcba78d3589a0d1ce21e95dd9b44388db9fd
+          scheduled_at: "2026-11-25"
+          reason: >-
+            D123: order 111's convergence controls (rotor-37 amendment 2, stage-35 combined amendment 5) rebuilt the
+            freeze; truth/calibration-log.yaml rotor-37 attempt 24 and stage-35 attempt 11
+        - method_freeze_sha256: 334888924d5f306717998d9b829873756a6d8816951d989135f50103601da71a
+          scheduled_at: "2026-11-26"
+          reason: D131 records the validated 368-core route. See Rotor 37 calibration attempt 25 and Stage 35 attempt 12.
+      method_freeze_record: cfd/method-freeze.json
+      opengrid_build: a9da045fc08b778130834adf8caeaa0b6de7f8d8c2ae7c86db4cfd1fe29833eb
+      frozen_at_schedule: false
+      blockers_at_schedule:
+        - policy_status
+        - every_required_prediction_resolved
+        - exact_measurement_operator
+        - independent_solver_converged
+      expected_rekey: >-
+        policy_status clears only when cfd/validation-policy.yaml says status adopted (policy.confidence_blockers),
+        and that file and its hash (identities.policy) are inside the freeze, so adoption moves freeze_sha256 once.
+        The re-keyed freeze is acceptable for release only if a diff against method_freeze_sha256's record shows
+        that line and identities.policy as the only changes; the row then records the new hash here as
+        adopted_freeze_sha256 before release.
+      release_when: >-
+        cfd/method-freeze.json reports frozen true with adopted_freeze_sha256 (or method_freeze_sha256 if the
+        policy was adopted before this row was scheduled), all other files and identities unchanged and the
+        evidence keys all true. Then, in one edit and before any Rotor 67 source is fetched: status released,
+        released_at, release_freeze_sha256 equal to that hash, and repository_audit re-run. Any other change to
+        freeze_sha256 before release re-schedules this row against the new hash, with the reason in
+        truth/calibration-log.yaml; the row is never released against a hash it was not scheduled on.
+      adopted_freeze_sha256: null
+      until_release:
+        - no Rotor 67 geometry, measurement, map or profile file downloaded or opened
+        - no designs/rotor-67, truth/cases/rotor-67 or results tree, and no truth run or score of rotor-67
+        - no worker brief, setting or threshold that names a Rotor 67 value
+        - the M9 calibration entries and validation envelope are recorded on the development cases only
+      audit_at_schedule:
+        sources_downloaded: false
+        design_or_truth_files_present: false
+        numerical_output_seen: false
+        basis: >-
+          order 101: no path named rotor-67 under designs/, truth/cases/ or results/; the name appears only in
+          governance text (this registry, GUIDE, MILESTONES, the policy and evidence tests, the stage-35
+          attempt 7 calibration note, validation-envelope.md, the shadow summaries' untouched_benchmark detail)
+    release_freeze_sha256: null
+    released_at: null

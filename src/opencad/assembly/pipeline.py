@@ -20,13 +20,16 @@ from opencad.assembly import AsmCtx, AssemblyError
 from opencad.backends.registry import current_id
 from opencad.io import dump_json, dump_stage, load_json, utc_now
 from opencad.paths import ASSEMBLY_FILE, DESIGNS, RESULTS_BASE, design_dir, parts_root, results_root
+from opencad.sim.monitor import lifecycle
 from opencad.worker import WorkerPending, orders, state
 
 ORDER = ["draft", "parts", "assemble", "verify", "kinematics", "domains", "simulate", "gates", "report"]
 EVALUATOR = ("verify", "kinematics", "domains", "simulate")
 MAX_CORRECTIONS = int(os.environ.get("OPENCAD_ASM_CORRECTIONS", "2"))
 ARTIFACTS = {"parts": ["parts.json"], "assemble": ["assemble.json"], "verify": ["verify.json", "export"], "kinematics": ["kinematics.json"],
-             "domains": ["domains.json", "boundaries"], "simulate": ["simulate.json", "sim"], "gates": ["gate_feedback.json"],
+             "domains": ["domains.json", "boundaries"],
+             "simulate": ["simulate.json", "sim", "compressor-map.json", "compressor-map.csv", "map.html", "calibration.json"],
+             "gates": ["gate_feedback.json"],
              "report": ["report.md", "report.html", "handoff", "package"]}
 
 
@@ -47,6 +50,8 @@ class Driver:
                     self.announced.add(str(o.dir))
                     line = orders.next_line(o)
                     print(line, flush=True)
+                    lifecycle(o.dir.parent.parent, f"worker:{o.part}/{o.role}", "worker_pending", role=o.role, model=o.model,
+                              budget_s=o.budget_s, order=str(o.dir), progress=f"waiting for {o.role} worker")
                     self.session.event(self.lane, "next", order=json.loads(line.split(" ", 1)[1]))
                 if len(fresh) > 1:
                     self.session.say(f"== {len(fresh)} independent turns: launch them all at once ==")
@@ -95,14 +100,29 @@ def run_evaluator(actx: AsmCtx, stage: str) -> dict[str, Any]:
     fn = {"verify": verify.run, "kinematics": kinematics.run, "domains": domains.run, "simulate": simulate.run}[stage]
     print(f"== {stage} ({actx.name}) ==", flush=True)
     t0 = time.time()
+    data: dict[str, Any] | None = None
+    interrupted: str | None = None
+    lifecycle(actx.results_dir, f"stage:{actx.name}", stage, progress=f"{stage} running")
     try:
         data = fn(actx)
-    except Exception as e:  # tooling failure: recorded, never masked as a design verdict
+    except Exception as e:  # noqa: BLE001 -- any tooling exception is evidence recorded as a failed evaluator stage
         import traceback
 
         data = {"ok": False, "error": f"tooling exception: {e!r}", "traceback": traceback.format_exc()[-3000:]}
+    except BaseException as e:
+        interrupted = f"{type(e).__name__}: {e}"[:300]
+        raise
+    finally:
+        elapsed = time.time() - t0
+        row = telemetry.stage_data(stage, elapsed, data.get("ok") if data else False, None)
+        if interrupted:
+            row.update(interrupted=True, interruption=interrupted)
+        telemetry.record("stage", actx.name, row, results_dir=actx.results_dir)
+        lifecycle(actx.results_dir, f"stage:{actx.name}", f"{stage}_complete" if data is not None else f"{stage}_interrupted",
+                  ok=data.get("ok") if data else False, elapsed_s=round(elapsed, 1),
+                  progress=interrupted or f"{stage} {'complete' if data is not None else 'interrupted'}")
+    assert data is not None
     actx.write_stage(stage, data)
-    telemetry.record("stage", actx.name, telemetry.stage_data(stage, time.time() - t0, data.get("ok"), None), results_dir=actx.results_dir)
     print(f"{stage}: {'ok' if data.get('ok') else 'FAILED'} in {time.time() - t0:.1f} s" + (f" ({data['error'][:300]})" if data.get("error") else ""), flush=True)
     return data
 

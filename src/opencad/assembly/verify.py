@@ -36,13 +36,13 @@ def match(solids: list[Any], expected: dict[str, Any]) -> dict[str, int]:
     """Greedy lowest-cost assignment: volume mismatch plus COM distance over the assembly diagonal."""
     if not solids or not expected:
         return {}
-    props = [brep.volume_props(s) for s in solids]
+    props = [brep.mass_props(s) for s in solids]
     lo = np.min([brep.bbox(s)[0] for s in solids], axis=0)
     hi = np.max([brep.bbox(s)[1] for s in solids], axis=0)
     diag = float(np.linalg.norm(hi - lo)) or 1.0
     cands = []
     for name, shape in expected.items():
-        ep = brep.volume_props(shape)
+        ep = brep.mass_props(shape)
         for i, p in enumerate(props):
             vol_rel = abs(p["volume"] - ep["volume"]) / abs(ep["volume"]) if ep["volume"] else 1.0
             if vol_rel > VOLUME_MATCH_MAX_REL:
@@ -57,6 +57,16 @@ def match(solids: list[Any], expected: dict[str, Any]) -> dict[str, int]:
         out[name] = i
         used.add(i)
     return out
+
+
+def _agreement_volumes(expected: Any, measured: Any, limit: float) -> dict[str, Any]:
+    """Gauss-Kronrod volumes to 1e-7, or a twentieth of a tighter limit: as fast as the adaptive rule and, unlike it or fixed-order
+    Gauss, bounded on B-spline bodies."""
+    precision = min(1e-7, limit / 20)
+    ev, ee = brep.precise_volume(expected, precision)
+    mv, me = brep.precise_volume(measured, precision)
+    rel = abs(mv - ev) / ev if ev else float("inf")
+    return {"expected": ev, "measured": mv, "relative": rel, "method": "gauss-kronrod", "estimated_errors": [ee, me]}
 
 
 def _fluid_matches(actx: AsmCtx, solids: list[Any], used: set[int]) -> dict[str, int]:
@@ -93,7 +103,9 @@ def _compound(shapes: list[Any]):
 
 def clearances(actx: AsmCtx, bodies: dict[str, Any]) -> dict[str, Any]:
     out = {}
-    for cl in actx.contract.acceptance.clearances:
+    total = len(actx.contract.acceptance.clearances)
+    for index, cl in enumerate(actx.contract.acceptance.clearances, 1):
+        print(f"[assembly verify] clearance {index}/{total}: {cl.name}", flush=True)
         sides = []
         for side, other in ((cl.a, cl.b), (cl.b, cl.a)):
             if side == "all":
@@ -105,6 +117,10 @@ def clearances(actx: AsmCtx, bodies: dict[str, Any]) -> dict[str, Any]:
             continue
         out[cl.name] = {**geo.clearance(sides[0], sides[1], min_gap=cl.min_gap, max_gap=cl.max_gap, interference_tol=cl.interference_tolerance),
                         "a": cl.a, "b": cl.b}
+        print(
+            f"[assembly verify] clearance {index}/{total}: {cl.name} {'ok' if out[cl.name].get('ok') else 'FAIL'}",
+            flush=True,
+        )
     return out
 
 
@@ -123,7 +139,7 @@ def mass(actx: AsmCtx, bodies: dict[str, Any]) -> dict[str, Any]:
         if rho is None:
             missing.append(name)
             continue
-        vp = brep.volume_props(shape)
+        vp = brep.mass_props(shape)
         m = rho * vp["volume"] * 1e-9
         total += m
         moment += m * np.asarray(vp["center_of_mass"])
@@ -193,9 +209,11 @@ def evaluate(actx: AsmCtx, out_dir: Path) -> dict[str, Any]:
     t0 = time.time()
     try:
         engine = actx.backend.engine
+        print("[assembly verify] building STEP/STL without runner analysis", flush=True)
         built = (getattr(engine, "build_assembly", None) or engine.build)(actx.entry, analyze=False, step=step, stl=stl)
         res["program_executes"] = built.get("step") is not None
         res["build_s"] = round(time.time() - t0, 2)
+        print(f"[assembly verify] build complete in {res['build_s']} s", flush=True)
     except Exception as e:  # a program that does not execute is the model's failure, recorded with its error
         return {**res, "ok": False, "program_executes": False, "error": f"{type(e).__name__}: {e}"[:4000]}
     if not step.exists():
@@ -224,15 +242,22 @@ def evaluate(actx: AsmCtx, out_dir: Path) -> dict[str, Any]:
         write_step(s, bodies_dir / f"{name}.step", name)
     agree: dict[str, Any] = {}
     acc = actx.contract.acceptance
-    for name, exp in expected.items():
+    total_agreements = len(expected)
+    for agreement_index, (name, exp) in enumerate(expected.items(), 1):
+        print(f"[assembly verify] agreement {agreement_index}/{total_agreements}: {name}", flush=True)
         if name not in bodies:
             agree[name] = {"ok": False, "error": "no exported solid matches this body (volume within 5 %)"}
             continue
-        ev, mv = brep.volume_props(exp)["volume"], brep.volume_props(bodies[name])["volume"]
-        vol_rel = abs(mv - ev) / ev if ev else float("inf")
-        haus = assembly_agree._hausdorff(bodies[name], exp)
+        volumes = _agreement_volumes(exp, bodies[name], acc.agreement_volume_rel)
+        ev, mv, vol_rel = volumes["expected"], volumes["measured"], volumes["relative"]
+        haus = assembly_agree._hausdorff(bodies[name], exp, acc.agreement_hausdorff)
         agree[name] = {"ok": vol_rel <= acc.agreement_volume_rel and haus <= acc.agreement_hausdorff, "volume_expected": ev, "volume_measured": mv,
-                       "volume_rel": vol_rel, "volume_rel_max": acc.agreement_volume_rel, "hausdorff_mm": haus, "hausdorff_max_mm": acc.agreement_hausdorff}
+                       "volume_rel": vol_rel, "volume_rel_max": acc.agreement_volume_rel, "volume_method": volumes["method"],
+                       "volume_estimated_errors": volumes["estimated_errors"], "hausdorff_mm": haus, "hausdorff_max_mm": acc.agreement_hausdorff}
+        print(
+            f"[assembly verify] agreement {agreement_index}/{total_agreements}: {name} {'ok' if agree[name]['ok'] else 'FAIL'}",
+            flush=True,
+        )
     for p in actx.contract.parts:
         if p.kind == "derived" and p.placed and p.role != "fluid" and p.name not in bodies:
             agree[p.name] = {"ok": False, "error": "no exported solid is left for this derived body (one solid per body, in the brief's order)"}
@@ -253,7 +278,9 @@ def evaluate(actx: AsmCtx, out_dir: Path) -> dict[str, Any]:
     if declared:
         axes = jm.world_axes(actx.contract, placements) if not missing else {}
         res["declared_joints"] = {n: {"declared": d, "contract_axis": [axes[n][0].tolist(), axes[n][1].tolist()] if n in axes else None} for n, d in declared.items()}
+    print("[assembly verify] static clearances", flush=True)
     res["clearances"] = clearances(actx, bodies)
+    print("[assembly verify] envelope and mass", flush=True)
     res["envelope"] = envelope(actx, shape)
     res["mass"] = mass(actx, bodies)
     parts_ok = [res["format"].get("ok"), res["lint"].get("ok"), res["hygiene"].get("ok"), res["program_executes"], res["placements"]["ok"],

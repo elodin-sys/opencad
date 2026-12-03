@@ -36,16 +36,18 @@ class WorkerPending(Exception):
 
 def dispatch_many(specs: list[dict[str, Any]]) -> list[WorkerResult]:
     """Issue every missing order of a batch before stopping, so independent turns run in parallel; returns results in spec order once all are done."""
-    results: dict[str, WorkerResult] = {}
+    results: list[WorkerResult | None] = [None] * len(specs)
     pending: list[orders.WorkOrder] = []
-    for spec in specs:
+    for index, spec in enumerate(specs):
         try:
-            results[spec["key"]] = dispatch(**spec)
+            results[index] = dispatch(**spec)
         except WorkerPending as wp:
             pending.extend(wp.orders)
     if pending:
         raise WorkerPending(pending[0], pending)
-    return [results[s["key"]] for s in specs]
+    if any(result is None for result in results):
+        raise RuntimeError("worker batch completed without a result for every specification")
+    return [result for result in results if result is not None]
 
 
 def selected_backend() -> str:
@@ -103,7 +105,8 @@ def dispatch(brief: str, *, role: str, key: str, results_dir: Path, part: str, c
                 print(f"[worker] codex budget exhausted ({reason}); {role} turn goes to the Cursor cad-worker", flush=True)
         else:
             r = codex_backend.dispatch(brief, cd=cd, run_dir=run_dir, images=images, read_only=read_only, resume=resume, add_dirs=add_dirs,
-                                       timeout=budget, echo=echo, effort=prof.codex_effort, idle_timeout=prof.codex_idle_s)
+                                       timeout=budget, echo=echo, effort=prof.codex_effort, idle_timeout=prof.codex_idle_s,
+                                       model=None if prof.model == profiles.INHERIT else prof.model)
             r.role = role
             telemetry.record("turn", part, telemetry.turn_data(r, budget_s=budget), results_dir=results_dir)
             if not codex_backend.result_exhausted(r):

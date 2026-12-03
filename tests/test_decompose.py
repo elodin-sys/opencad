@@ -16,6 +16,21 @@ from opencad.worker import orders, state
 from opencad.worker.result import WorkerResult
 
 
+def test_remove_tree_thaws_read_only_worker_evidence(tmp_path: Path):
+    root = tmp_path / "decompose"
+    nested = root / "trial"
+    nested.mkdir(parents=True)
+    evidence = nested / "evidence.json"
+    evidence.write_text("{}")
+    evidence.chmod(0o400)
+    nested.chmod(0o500)
+    root.chmod(0o500)
+
+    decompose.remove_tree(root)
+
+    assert not root.exists()
+
+
 @pytest.fixture(autouse=True)
 def _isolate(monkeypatch, tmp_path: Path):
     monkeypatch.delenv("OPENCAD_WORKER", raising=False)
@@ -401,6 +416,69 @@ def test_compose_probe_reports_breaks_and_overlaps(monkeypatch, tmp_path: Path):
     text = decompose.probe_findings_text(probe)
     assert "step 2 (+boss)" in text and "breaks ['probes/bossVoid']" in text and "fixes ['cylinders/centreHole']" in text
     assert "unavailable" in decompose.probe_findings_text({"steps": [], "aborted": "credits: no credits", "overlaps": []})
+
+
+def test_compose_probe_short_circuits_full_measurement_for_wrong_solid_count(monkeypatch, tmp_path: Path):
+    """Detached high-degree feature solids must not enter unbounded exact mass/surface integration."""
+    from OCP.BRep import BRep_Builder
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
+    from OCP.gp import gp_Pnt
+    from OCP.TopoDS import TopoDS_Compound
+
+    from opencad.geomcheck import brep
+    from opencad.stages import inspect_stage
+
+    ctx = _ctx_with_hole(tmp_path)
+    (ctx.part_dir / "broken.kcl").write_text("export fn g(@body) { return body }\n")
+
+    detached = TopoDS_Compound()
+    builder = BRep_Builder()
+    builder.MakeCompound(detached)
+    builder.Add(detached, _plate(with_hole=False))
+    builder.Add(detached, BRepPrimAPI_MakeBox(gp_Pnt(80, 0, 0), 2, 2, 2).Shape())
+
+    def fake_export(ctx_, kcl: Path, out_dir: Path):
+        i = int(Path(kcl).stem.replace("step", ""))
+        Path(out_dir).mkdir(parents=True, exist_ok=True)
+        return _write_step(_plate(with_hole=False) if i == 0 else detached, Path(out_dir) / f"s{i}.step")
+
+    real_measure = inspect_stage.measure
+    measured_solid_counts: list[int] = []
+
+    def guarded_measure(step, stl, contract, design_dir):
+        count = len(brep.solids(brep.read_step(step)))
+        measured_solid_counts.append(count)
+        assert count == contract.acceptance.solid_count
+        return real_measure(step, stl, contract, design_dir)
+
+    monkeypatch.setattr(decompose, "export_scratch", fake_export)
+    monkeypatch.setattr(inspect_stage, "measure", guarded_measure)
+    probe = decompose.compose_probe(ctx, {"groups": [{"id": "datum", "acceptance": {}}, {"id": "broken", "region": {"min": [0, 0, 0], "max": [100, 50, 10]}}]})
+
+    assert measured_solid_counts == [1]
+    broken = probe["steps"][1]
+    assert broken["solids"] == 2 and broken["volume"] is None and broken["failing"] == ["topology/solid_count"]
+    assert "delta_skipped" in broken and broken["topology_short_circuit"]["expected_solids"] == 1
+    text = decompose.probe_findings_text(probe)
+    assert "volume=skipped" in text and "topology mismatch: 2 solids, expected 1" in text
+
+
+def test_compose_probe_bounds_exact_measurement_and_deltas_for_large_steps(monkeypatch, tmp_path: Path):
+    ctx = _ctx_with_hole(tmp_path)
+    (ctx.part_dir / "large.kcl").write_text("export fn g(@body) { return body }\n")
+
+    def fake_export(ctx_, kcl: Path, out_dir: Path):
+        i = int(Path(kcl).stem.replace("step", ""))
+        Path(out_dir).mkdir(parents=True, exist_ok=True)
+        return _write_step(_plate(with_hole=i == 1), Path(out_dir) / f"s{i}.step")
+
+    monkeypatch.setattr(decompose, "COMPOSE_PROBE_EXACT_MAX_STEP_BYTES", 1)
+    monkeypatch.setattr(decompose, "export_scratch", fake_export)
+    probe = decompose.compose_probe(ctx, {"groups": [{"id": "datum", "acceptance": {}}, {"id": "large", "region": {"min": [0, 0, 0], "max": [60, 40, 4]}}]})
+
+    assert all(s["measurement_short_circuit"]["max_step_bytes"] == 1 for s in probe["steps"])
+    assert probe["steps"][1]["delta_skipped"] and probe["overlaps"] == []
+    assert "large STEP" in decompose.probe_findings_text(probe)
 
 
 def test_compose_probe_bisects_a_nondeterministic_export_to_its_module(monkeypatch, tmp_path: Path):

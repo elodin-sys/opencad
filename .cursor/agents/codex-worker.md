@@ -1,6 +1,6 @@
 ---
 name: codex-worker
-description: Opt-in Codex sub-agent dispatcher. Use only when the user asks for Codex explicitly or for an independent second-opinion review; CAD turns go to `cad-worker` by default. Runs the local Codex CLI (GPT-6 Astra, role-based effort) through .agents/skills/codex-worker and returns its report and thread id.
+description: Opt-in Codex sub-agent dispatcher. Use only when the user asks for Codex explicitly or for an independent second-opinion review; CAD turns go to `cad-worker` by default. Runs the local Codex CLI through .agents/skills/codex-worker with the originating Codex thread's model and effort when available and returns its report and thread id.
 model: inherit
 ---
 

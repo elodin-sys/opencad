@@ -1,0 +1,1355 @@
+{
+  "ok": true,
+  "summary": {
+    "pass": 11,
+    "fail": 0,
+    "not_applicable": 1
+  },
+  "passed": [
+    "contract_provenance",
+    "envelope",
+    "mass_properties",
+    "features",
+    "export_agreement",
+    "edit_robustness",
+    "source_hygiene",
+    "export_integrity",
+    "traceability",
+    "evidence_separation",
+    "independence"
+  ],
+  "failed": [],
+  "not_applicable": [
+    "reference_fidelity"
+  ],
+  "tier_a_failed": [],
+  "retryable_failed": [],
+  "tiers": {
+    "A": "design feasibility / interpretation: fix the contract or the model",
+    "B": "model consistency: reconcile before trusting the part",
+    "C": "artifact truth: fix inputs or generation; never auto-fixed"
+  },
+  "gates": [
+    {
+      "id": "contract_provenance",
+      "tier": "A",
+      "title": "Contract validates; stated/measured sources resolve to bundle files; no blocking open questions; interfaces pinned by checks",
+      "ok": true,
+      "evidence": [
+        "designs/babyjet/parts/stator-duct/contract.yaml: 53 parameters {'stated': 37, 'derived': 16}; sources unresolved {}; unanchored 37",
+        "open questions: 8 (blocking []); interfaces 6, unenforced [] (fails only for release_status prototype)"
+      ],
+      "failure_means": "the contract is not a usable specification",
+      "knob": "re-run /initialize-cad with better sources, or resolve the blocking question",
+      "details": {
+        "provenance": {
+          "stated": 37,
+          "derived": 16
+        },
+        "soft_values": 0,
+        "open_questions": [
+          "Which documented ambient-service polymer, manufacturing process, density and solid-material/perimeter specification will be qualified for the stationary duct, vanes and motor web? No mass claim is possible yet.",
+          "Which catalog motor and mounting hardware match diameter36 housing, diameter6 shaft, PCD25 two-hole pattern and z39 seat, including fit, screw engagement/locking, projection, endplay, bearing loads and attachment access? CAD can proceed; hardware release remains pending.",
+          "Which actual rotor/adapter and fastener envelopes, runout and axial protrusions preserve nominal3 mm shaft,10 mm hub and15.100505 mm blade clearances? Assembly motion checks and measured cold/running allowances remain unverified.",
+          "Which rear clamp/base and flange washers, fasteners and clamp loads fit nearz105 and the1.75 mm flange edge ligament without crushing the polymer or distorting the bore?",
+          "How will flush tap finishing, tubing, leaks, pressure uncertainty and residual-swirl bias be qualified? Geometry supplies ports only; no deswirl or pressure-rise guarantee is made.",
+          "When will the full assembly demonstrate reproducible valid exported solids, one revolute joint and a connected capped external air domain with explicit fluid-only cavity closures? This draft has no STEP, assembly, solver or hardware result.",
+          "Which documented material, retention, inertia, guarding and independent protection evidence will authorize hardware release and powered testing? This bundle is prototype intent only.",
+          "Changed (revision 1, reviewer notes): Corrected only the eight oblique vane-plane area expectations (vane60Plus/Minus, vane120Plus/Minus, vane240Plus/Minus, vane300Plus/Minus) from 621.066968145 to 1242.133936290 mm2 because each evaluator query intentionally sums two symmetric coplanar faces of the opposed 60/240 or 120/300 vane pair. Retained all query normals, locations, tolerances, six-vane material/fusion witnesses, solid/void, section, passage and count checks; all geometry, dimensions, both edit tests and interfaces remain unchanged. This is an M1-CAD selector/expectation reconciliation, not hardware-release or aerodynamic evidence."
+        ],
+        "unresolved_sources": {},
+        "unanchored_sources": [
+          "tubeInnerDiameter",
+          "tubeOuterDiameter",
+          "tubeFrontZ",
+          "tubeRearZ",
+          "flangeOuterDiameter",
+          "flangeRearZ",
+          "flangeHoleDiameter",
+          "flangeHolePcd",
+          "flangeHoleCount",
+          "flangeHolePhase",
+          "vaneCount",
+          "vaneChord",
+          "vaneThickness",
+          "vaneSeedInnerRadius",
+          "vaneSeedOuterRadius",
+          "vanePhase",
+          "carrierOuterDiameter",
+          "carrierRearZ",
+          "webRearZ",
+          "shaftHoleDiameter",
+          "sleeveInnerDiameter",
+          "motorMountHoleDiameter",
+          "motorMountPcd",
+          "motorMountHoleCount",
+          "motorMountPhase",
+          "tapDiameter",
+          "tapZ",
+          "tapCount",
+          "tapPhase",
+          "motorDiameter",
+          "motorLength",
+          "shaftDiameter",
+          "shaftFrontZ",
+          "rotorHubRearZ",
+          "rotorBladeRearZ",
+          "rearSupportZ",
+          "fabricationTolerance"
+        ],
+        "blocking_questions": [],
+        "unenforced_interfaces": [],
+        "interface_checks": [
+          "tubeBore",
+          "flangeFront",
+          "mirrorX",
+          "mirrorY",
+          "flangeRear",
+          "flangeHole1",
+          "flangeHole2",
+          "flangeHole3",
+          "flangeHole4",
+          "motorSeat",
+          "carrierOutside",
+          "sleeveBore",
+          "shaftBore",
+          "motorHole1",
+          "motorHole2",
+          "webAxialThickness",
+          "outletRim",
+          "outletSection",
+          "tapPositive",
+          "tapNegative",
+          "tubeOutside",
+          "rearSupportSection"
+        ]
+      }
+    },
+    {
+      "id": "envelope",
+      "tier": "A",
+      "title": "Bounding box of the exported STEP equals the contract envelope",
+      "ok": true,
+      "evidence": [
+        "results/build123d/babyjet/parts/stator-duct/inspect.json bbox.max_error = 0.0 (tol 0.5)",
+        "results/build123d/babyjet/parts/stator-duct/verify.json engine bbox.max_error = 0.0"
+      ],
+      "failure_means": "the part is the wrong size, position, or orientation",
+      "knob": "fix the frame/parameters in the model (worker correction) or a mis-read dimension in the contract",
+      "details": {
+        "inspect": {
+          "expected_min": [
+            -65.0,
+            -65.0,
+            35.0
+          ],
+          "expected_max": [
+            65.0,
+            65.0,
+            120.0
+          ],
+          "measured_min": [
+            -65.0,
+            -65.0,
+            35.0
+          ],
+          "measured_max": [
+            65.0,
+            65.0,
+            120.0
+          ],
+          "max_error": 0.0,
+          "tolerance": 0.5,
+          "ok": true
+        },
+        "engine": {
+          "expected_min": [
+            -65.0,
+            -65.0,
+            35.0
+          ],
+          "expected_max": [
+            65.0,
+            65.0,
+            120.0
+          ],
+          "measured_min": [
+            -65.0,
+            -65.0,
+            35.0
+          ],
+          "measured_max": [
+            65.0,
+            65.0,
+            120.0
+          ],
+          "max_error": 0.0,
+          "tolerance": 0.5,
+          "ok": true
+        }
+      }
+    },
+    {
+      "id": "mass_properties",
+      "tier": "A",
+      "title": "Volume, surface area and centre of mass within contract tolerance (independent STEP measurement)",
+      "ok": true,
+      "evidence": [
+        "results/build123d/babyjet/parts/stator-duct/inspect.json volume = 160049.739 vs 160049.739023263",
+        "results/build123d/babyjet/parts/stator-duct/inspect.json surface_area = 83709.7584 vs 83709.7584",
+        "results/build123d/babyjet/parts/stator-duct/inspect.json center_of_mass = [-0.0, -0.0, 67.9582] vs [0.0, 0.0, 67.958206835]"
+      ],
+      "failure_means": "material is missing or extra somewhere, or a feature is mis-placed",
+      "knob": "worker correction with the measured deltas; or a wrong analytic expectation in the contract",
+      "details": {
+        "volume": {
+          "declared": true,
+          "expected": 160049.739023263,
+          "measured": 160049.739,
+          "error": 0.0,
+          "band": 8002.487,
+          "ok": true
+        },
+        "surface_area": {
+          "declared": true,
+          "expected": 83709.7584,
+          "measured": 83709.7584,
+          "error": 0.0,
+          "band": 4185.4879,
+          "ok": true
+        },
+        "center_of_mass": {
+          "declared": true,
+          "expected": [
+            0.0,
+            0.0,
+            67.958206835
+          ],
+          "measured": [
+            -0.0,
+            -0.0,
+            67.9582
+          ],
+          "errors": [
+            0.0,
+            0.0,
+            0.0
+          ],
+          "tolerance": 0.5,
+          "ok": true
+        }
+      }
+    },
+    {
+      "id": "features",
+      "tier": "A",
+      "title": "Every required feature, section, named face, cylinder axis, plane, dimension, body, clearance, passage, wall, gear and symmetry check verified on the STEP",
+      "ok": true,
+      "evidence": [
+        "results/build123d/babyjet/parts/stator-duct/inspect.json features: 11/11 ok; failed required []; failed optional []; unverified []",
+        "sections failed []; faces failed []; cylinders failed []; planes failed []; dimensions failed []",
+        "multi-body/interior checks: all ok or none declared",
+        "symmetry mirrorX: max 0.002 mm at (8.8, -64.4, 36.9), p95 0.000 (tol 0.5 / 0.25) [fine STEP tessellation]",
+        "symmetry mirrorY: max 0.000 mm at (-54.6, 0.3, 99.1), p95 0.000 (tol 0.5 / 0.25) [fine STEP tessellation]"
+      ],
+      "failure_means": "a hole, wall, cavity, channel, face or declared mirror is missing or in the wrong place",
+      "knob": "worker correction naming the failed feature and its probe evidence",
+      "details": {
+        "failed_required": [],
+        "failed_optional": [],
+        "unverified": [],
+        "sections_failed": [],
+        "faces_failed": [],
+        "cylinders_failed": [],
+        "planes_failed": [],
+        "dimensions_failed": [],
+        "multibody_failed": {
+          "solids": [],
+          "clearances": [],
+          "passages": [],
+          "thickness": [],
+          "probes": [],
+          "cylinder_counts": [],
+          "gears": [],
+          "meshes": []
+        },
+        "symmetry_failed": [],
+        "cylinders": {
+          "tubeBore": {
+            "found": true,
+            "axis_offset": 0.0,
+            "axis_tolerance": 0.1,
+            "radius_error": 0.0,
+            "ok": true
+          },
+          "tubeOutside": {
+            "found": true,
+            "axis_offset": 0.0,
+            "axis_tolerance": 0.1,
+            "radius_error": 0.0,
+            "ok": true
+          },
+          "flangeOutside": {
+            "found": true,
+            "axis_offset": 0.0,
+            "axis_tolerance": 0.1,
+            "radius_error": 0.0,
+            "ok": true
+          },
+          "carrierOutside": {
+            "found": true,
+            "axis_offset": 0.0,
+            "axis_tolerance": 0.1,
+            "radius_error": 0.0,
+            "ok": true
+          },
+          "shaftBore": {
+            "found": true,
+            "axis_offset": 0.0,
+            "axis_tolerance": 0.1,
+            "radius_error": 0.0,
+            "ok": true
+          },
+          "sleeveBore": {
+            "found": true,
+            "axis_offset": 0.0,
+            "axis_tolerance": 0.1,
+            "radius_error": 0.0,
+            "ok": true
+          },
+          "flangeHole1": {
+            "found": true,
+            "axis_offset": 5.359918831756324e-10,
+            "axis_tolerance": 0.1,
+            "radius_error": 0.0,
+            "ok": true
+          },
+          "flangeHole2": {
+            "found": true,
+            "axis_offset": 5.296643553442772e-10,
+            "axis_tolerance": 0.1,
+            "radius_error": 0.0,
+            "ok": true
+          },
+          "flangeHole3": {
+            "found": true,
+            "axis_offset": 5.232603174466574e-10,
+            "axis_tolerance": 0.1,
+            "radius_error": 0.0,
+            "ok": true
+          },
+          "flangeHole4": {
+            "found": true,
+            "axis_offset": 5.296643553442772e-10,
+            "axis_tolerance": 0.1,
+            "radius_error": 0.0,
+            "ok": true
+          },
+          "motorHole1": {
+            "found": true,
+            "axis_offset": 0.0,
+            "axis_tolerance": 0.1,
+            "radius_error": 0.0,
+            "ok": true
+          },
+          "motorHole2": {
+            "found": true,
+            "axis_offset": 0.0,
+            "axis_tolerance": 0.1,
+            "radius_error": 0.0,
+            "ok": true
+          },
+          "tapPositive": {
+            "found": true,
+            "axis_offset": 0.0,
+            "axis_tolerance": 0.1,
+            "radius_error": 0.0,
+            "ok": true
+          },
+          "tapNegative": {
+            "found": true,
+            "axis_offset": 0.0,
+            "axis_tolerance": 0.1,
+            "radius_error": 0.0,
+            "ok": true
+          }
+        },
+        "interfaces": {
+          "tubeBore": {
+            "ok": true,
+            "kind": "cylinder"
+          },
+          "flangeFront": {
+            "ok": true,
+            "kind": "face"
+          },
+          "mirrorX": {
+            "ok": true,
+            "kind": "symmetry"
+          },
+          "mirrorY": {
+            "ok": true,
+            "kind": "symmetry"
+          },
+          "flangeRear": {
+            "ok": true,
+            "kind": "face"
+          },
+          "flangeHole1": {
+            "ok": true,
+            "kind": "cylinder"
+          },
+          "flangeHole2": {
+            "ok": true,
+            "kind": "cylinder"
+          },
+          "flangeHole3": {
+            "ok": true,
+            "kind": "cylinder"
+          },
+          "flangeHole4": {
+            "ok": true,
+            "kind": "cylinder"
+          },
+          "motorSeat": {
+            "ok": true,
+            "kind": "face"
+          },
+          "carrierOutside": {
+            "ok": true,
+            "kind": "cylinder"
+          },
+          "sleeveBore": {
+            "ok": true,
+            "kind": "cylinder"
+          },
+          "shaftBore": {
+            "ok": true,
+            "kind": "cylinder"
+          },
+          "motorHole1": {
+            "ok": true,
+            "kind": "cylinder"
+          },
+          "motorHole2": {
+            "ok": true,
+            "kind": "cylinder"
+          },
+          "webAxialThickness": {
+            "ok": true,
+            "kind": "dimension"
+          },
+          "outletRim": {
+            "ok": true,
+            "kind": "face"
+          },
+          "outletSection": {
+            "ok": true,
+            "kind": "section"
+          },
+          "tapPositive": {
+            "ok": true,
+            "kind": "cylinder"
+          },
+          "tapNegative": {
+            "ok": true,
+            "kind": "cylinder"
+          },
+          "tubeOutside": {
+            "ok": true,
+            "kind": "cylinder"
+          },
+          "rearSupportSection": {
+            "ok": true,
+            "kind": "section"
+          }
+        }
+      }
+    },
+    {
+      "id": "reference_fidelity",
+      "tier": "A",
+      "title": "Deviation from the reference model within the contract band (when a reference exists)",
+      "ok": null,
+      "evidence": [
+        "results/build123d/babyjet/parts/stator-duct/inspect.json deviation.p95 = None hausdorff = None silhouette_iou_min = None",
+        "declared band: none"
+      ],
+      "failure_means": "the reconstruction departs from the measured reference beyond the declared band",
+      "knob": "compare silhouettes; fix the contract measurement or the model",
+      "details": {
+        "deviation": {
+          "declared": false,
+          "ok": null
+        },
+        "not_applicable": true
+      }
+    },
+    {
+      "id": "export_agreement",
+      "tier": "B",
+      "title": "Engine, STEP (OpenCascade) and STL (trimesh) volumes agree",
+      "ok": true,
+      "evidence": [
+        "results/build123d/babyjet/parts/stator-duct/inspect.json agreement engine=160049.7390232222 step=160049.7390232105 stl=159994.90544444896 (rel tol 0.01; independent=False)",
+        "results/build123d/babyjet/parts/stator-duct/inspect.json agreement.manifold = 159994.90544444908 (Manifold kernel witness, rel vs STEP 0.0003426033625302081; disclosed, not gated)"
+      ],
+      "failure_means": "the exported files do not represent the modelled solid",
+      "knob": "re-export; report an exchange failure if persistent",
+      "details": {
+        "engine": 160049.7390232222,
+        "kcl": 160049.7390232222,
+        "step": 160049.7390232105,
+        "stl": 159994.90544444896,
+        "tolerance_rel": 0.01,
+        "engine_missing": false,
+        "engine_class": "ok",
+        "engine_independent": false,
+        "manifold": 159994.90544444908,
+        "manifold_vs_step_rel": 0.0003426033625302081,
+        "engine_vs_step_rel": 7.310064930446556e-14,
+        "kcl_vs_step_rel": 7.310064930446556e-14,
+        "stl_vs_step_rel": 0.0003426033625309355,
+        "ok": true
+      }
+    },
+    {
+      "id": "edit_robustness",
+      "tier": "B",
+      "title": "Declared parameter edits rebuild with the expected effect, undriven interfaces stay put, sweeps regenerate, infeasible values are refused; baseline re-export hash unchanged",
+      "ok": true,
+      "evidence": [
+        "results/build123d/babyjet/parts/stator-duct/edit.json 2/2 edit tests ok; restore.ok = True",
+        "sweep 0/0 values; infeasible refused 0/0; interfaces pinned 22"
+      ],
+      "failure_means": "the model is not parametric in the contract's terms, an edit moved an interface it does not own, an impossible value built silently, or the deliverable changed",
+      "knob": "make features derive from the named constants; guard impossible values with asserts",
+      "details": {
+        "tests": [
+          {
+            "parameter": "flangeOuterDiameter",
+            "delta": 2.0,
+            "ok": true,
+            "checks": {
+              "volume_delta": {
+                "expected": 2057.743188101,
+                "measured": 2057.7431881010125,
+                "ok": true
+              },
+              "direction": {
+                "expected": "increase",
+                "measured": "increase",
+                "ok": true
+              },
+              "bbox_delta": {
+                "expected": [
+                  2.0,
+                  2.0,
+                  0.0
+                ],
+                "measured": [
+                  2.0,
+                  2.0,
+                  0.0
+                ],
+                "ok": true
+              },
+              "solid_count": {
+                "expected": 1,
+                "measured": 1,
+                "ok": true
+              },
+              "valid": {
+                "ok": true
+              },
+              "interfaces_preserved": {
+                "preserved": 20,
+                "driven": [
+                  "flangeAxialThickness",
+                  "flangeFront",
+                  "flangeOutside",
+                  "flangeRear"
+                ],
+                "ok": true,
+                "moved": []
+              }
+            },
+            "error": null,
+            "sweep": null,
+            "infeasible": null
+          },
+          {
+            "parameter": "vaneThickness",
+            "delta": 0.5,
+            "ok": true,
+            "checks": {
+              "volume_delta": {
+                "expected": 1863.619305737,
+                "measured": 1863.6193057432247,
+                "ok": true
+              },
+              "direction": {
+                "expected": "increase",
+                "measured": "increase",
+                "ok": true
+              },
+              "bbox_delta": {
+                "expected": [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "measured": [
+                  0.0,
+                  0.0,
+                  0.0
+                ],
+                "ok": true
+              },
+              "solid_count": {
+                "expected": 1,
+                "measured": 1,
+                "ok": true
+              },
+              "valid": {
+                "ok": true
+              },
+              "interfaces_preserved": {
+                "preserved": 22,
+                "driven": [
+                  "sleeveSection",
+                  "vane120Minus",
+                  "vane120Plus",
+                  "vane240Minus",
+                  "vane240Plus",
+                  "vane300Minus",
+                  "vane300Plus",
+                  "vane60Minus",
+                  "vane60Plus",
+                  "vaneAxialChord",
+                  "vaneTangentialThickness"
+                ],
+                "ok": true,
+                "moved": []
+              }
+            },
+            "error": null,
+            "sweep": null,
+            "infeasible": null
+          }
+        ],
+        "restore": {
+          "baseline_sha256": "cb81dd92e728f45a124d33bdba7ee6ad0a752753a226047942573c631d2005dd",
+          "re_export_sha256": "cb81dd92e728f45a124d33bdba7ee6ad0a752753a226047942573c631d2005dd",
+          "ok": true
+        },
+        "sweep": {
+          "values": 0,
+          "passed": 0
+        },
+        "infeasible": {
+          "declared": 0,
+          "refused": 0
+        }
+      }
+    },
+    {
+      "id": "source_hygiene",
+      "tier": "B",
+      "title": "Dialect, units, formatted, lint-clean, named parameters match the contract, asserts present",
+      "ok": true,
+      "evidence": [
+        "results/build123d/babyjet/parts/stator-duct/verify.json hygiene: dialect=True unit=True legacy=[] params_ok=True asserts=44 unused={'shaftFrontZ': {'defined_in': 'params.py', 'edit_test': False, 'ok': True}, 'tubeLength': {'defined_in': 'params.py', 'edit_test': False, 'ok': True}, 'flangeThickness': {'defined_in': 'params.py', 'edit_test': False, 'ok': True}, 'flangeHoleStep': {'defined_in': 'params.py', 'edit_test': False, 'ok': True}, 'vaneStep': {'defined_in': 'params.py', 'edit_test': False, 'ok': True}, 'vaneRearZ': {'defined_in': 'params.py', 'edit_test': False, 'ok': True}, 'webThickness': {'defined_in': 'params.py', 'edit_test': False, 'ok': True}, 'motorMountStep': {'defined_in': 'params.py', 'edit_test': False, 'ok': True}, 'innerOverlap': {'defined_in': 'params.py', 'edit_test': False, 'ok': True}, 'outerOverlap': {'defined_in': 'params.py', 'edit_test': False, 'ok': True}, 'motorRearZ': {'defined_in': 'params.py', 'edit_test': False, 'ok': True}, 'sleeveRadialGap': {'defined_in': 'params.py', 'edit_test': False, 'ok': True}, 'shaftRadialGap': {'defined_in': 'params.py', 'edit_test': False, 'ok': True}, 'hubAxialGap': {'defined_in': 'params.py', 'edit_test': False, 'ok': True}, 'bladeAxialGap': {'defined_in': 'params.py', 'edit_test': False, 'ok': True}}",
+        "format ok=True lint ok=True"
+      ],
+      "failure_means": "the source is not maintainable as the contract's parametric program",
+      "knob": "worker correction: rename constants, add asserts, format",
+      "details": {
+        "hygiene": {
+          "settings": "build123d",
+          "kcl_version_2": true,
+          "dialect_ok": true,
+          "default_unit_mm": true,
+          "unit_ok": true,
+          "legacy_v1": [],
+          "legacy": [],
+          "imports": [
+            "build123d",
+            "params",
+            "math",
+            "build123d",
+            "params",
+            "math",
+            "build123d",
+            "params",
+            "datum",
+            "exterior",
+            "flangeBores",
+            "motorBores",
+            "pressureTaps",
+            "math",
+            "build123d",
+            "params",
+            "math",
+            "build123d",
+            "params"
+          ],
+          "forbidden_imports": [],
+          "asserts": 44,
+          "sketch_blocks": 26,
+          "feature_ops": 26,
+          "construction_ops": {
+            "calls": 26,
+            "has_result": true
+          },
+          "parameters": {
+            "tubeInnerDiameter": {
+              "found": true,
+              "value": 106.0,
+              "expected": 106.0,
+              "file": "params.py",
+              "ok": true
+            },
+            "tubeOuterDiameter": {
+              "found": true,
+              "value": 114.0,
+              "expected": 114.0,
+              "file": "params.py",
+              "ok": true
+            },
+            "tubeFrontZ": {
+              "found": true,
+              "value": 35.0,
+              "expected": 35.0,
+              "file": "params.py",
+              "ok": true
+            },
+            "tubeRearZ": {
+              "found": true,
+              "value": 120.0,
+              "expected": 120.0,
+              "file": "params.py",
+              "ok": true
+            },
+            "flangeOuterDiameter": {
+              "found": true,
+              "value": 130.0,
+              "expected": 130.0,
+              "file": "params.py",
+              "ok": true
+            },
+            "flangeRearZ": {
+              "found": true,
+              "value": 40.0,
+              "expected": 40.0,
+              "file": "params.py",
+              "ok": true
+            },
+            "flangeHoleDiameter": {
+              "found": true,
+              "value": 4.5,
+              "expected": 4.5,
+              "file": "params.py",
+              "ok": true
+            },
+            "flangeHolePcd": {
+              "found": true,
+              "value": 122.0,
+              "expected": 122.0,
+              "file": "params.py",
+              "ok": true
+            },
+            "flangeHoleCount": {
+              "found": true,
+              "value": 4.0,
+              "expected": 4.0,
+              "file": "params.py",
+              "ok": true
+            },
+            "flangeHolePhase": {
+              "found": true,
+              "value": 45.0,
+              "expected": 45.0,
+              "file": "params.py",
+              "ok": true
+            },
+            "vaneCount": {
+              "found": true,
+              "value": 6.0,
+              "expected": 6.0,
+              "file": "params.py",
+              "ok": true
+            },
+            "vaneChord": {
+              "found": true,
+              "value": 20.0,
+              "expected": 20.0,
+              "file": "params.py",
+              "ok": true
+            },
+            "vaneThickness": {
+              "found": true,
+              "value": 4.0,
+              "expected": 4.0,
+              "file": "params.py",
+              "ok": true
+            },
+            "vaneSeedInnerRadius": {
+              "found": true,
+              "value": 20.0,
+              "expected": 20.0,
+              "file": "params.py",
+              "ok": true
+            },
+            "vaneSeedOuterRadius": {
+              "found": true,
+              "value": 55.0,
+              "expected": 55.0,
+              "file": "params.py",
+              "ok": true
+            },
+            "vanePhase": {
+              "found": true,
+              "value": 0.0,
+              "expected": 0.0,
+              "file": "params.py",
+              "ok": true
+            },
+            "carrierOuterDiameter": {
+              "found": true,
+              "value": 44.0,
+              "expected": 44.0,
+              "file": "params.py",
+              "ok": true
+            },
+            "carrierRearZ": {
+              "found": true,
+              "value": 55.0,
+              "expected": 55.0,
+              "file": "params.py",
+              "ok": true
+            },
+            "webRearZ": {
+              "found": true,
+              "value": 39.0,
+              "expected": 39.0,
+              "file": "params.py",
+              "ok": true
+            },
+            "shaftHoleDiameter": {
+              "found": true,
+              "value": 12.0,
+              "expected": 12.0,
+              "file": "params.py",
+              "ok": true
+            },
+            "sleeveInnerDiameter": {
+              "found": true,
+              "value": 37.0,
+              "expected": 37.0,
+              "file": "params.py",
+              "ok": true
+            },
+            "motorMountHoleDiameter": {
+              "found": true,
+              "value": 3.5,
+              "expected": 3.5,
+              "file": "params.py",
+              "ok": true
+            },
+            "motorMountPcd": {
+              "found": true,
+              "value": 25.0,
+              "expected": 25.0,
+              "file": "params.py",
+              "ok": true
+            },
+            "motorMountHoleCount": {
+              "found": true,
+              "value": 2.0,
+              "expected": 2.0,
+              "file": "params.py",
+              "ok": true
+            },
+            "motorMountPhase": {
+              "found": true,
+              "value": 90.0,
+              "expected": 90.0,
+              "file": "params.py",
+              "ok": true
+            },
+            "tapDiameter": {
+              "found": true,
+              "value": 2.0,
+              "expected": 2.0,
+              "file": "params.py",
+              "ok": true
+            },
+            "tapZ": {
+              "found": true,
+              "value": 100.0,
+              "expected": 100.0,
+              "file": "params.py",
+              "ok": true
+            },
+            "tapCount": {
+              "found": true,
+              "value": 2.0,
+              "expected": 2.0,
+              "file": "params.py",
+              "ok": true
+            },
+            "tapPhase": {
+              "found": true,
+              "value": 0.0,
+              "expected": 0.0,
+              "file": "params.py",
+              "ok": true
+            },
+            "motorDiameter": {
+              "found": true,
+              "value": 36.0,
+              "expected": 36.0,
+              "file": "params.py",
+              "ok": true
+            },
+            "motorLength": {
+              "found": true,
+              "value": 50.0,
+              "expected": 50.0,
+              "file": "params.py",
+              "ok": true
+            },
+            "shaftDiameter": {
+              "found": true,
+              "value": 6.0,
+              "expected": 6.0,
+              "file": "params.py",
+              "ok": true
+            },
+            "shaftFrontZ": {
+              "found": true,
+              "value": 14.0,
+              "expected": 14.0,
+              "file": "params.py",
+              "ok": true
+            },
+            "rotorHubRearZ": {
+              "found": true,
+              "value": 25.0,
+              "expected": 25.0,
+              "file": "params.py",
+              "ok": true
+            },
+            "rotorBladeRearZ": {
+              "found": true,
+              "value": 19.899495,
+              "expected": 19.899495,
+              "file": "params.py",
+              "ok": true
+            },
+            "rearSupportZ": {
+              "found": true,
+              "value": 105.0,
+              "expected": 105.0,
+              "file": "params.py",
+              "ok": true
+            },
+            "fabricationTolerance": {
+              "found": true,
+              "value": 0.5,
+              "expected": 0.5,
+              "file": "params.py",
+              "ok": true
+            },
+            "tubeLength": {
+              "found": true,
+              "value": 85.0,
+              "expected": 85.0,
+              "file": "params.py",
+              "ok": true
+            },
+            "tubeWall": {
+              "found": true,
+              "value": 4.0,
+              "expected": 4.0,
+              "file": "params.py",
+              "ok": true
+            },
+            "flangeThickness": {
+              "found": true,
+              "value": 5.0,
+              "expected": 5.0,
+              "file": "params.py",
+              "ok": true
+            },
+            "flangeHoleStep": {
+              "found": true,
+              "value": 90.0,
+              "expected": 90.0,
+              "file": "params.py",
+              "ok": true
+            },
+            "vaneStep": {
+              "found": true,
+              "value": 60.0,
+              "expected": 60.0,
+              "file": "params.py",
+              "ok": true
+            },
+            "vaneRearZ": {
+              "found": true,
+              "value": 55.0,
+              "expected": 55.0,
+              "file": "params.py",
+              "ok": true
+            },
+            "webThickness": {
+              "found": true,
+              "value": 4.0,
+              "expected": 4.0,
+              "file": "params.py",
+              "ok": true
+            },
+            "motorMountStep": {
+              "found": true,
+              "value": 180.0,
+              "expected": 180.0,
+              "file": "params.py",
+              "ok": true
+            },
+            "tapStep": {
+              "found": true,
+              "value": 180.0,
+              "expected": 180.0,
+              "file": "params.py",
+              "ok": true
+            },
+            "innerOverlap": {
+              "found": true,
+              "value": 2.0,
+              "expected": 2.0,
+              "file": "params.py",
+              "ok": true
+            },
+            "outerOverlap": {
+              "found": true,
+              "value": 2.0,
+              "expected": 2.0,
+              "file": "params.py",
+              "ok": true
+            },
+            "motorRearZ": {
+              "found": true,
+              "value": 89.0,
+              "expected": 89.0,
+              "file": "params.py",
+              "ok": true
+            },
+            "sleeveRadialGap": {
+              "found": true,
+              "value": 0.5,
+              "expected": 0.5,
+              "file": "params.py",
+              "ok": true
+            },
+            "shaftRadialGap": {
+              "found": true,
+              "value": 3.0,
+              "expected": 3.0,
+              "file": "params.py",
+              "ok": true
+            },
+            "hubAxialGap": {
+              "found": true,
+              "value": 10.0,
+              "expected": 10.0,
+              "file": "params.py",
+              "ok": true
+            },
+            "bladeAxialGap": {
+              "found": true,
+              "value": 15.100505,
+              "expected": 15.100505,
+              "file": "params.py",
+              "ok": true
+            }
+          },
+          "parameters_ok": true,
+          "unused_parameters": {
+            "shaftFrontZ": {
+              "defined_in": "params.py",
+              "edit_test": false,
+              "ok": true
+            },
+            "tubeLength": {
+              "defined_in": "params.py",
+              "edit_test": false,
+              "ok": true
+            },
+            "flangeThickness": {
+              "defined_in": "params.py",
+              "edit_test": false,
+              "ok": true
+            },
+            "flangeHoleStep": {
+              "defined_in": "params.py",
+              "edit_test": false,
+              "ok": true
+            },
+            "vaneStep": {
+              "defined_in": "params.py",
+              "edit_test": false,
+              "ok": true
+            },
+            "vaneRearZ": {
+              "defined_in": "params.py",
+              "edit_test": false,
+              "ok": true
+            },
+            "webThickness": {
+              "defined_in": "params.py",
+              "edit_test": false,
+              "ok": true
+            },
+            "motorMountStep": {
+              "defined_in": "params.py",
+              "edit_test": false,
+              "ok": true
+            },
+            "innerOverlap": {
+              "defined_in": "params.py",
+              "edit_test": false,
+              "ok": true
+            },
+            "outerOverlap": {
+              "defined_in": "params.py",
+              "edit_test": false,
+              "ok": true
+            },
+            "motorRearZ": {
+              "defined_in": "params.py",
+              "edit_test": false,
+              "ok": true
+            },
+            "sleeveRadialGap": {
+              "defined_in": "params.py",
+              "edit_test": false,
+              "ok": true
+            },
+            "shaftRadialGap": {
+              "defined_in": "params.py",
+              "edit_test": false,
+              "ok": true
+            },
+            "hubAxialGap": {
+              "defined_in": "params.py",
+              "edit_test": false,
+              "ok": true
+            },
+            "bladeAxialGap": {
+              "defined_in": "params.py",
+              "edit_test": false,
+              "ok": true
+            }
+          },
+          "lines": 388,
+          "numeric_literals": 140,
+          "source_size": {
+            "lines": 388,
+            "numeric_literals": 140,
+            "max_lines": 4000,
+            "max_literals": 6000,
+            "ok": true
+          },
+          "ok": true
+        },
+        "format": {
+          "ok": true,
+          "findings": []
+        },
+        "lint": {
+          "ok": true,
+          "code": 0,
+          "output": "\u001b[1;32mAll checks passed!\u001b[0m\n"
+        }
+      }
+    },
+    {
+      "id": "export_integrity",
+      "tier": "C",
+      "title": "Deterministic STEP (two exports identical), valid B-rep, expected solid count, watertight STL (solid shells == solids)",
+      "ok": true,
+      "evidence": [
+        "results/build123d/babyjet/parts/stator-duct/export.json step.deterministic = True sha256 cb81dd92e728; stl=present; glb=present",
+        "results/build123d/babyjet/parts/stator-duct/inspect.json valid = True solids = 1 (expected 1)",
+        "results/build123d/babyjet/parts/stator-duct/inspect.json mesh watertight = True components = 1 void_shells = 0",
+        "kernel: evaluator OpenCascade, engine_independent = False; manifold witness = 159994.90544444908"
+      ],
+      "failure_means": "the exchange files are not trustworthy deliverables",
+      "knob": "fix the model topology; never ship a non-deterministic or invalid export",
+      "details": {
+        "export": {
+          "step": {
+            "path": "/Users/stdio/dev/opencad/results/build123d/babyjet/parts/stator-duct/export/babyjet-stator-duct.step",
+            "sha256": "cb81dd92e728f45a124d33bdba7ee6ad0a752753a226047942573c631d2005dd",
+            "bytes": 202524,
+            "deterministic": true,
+            "second_sha256": "cb81dd92e728f45a124d33bdba7ee6ad0a752753a226047942573c631d2005dd",
+            "determinism_source": "edit restore re-export"
+          },
+          "stl": {
+            "path": "/Users/stdio/dev/opencad/results/build123d/babyjet/parts/stator-duct/export/babyjet-stator-duct.stl",
+            "sha256": "58618b902cf907a0509e3559c6855253afe6c41a85c39fa6962e8b00374d9d47",
+            "bytes": 209684
+          },
+          "glb": {
+            "path": "/Users/stdio/dev/opencad/results/build123d/babyjet/parts/stator-duct/export/babyjet-stator-duct.glb",
+            "sha256": "f8aef169ba556b23a1b8d49374322a8a25264a2ae383db196f79b5d856391c1d",
+            "bytes": 75916
+          }
+        },
+        "valid": true,
+        "solid_count": {
+          "expected": 1,
+          "measured": 1,
+          "ok": true
+        },
+        "mesh": {
+          "manifold_volume": 159994.90544444908,
+          "faces": 4192,
+          "vertices": 2068,
+          "watertight": true,
+          "components_watertight": [
+            true
+          ],
+          "solids_watertight": true,
+          "winding_consistent": true,
+          "components": 1,
+          "void_shells": 0,
+          "solid_shells": 1,
+          "degenerate_faces": 0,
+          "volume": 159994.90544444896,
+          "surface_area": 83703.8356620601,
+          "bbox_min": [
+            -65.0,
+            -65.0,
+            35.0
+          ],
+          "bbox_max": [
+            65.0,
+            65.0,
+            120.0
+          ],
+          "center_of_mass": [
+            -4.583060542911505e-05,
+            -1.070000695905527e-08,
+            67.95617986096174
+          ],
+          "open_edges": {
+            "count": 0,
+            "bbox_min": null,
+            "bbox_max": null,
+            "centroid": null
+          }
+        }
+      }
+    },
+    {
+      "id": "traceability",
+      "tier": "C",
+      "title": "Every stage JSON present with tool versions, git head, worker thread ids, engine-call ledger; no --allow-errors",
+      "ok": true,
+      "evidence": [
+        "stages present: {'plan': True, 'model': True, 'verify': True, 'export': True, 'inspect': True, 'edit': True}",
+        "model thread 01a1a55b-ec59-7fb2-a806-7dcd08a70291; engine versions ['0.12.0']; engine calls 10; allow-errors used: False"
+      ],
+      "failure_means": "a headline number cannot be traced to evidence",
+      "knob": "re-run the missing stage; never hand-edit stage JSONs",
+      "details": {
+        "stages_present": {
+          "plan": true,
+          "model": true,
+          "verify": true,
+          "export": true,
+          "inspect": true,
+          "edit": true
+        },
+        "engine_calls_total": 10,
+        "allow_errors": false,
+        "engine_versions": [
+          "0.12.0"
+        ],
+        "zoo_versions": [
+          "0.12.0"
+        ]
+      }
+    },
+    {
+      "id": "evidence_separation",
+      "tier": "C",
+      "title": "Contract agreement, reference agreement and physical validation are reported as separate verdicts",
+      "ok": true,
+      "evidence": [
+        "results/build123d/babyjet/parts/stator-duct/inspect.json carries contract checks (volume/bbox/features) and a separate deviation block (reference = None)",
+        "release_status = prototype; physical validation: not performed"
+      ],
+      "failure_means": "a CAD match is being presented as engineering or experimental validation",
+      "knob": "keep verdict categories separate in the report",
+      "details": {
+        "release_status": "prototype",
+        "physical_validation": "not performed"
+      }
+    },
+    {
+      "id": "independence",
+      "tier": "C",
+      "title": "The source is editable construction: no import of reference geometry, construction ops present, no traced geometry",
+      "ok": true,
+      "evidence": [
+        "results/build123d/babyjet/parts/stator-duct/verify.json hygiene.forbidden_imports = [] construction_ops = {'calls': 26, 'has_result': True} lines = 388"
+      ],
+      "failure_means": "the deliverable is a re-export or a trace of the reference, not a design",
+      "knob": "rebuild from construction with dimensions as parameters; the reference is for scoring only",
+      "details": {
+        "imports": [
+          "build123d",
+          "params",
+          "math",
+          "build123d",
+          "params",
+          "math",
+          "build123d",
+          "params",
+          "datum",
+          "exterior",
+          "flangeBores",
+          "motorBores",
+          "pressureTaps",
+          "math",
+          "build123d",
+          "params",
+          "math",
+          "build123d",
+          "params"
+        ],
+        "construction_ops": {
+          "calls": 26,
+          "has_result": true
+        },
+        "sketch_blocks": 26,
+        "feature_ops": 26,
+        "source_size": {
+          "lines": 388,
+          "numeric_literals": 140,
+          "max_lines": 4000,
+          "max_literals": 6000,
+          "ok": true
+        }
+      }
+    }
+  ],
+  "retry": {
+    "attempted": false
+  }
+}

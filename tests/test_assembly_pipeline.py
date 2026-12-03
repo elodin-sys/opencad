@@ -137,14 +137,49 @@ def test_verify_flags_a_body_off_its_joint(machine, tmp_path):
     assert any(line.startswith("FAIL agreement rotor") for line in verify.lines(res))
 
 
+def test_compressor_map_and_calibration_gates_are_conditional(machine):
+    from opencad.assembly import gates
+
+    original = machine.stage_file("simulate").read_text()
+    sim = json.loads(original)
+    sim["compressor_map"] = {
+        "status": "ok",
+        "decision": "PASS",
+        "map_hash": "abc123",
+        "speedlines": 3,
+        "quality": {
+            "ok": True,
+            "checks": {"required_speedlines": True},
+            "uncertainty_complete": True,
+            "refinement_resolved": True,
+            "decision_utility": {"pressure_ratio": True, "efficiency": True, "boundary_flow": True},
+        },
+        "identity": {"ok": True, "checks": {"operator": True}},
+    }
+    machine.stage_file("simulate").write_text(json.dumps(sim))
+    try:
+        by = {gate["id"]: gate for gate in gates.evaluate(machine)["gates"]}
+        assert by["compressor_map"]["ok"] is True
+        assert by["calibration_identity"]["ok"] is True
+        sim["compressor_map"]["decision"] = "HOLD"
+        machine.stage_file("simulate").write_text(json.dumps(sim))
+        by = {gate["id"]: gate for gate in gates.evaluate(machine)["gates"]}
+        assert by["compressor_map"]["ok"] is False
+    finally:
+        machine.stage_file("simulate").write_text(original)
+
+
 def test_a_restart_keeps_the_previous_simulations_aside_for_reuse(tmp_path):
     from opencad.assembly.pipeline import _clean
 
     (tmp_path / "sim" / "cfd").mkdir(parents=True)
     (tmp_path / "sim.prev" / "stale").mkdir(parents=True)
     (tmp_path / "simulate.json").write_text("{}")
+    for name in ("compressor-map.json", "compressor-map.csv", "map.html", "calibration.json"):
+        (tmp_path / name).write_text("stale")
     _clean(tmp_path, ["simulate", "gates"])
     assert not (tmp_path / "simulate.json").exists() and not (tmp_path / "sim").exists()
+    assert not any((tmp_path / name).exists() for name in ("compressor-map.json", "compressor-map.csv", "map.html", "calibration.json"))
     assert (tmp_path / "sim.prev" / "cfd").is_dir() and not (tmp_path / "sim.prev" / "stale").exists()
 
 
@@ -207,6 +242,23 @@ def test_derived_fluid_caps_close_ports_locally():
     assert r["sealed"] and abs(r["volume"] - expected) < 1e-3 * expected, (r.get("volume"), expected)
 
 
+def test_same_role_boundary_conflicts_are_balanced_but_different_roles_remain():
+    from types import SimpleNamespace
+
+    from opencad.assembly.domains import _resolve_same_role_conflicts
+
+    specs = [
+        SimpleNamespace(name="rotor1", role="rotating_wall"),
+        SimpleNamespace(name="spacer", role="rotating_wall"),
+        SimpleNamespace(name="inlet", role="inlet"),
+    ]
+    claims = {1: ["rotor1"], 2: ["rotor1", "spacer"], 3: ["rotor1", "spacer"], 4: ["rotor1", "inlet"]}
+    resolved = _resolve_same_role_conflicts(claims, specs)
+    assert resolved == {2: ["rotor1", "spacer"], 3: ["rotor1", "spacer"]}
+    assert claims[2] == ["spacer"] and claims[3] == ["rotor1"]
+    assert claims[4] == ["rotor1", "inlet"]
+
+
 def test_derived_fluid_seals_a_bolted_flange_seat():
     """Two duct rings whose flanges meet face to face at z = 20 (a zero-gap seat): the seam must not connect the bore to the outside."""
     import math
@@ -228,6 +280,89 @@ def test_derived_fluid_seals_a_bolted_flange_seat():
     caps = [SimpleNamespace(name="in", point=[0.0, 0.0, 0.0], normal=[0.0, 0.0, -1.0]), SimpleNamespace(name="out", point=[0.0, 0.0, 40.0], normal=[0.0, 0.0, 1.0])]
     r = derive_fluid(rings, [], caps, [0.0, 0.0, 20.0])
     assert r["sealed"] and abs(r["volume"] - math.pi * 10**2 * 40) < 1e-3, (r.get("leaks_to"), r.get("volume"))
+
+
+def test_a_union_off_its_inclusion_exclusion_bounds_is_refused_and_names_the_pair(monkeypatch):
+    """axjet-c2 revision 4: the inlet_frame + nose_cone fuse returned a valid solid 218,533 mm3 over their sum, and cutting each
+    body in turn left seams at the press fits. A union outside sum - overlaps is refused with the pair whose own fuse is wrong; a
+    press fit (overlapping bodies) passes."""
+    import math
+    from types import SimpleNamespace
+
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeCylinder
+    from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
+
+    from opencad.assembly import domains
+    from opencad.geomcheck.assembly import make_box
+
+    def cyl(r, z, h):
+        return BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0, 0, z), gp_Dir(0, 0, 1)), r, h).Shape()
+
+    def tube(ro, ri, z, h):
+        return BRepAlgoAPI_Cut(cyl(ro, z, h), cyl(ri, z, h)).Shape()
+
+    shaft, bearing = cyl(10.05, 0, 40), tube(20, 10, 10, 20)
+    assert domains._union_error(domains._fuse([shaft, bearing]), [shaft, bearing]) is None
+    rings = [BRepAlgoAPI_Fuse(tube(12, 10, z0, 20), tube(20, 10, fz, 2)).Shape() for z0, fz in ((0, 18), (20, 20))]
+    assert domains._union_error(domains._fuse(rings), rings) is None
+    real_fuse = domains._fuse
+    monkeypatch.setattr(domains, "_fuse", lambda shapes: make_box([-30, -30, 0], [30, 30, 40]) if len(shapes) == 2 else real_fuse(shapes))
+    caps = [SimpleNamespace(name="in", point=[0.0, 0.0, 0.0], normal=[0.0, 0.0, -1.0]), SimpleNamespace(name="out", point=[0.0, 0.0, 40.0], normal=[0.0, 0.0, 1.0])]
+    r = domains.derive_fluid(rings, [], caps, [0.0, 0.0, 20.0])
+    assert not r["ok"] and "outside" in r["error"] and "bodies 0+1 fuse to" in r["error"], r
+    monkeypatch.setattr(domains, "_fuse", real_fuse)
+    r = domains.derive_fluid(rings, [], caps, [0.0, 0.0, 20.0])
+    assert r["subtraction"] == "fused" and r["sealed"] and abs(r["volume"] - math.pi * 10**2 * 40) < 1e-3, r.get("volume")
+
+
+def test_curved_fluid_faces_touch_the_body_they_wrap():
+    """axjet-c2: rotor_1's root-fillet faces of the air fell to casingWall (stationary inside the MRF zone, 8 % of the inlet flow
+    lost), because tessellation-triangle centroids sat 0.13 mm off the fillets. Every face the fluid shares with a filleted block
+    touches it at the default 0.05 mm."""
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
+    from OCP.BRepFilletAPI import BRepFilletAPI_MakeFillet
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
+    from OCP.gp import gp_Pnt
+    from OCP.TopAbs import TopAbs_EDGE
+    from OCP.TopExp import TopExp_Explorer
+    from OCP.TopoDS import TopoDS
+
+    from opencad.assembly import domains
+
+    block = BRepPrimAPI_MakeBox(gp_Pnt(-10, -10, -10), 20, 20, 20).Shape()
+    mk = BRepFilletAPI_MakeFillet(block)
+    exp = TopExp_Explorer(block, TopAbs_EDGE)
+    while exp.More():
+        mk.Add(5.0, TopoDS.Edge_s(exp.Current()))
+        exp.Next()
+    block = mk.Shape()
+    fluid = BRepAlgoAPI_Cut(BRepPrimAPI_MakeBox(gp_Pnt(-30, -30, -30), 60, 60, 60).Shape(), block).Shape()
+    dist = domains._surface_distance(block)
+    inner = [row for row in domains.face_table(fluid) if max(abs(x) for x in row["centroid"]) < 25]
+    assert len(inner) == 26 and all(domains._touches(row, dist, 0.05) for row in inner)
+
+
+def test_revolved_fluid_faces_touch_the_body_they_wrap():
+    """stage-35: the air's full-revolution cones on the hubs and casing fell unassigned, measured from their area centroids on the
+    axis, as did its B-spline vane faces, whose centroids sit 0.64 mm off the curved face. A cone hub reaching past both ends of
+    the fluid box leaves the fluid a trimmed conical face that only points on the face itself can place."""
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeCone
+    from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
+
+    from opencad.assembly import domains
+    from opencad.geomcheck.assembly import make_box
+
+    def cone(r_base, r_top):
+        return BRepPrimAPI_MakeCone(gp_Ax2(gp_Pnt(0, 0, -10), gp_Dir(0, 0, 1)), r_base, r_top, 50).Shape()
+
+    hub = cone(12, 4)
+    rows = domains.face_table(BRepAlgoAPI_Cut(make_box([-20, -20, 0], [20, 20, 30]), hub).Shape())
+    conical, = [row for row in rows if row["type"] == "other"]
+    assert np.linalg.norm(conical["centroid"][:2]) < 1e-6
+    assert [row["id"] for row in rows if domains._touches(row, domains._surface_distance(hub), 0.05)] == [conical["id"]]
+    assert not domains._touches(conical, domains._surface_distance(cone(12.2, 4.2)), 0.05)
 
 
 def test_derived_fluid_box_reaches_caps_beyond_the_walls():

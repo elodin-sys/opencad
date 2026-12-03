@@ -1,0 +1,495 @@
+id: stage-35
+title: 'NASA Stage 35: Rotor 35 and Stator 35 at nominal 100 percent speed'
+kind: machine
+truth_class: A
+role: validation
+source:
+  citation: Reid L. and Moore R. D. (1978), NASA TP-1337 and NASA TP-1338; Celestina M. L. and Mulac R.
+    A. (2009), Assessment of Stage 35 With APNASA, NTRS 20120012587.
+  urls:
+  - https://ntrs.nasa.gov/citations/19780025165
+  - https://ntrs.nasa.gov/citations/19790001889
+  - https://ntrs.nasa.gov/citations/20120012587
+  accessed: '2026-10-25'
+  revision: Archived NASA PDFs, with explicit geometry derivation and performance transcription; hashes
+    await orchestrator pinning.
+  license: US Government work (public domain)
+intent: Analyse NASA Stage 35 from the supplied CAD in mm, with +z downstream and origin on the axis at
+  the rotor hub leading edge. The rotor turns about +z, while stator, hub pieces and casing are fixed.
+  Build the annular fluid domain around both blade rows, resolve the rotor tip gap, and name inlet, outlet,
+  rotor, stator, hub, casing and rotor-stator interface boundaries. Use the packet standard-day inlet
+  conditions and measured corrected speeds for nominal 100 percent speed-line cases choke, peak and nearstall.
+  Choke is set by sufficiently low outlet static pressure; peak and nearstall by corrected whole-annulus
+  orifice mass flow. Predict choke flow, peak and nearstall stage total pressure ratio, total temperature
+  ratio and adiabatic efficiency, and the optional radial blade-element-coordinate pressure profile. Use
+  compressible RANS on a three-level mesh ladder with a conservative pitch-changing interface or a common
+  periodic/full annulus domain.
+inputs:
+- path: inputs/stage35-packet.md
+  kind: text
+  sha256: 784019dfdb149eef2e05440fc56d1245f4a240cec6597e6bba063a4f3e27ebbe
+- path: inputs/rotor.step
+  kind: cad
+  sha256: c2e90dae6609e3bfde690967698f876111aa7b90f39f812bb0309fb823464f1c
+  units: mm
+- path: inputs/stator.step
+  kind: cad
+  sha256: e35159727f28d03c1e7c94f8ceb67dc94a20f6cad2a220eccd846f8568a973fc
+  units: mm
+- path: inputs/hub_front.step
+  kind: cad
+  sha256: 7cfb36cccf3f947398ab736789debed2ffa5a1e18c1357dceb4d56fc4b413743
+  units: mm
+- path: inputs/hub_rear.step
+  kind: cad
+  sha256: e9f98cabcdc1b8f5c853a9dbde6e0cf6f18cab1347592906385540f96d4d8619
+  units: mm
+- path: inputs/casing.step
+  kind: cad
+  sha256: c44af484d58a7a14554ce82842ae30185633805247c594be599929198be6af4a
+  units: mm
+- path: inputs/stage35-flowpath.csv
+  kind: table
+  sha256: f910db55faa2afd37b6a873b25efd5b3bb04831359aba91a094ab1a5e38078bf
+  units: mm
+- path: inputs/rotor35-sections.csv
+  kind: table
+  sha256: ec2e9e6102d466f803a9387e71bdd4797f34d1446b1044ee073ea870d6e70dba
+  units: mm
+- path: inputs/stator35-sections.csv
+  kind: table
+  sha256: da0a520ebbeb704383b97e1cd5447643f2582d64217c9b323b6a19d901ba8569
+  units: mm
+- path: inputs/rotor35-elements.csv
+  kind: table
+  sha256: c0e11b452c1f27133332a69839bc25233ec54f35eb866e7cbd6c2b47e1fab260
+  units: cm
+  note: TP-1338 Table III aerodynamic conical-section source values; lengths in cm and angles in degrees,
+    as indicated by column names.
+- path: inputs/stator35-elements.csv
+  kind: table
+  sha256: ad8e269b11468196907429f55942ceba69125bcb5dc77a540b0d1a1f4ef9004b
+  units: cm
+  note: TP-1338 Table III aerodynamic conical-section source values; lengths in cm and angles in degrees,
+    as indicated by column names.
+- path: inputs/rotor.stl
+  kind: mesh
+  sha256: 711ba7f74f18d1d57548e8ad815f4f8a0ed0bb8ce7da1ad9e08a1362503b8831
+  units: mm
+  note: Byte-identical copy of the truth STL; per-body STEP is used by the analysis arm.
+- path: inputs/stator.stl
+  kind: mesh
+  sha256: 2fe00637f10c4e3ef5e4dd61ad0b13e55ea39c76e64949ac13facc7a7fce773d
+  units: mm
+  note: Byte-identical copy of the truth STL; per-body STEP is used by the analysis arm.
+- path: inputs/hub_front.stl
+  kind: mesh
+  sha256: b0d8a3cd530756f60423fb07de734b235b151e30a6e7b81d917476c5023ca821
+  units: mm
+  note: Byte-identical copy of the truth STL; per-body STEP is used by the analysis arm.
+- path: inputs/hub_rear.stl
+  kind: mesh
+  sha256: 0dec5b89a233c5b91e20ccb502e81d8f68e6e424792eec5e56e2ca0bd60a6dfb
+  units: mm
+  note: Byte-identical copy of the truth STL; per-body STEP is used by the analysis arm.
+- path: inputs/casing.stl
+  kind: mesh
+  sha256: 278bc8a2cbf783c01f5fae3238f6e5b34362873bea9d0f31d33814df92915895
+  units: mm
+  note: Byte-identical copy of the truth STL; per-body STEP is used by the analysis arm.
+- path: inputs/stage35-assembly.stl
+  kind: mesh
+  sha256: 3604edab45b449dcc7419c5241a896b34885f83b188e64bf5e2e12827926fa04
+  units: mm
+  note: Byte-identical copy of the truth STL; per-body STEP is used by the analysis arm.
+- path: inputs/stage35-assembly.step
+  kind: cad
+  sha256: 3b8dc71e51517410f22e171e1a7ec88f35cb290b3a59bf6eb437b7314c18f63f
+  units: mm
+  note: Placed assembly copy; the analysis arm uses the five separate bodies.
+truth:
+- path: truth/stage35-assembly.step
+  kind: cad
+  sha256: 3b8dc71e51517410f22e171e1a7ec88f35cb290b3a59bf6eb437b7314c18f63f
+  units: mm
+  note: Five placed bodies; first truth STEP is the mutant baseline.
+- path: truth/rotor.step
+  kind: cad
+  sha256: c2e90dae6609e3bfde690967698f876111aa7b90f39f812bb0309fb823464f1c
+  units: mm
+- path: truth/stator.step
+  kind: cad
+  sha256: e35159727f28d03c1e7c94f8ceb67dc94a20f6cad2a220eccd846f8568a973fc
+  units: mm
+- path: truth/hub_front.step
+  kind: cad
+  sha256: 7cfb36cccf3f947398ab736789debed2ffa5a1e18c1357dceb4d56fc4b413743
+  units: mm
+- path: truth/hub_rear.step
+  kind: cad
+  sha256: e9f98cabcdc1b8f5c853a9dbde6e0cf6f18cab1347592906385540f96d4d8619
+  units: mm
+- path: truth/casing.step
+  kind: cad
+  sha256: c44af484d58a7a14554ce82842ae30185633805247c594be599929198be6af4a
+  units: mm
+- path: truth/performance.yaml
+  kind: yaml
+  sha256: b1e5d248e05e76009eda271a8c05501950c33bc978f6f014c74dd1cce7471a69
+- path: truth/geometry-checks.json
+  kind: other
+  sha256: 0c22cedec6261fb33de0c9a022e3cefc6a3403b6d0779b02b16db75b3f6a70b9
+- path: truth/exit-peak-efficiency.csv
+  kind: table
+  sha256: 2203e70a57a20ca60207e7f22141f263f063f7b25b2c053ee2647725ba497016
+- path: truth/exit-near-stall.csv
+  kind: table
+  sha256: 5462287ef18f2d2463eead19d4dd50f2883df3ad34de3b0a5b89bdd4f22e5e10
+- path: truth/exit-choke.csv
+  kind: table
+  sha256: 39ee787fa0ed4db6c7d5dd00678565c553ef4f674372f1e47bbea8ee2debf4f6
+- path: truth/exit-reading-3974.csv
+  kind: table
+  sha256: 4466b6abfe33dbc91d2731b565acc2eac48d92bcbf8d434b3e223e387706fc80
+- path: truth/exit-reading-3975.csv
+  kind: table
+  sha256: bafae08800e33b8b66b9b80ab733a26445b4bfb6aeb6d8b7ec2834d6263f040c
+- path: truth/exit-reading-3976.csv
+  kind: table
+  sha256: 5462287ef18f2d2463eead19d4dd50f2883df3ad34de3b0a5b89bdd4f22e5e10
+- path: truth/exit-reading-3977.csv
+  kind: table
+  sha256: 8166d3a6a5d9bca213eb7959d06b94afe645d167aa6950cb426d90c532106259
+- path: truth/exit-reading-3978.csv
+  kind: table
+  sha256: 2203e70a57a20ca60207e7f22141f263f063f7b25b2c053ee2647725ba497016
+- path: truth/exit-reading-4004.csv
+  kind: table
+  sha256: 39ee787fa0ed4db6c7d5dd00678565c553ef4f674372f1e47bbea8ee2debf4f6
+- path: truth/rotor-reading-3974.csv
+  kind: table
+  sha256: 2fef59e0a71fa25b46c749fd745cc15e48985103269fb73e0a24de099ca43ac6
+- path: truth/rotor-reading-3975.csv
+  kind: table
+  sha256: 69f275960899ef290a4de96632a92b955a15b8abcb8d390b4cbb77ec21fc8502
+- path: truth/rotor-reading-3976.csv
+  kind: table
+  sha256: cfb839d9c3cf035e6578eccbbec1e2acda62357fbf9c3784df7d52595c57624a
+- path: truth/rotor-reading-3977.csv
+  kind: table
+  sha256: 0ac7174ee5abfdf75c08a20396bbcb0c30bf6d31485a81e55d69f539de602ae9
+- path: truth/rotor-reading-3978.csv
+  kind: table
+  sha256: 32e5e69891b8401564554215d64183e46c9fc420e74b91c629e45d34a26fa04f
+- path: truth/rotor-reading-4004.csv
+  kind: table
+  sha256: 2cf31ac4074e05478929967d03a155a09a2ef2d6ef22d871fd1ba4571ab5a65f
+- path: truth/rotor35-elements.csv
+  kind: table
+  sha256: c0e11b452c1f27133332a69839bc25233ec54f35eb866e7cbd6c2b47e1fab260
+  units: cm
+- path: truth/rotor35-sections.csv
+  kind: table
+  sha256: ec2e9e6102d466f803a9387e71bdd4797f34d1446b1044ee073ea870d6e70dba
+  units: mm
+- path: truth/stage35-flowpath.csv
+  kind: table
+  sha256: f910db55faa2afd37b6a873b25efd5b3bb04831359aba91a094ab1a5e38078bf
+  units: mm
+- path: truth/stator-reading-3974.csv
+  kind: table
+  sha256: ec164b6e868e3e271aafa248d3786654096da49907fc77c250ebfdadd3b45621
+- path: truth/stator-reading-3975.csv
+  kind: table
+  sha256: cd974cf77e7a6947e9f7395f6ee4ae88808c8d6da7a471ddbbc98bbed9c1cd78
+- path: truth/stator-reading-3976.csv
+  kind: table
+  sha256: fe49c032f8eab7d5e7bd12a904b728fd7daa45323e30da052c322bd4b80a6f8c
+- path: truth/stator-reading-3977.csv
+  kind: table
+  sha256: 8e3147f9db8f5ca34858ed00338c152a257e7ac941d88563f18802eb9131e257
+- path: truth/stator-reading-3978.csv
+  kind: table
+  sha256: 65fbd6e71dc7449bec5cac6f342421b62478bd76155fe9aa340c1fa960eb308b
+- path: truth/stator-reading-4004.csv
+  kind: table
+  sha256: 5366d2c3edf0820993f2a9fb7b196e0dc9e0ec5ceae0e5b1340fda1a0c5dfeac
+- path: truth/stator35-elements.csv
+  kind: table
+  sha256: ad8e269b11468196907429f55942ceba69125bcb5dc77a540b0d1a1f4ef9004b
+  units: cm
+- path: truth/stator35-sections.csv
+  kind: table
+  sha256: da0a520ebbeb704383b97e1cd5447643f2582d64217c9b323b6a19d901ba8569
+  units: mm
+- path: truth/performance-checks.json
+  kind: other
+  sha256: 2c100888c1054fcff88bc1d68951ac4a003dcd47438e9618fccabb68bb99199f
+  note: All six stage and rotor ratio-to-efficiency consistency checks, tolerance 0.005.
+- path: truth/rotor.stl
+  kind: mesh
+  sha256: 711ba7f74f18d1d57548e8ad815f4f8a0ed0bb8ce7da1ad9e08a1362503b8831
+  units: mm
+  note: STL tessellation of the corresponding authoritative STEP.
+- path: truth/stator.stl
+  kind: mesh
+  sha256: 2fe00637f10c4e3ef5e4dd61ad0b13e55ea39c76e64949ac13facc7a7fce773d
+  units: mm
+  note: STL tessellation of the corresponding authoritative STEP.
+- path: truth/hub_front.stl
+  kind: mesh
+  sha256: b0d8a3cd530756f60423fb07de734b235b151e30a6e7b81d917476c5023ca821
+  units: mm
+  note: STL tessellation of the corresponding authoritative STEP.
+- path: truth/hub_rear.stl
+  kind: mesh
+  sha256: 0dec5b89a233c5b91e20ccb502e81d8f68e6e424792eec5e56e2ca0bd60a6dfb
+  units: mm
+  note: STL tessellation of the corresponding authoritative STEP.
+- path: truth/casing.stl
+  kind: mesh
+  sha256: 278bc8a2cbf783c01f5fae3238f6e5b34362873bea9d0f31d33814df92915895
+  units: mm
+  note: STL tessellation of the corresponding authoritative STEP.
+- path: truth/stage35-assembly.stl
+  kind: mesh
+  sha256: 3604edab45b449dcc7419c5241a896b34885f83b188e64bf5e2e12827926fa04
+  units: mm
+  note: STL tessellation of the corresponding authoritative STEP.
+- path: truth/calibration-log.yaml
+  kind: text
+  sha256: bc4c4b35f86966e7bf3e709aa466208cc8eb775b79418071b022dd6f8ec7a1e8
+  note: Prepublication numerical-distance calibration; physical source tolerance unchanged.
+- path: truth/derivation-notes.md
+  kind: text
+  sha256: 0c8bd890a215d5331449e2c2d5c6f9dcd7153dedf2888ecf808a782f7a5780cb
+  note: Derivation limitations, measurements, and complete correction ledger.
+- path: truth/independent-verification.json
+  kind: text
+  sha256: 02462a629306182e2ef1bdff4660f8ab9e95e94d166c74e032d30aa1d109301c
+  note: Independent STEP, backend engine, production scorer, and mutant results.
+arms:
+- id: supplied-cad
+  design: stage-35
+  mode: analysis
+  inputs:
+  - inputs/stage35-packet.md
+  - inputs/rotor.step
+  - inputs/stator.step
+  - inputs/hub_front.step
+  - inputs/hub_rear.step
+  - inputs/casing.step
+  - inputs/stage35-flowpath.csv
+  - inputs/rotor35-sections.csv
+  - inputs/stator35-sections.csv
+  - inputs/rotor35-elements.csv
+  - inputs/stator35-elements.csv
+  images: []
+  notes: Reference CAD is supplied; scored work is placement, fluid domain, boundary conditions and performance.
+observables:
+- id: rotor
+  kind: solid
+  point:
+  - 0.0
+  - 165.0
+  - 20.0
+  from:
+    file: truth/rotor.step
+    measure: volume
+  tolerance_rel: 0.002
+- id: stator
+  kind: solid
+  point:
+  - 0.0
+  - 243.0
+  - 65.0
+  from:
+    file: truth/stator.step
+    measure: volume
+  tolerance_rel: 0.002
+- id: hub_front
+  kind: solid
+  point:
+  - 0.0
+  - 165.0
+  - -30.0
+  from:
+    file: truth/hub_front.step
+    measure: volume
+  tolerance_rel: 0.002
+- id: hub_rear
+  kind: solid
+  point:
+  - 0.0
+  - 175.0
+  - 120.0
+  from:
+    file: truth/hub_rear.step
+    measure: volume
+  tolerance_rel: 0.002
+- id: casing
+  kind: solid
+  point:
+  - 0.0
+  - 258.0
+  - 0.0
+  from:
+    file: truth/casing.step
+    measure: volume
+  tolerance_rel: 0.002
+- id: rotor_section_z20
+  kind: section
+  plane: z
+  at: 20.0
+  solid: rotor
+  from:
+    file: truth/rotor.step
+    measure: section
+  area_tolerance_rel: 0.003
+- id: stator_section_z65
+  kind: section
+  plane: z
+  at: 65.0
+  solid: stator
+  from:
+    file: truth/stator.step
+    measure: section
+  area_tolerance_rel: 0.003
+- id: tip_clearance
+  kind: clearance
+  a: rotor
+  b: casing
+  min_gap: 0.28772940302775324
+  max_gap: 0.46537972656690746
+  note: The later NASA APNASA model supplies 0.400 mm radial clearance, independently checked to +/-0.010
+    mm. Exact STEP shortest distance is 0.376554564797 mm on the sloped casing. The production scorer
+    tessellates 332 faces at 0.039412580885 mm deflection. This scoring band adds a two-surface numerical
+    allowance of 0.078825161770 mm to the 0.010 mm distance allowance; it is not a NASA physical uncertainty.
+    See truth/calibration-log.yaml.
+performance:
+- id: massFlowChoke
+  quantity: mass_flow
+  unit: kg/s
+  case: choke
+  evidence: A
+  value: 20.95
+  uncertainty: 0.15
+  z_max: 2.0
+  split: development
+  source: TP-1338 Table IV(a), reading 4004, maximum measured corrected orifice mass flow; one sigma is
+    half the stated ±0.3 kg/s instrument interval (p. 3).
+  where: Corrected mass flow through the whole annulus at choke on the nominal 100 percent speed line.
+  note: Maximum measured flow is used as a choke proxy. The report does not establish an independent asymptotic
+    choking plateau.
+- id: pressureRatioPeak
+  quantity: total_pressure_ratio
+  unit: '-'
+  case: peak
+  evidence: A
+  value: 1.842
+  uncertainty: 0.00844003
+  z_max: 2.0
+  split: development
+  source: 'TP-1338 Table IV(a), reading 3978; one sigma propagated from half the p. 3 instrument intervals:
+    inlet Pt ±0.01 N/cm², outlet Pt ±0.17 N/cm², T ±0.6 K, using 101300 Pa/288.2 K and independent errors.'
+  where: Stage station 3 divided by station 1; energy-averaged total pressure, mass-averaged total temperature,
+    adiabatic total-to-total efficiency.
+- id: temperatureRatioPeak
+  quantity: total_temperature_ratio
+  unit: '-'
+  case: peak
+  evidence: A
+  value: 1.225
+  uncertainty: 0.00164608
+  z_max: 2.0
+  split: development
+  source: 'TP-1338 Table IV(a), reading 3978; one sigma propagated from half the p. 3 instrument intervals:
+    inlet Pt ±0.01 N/cm², outlet Pt ±0.17 N/cm², T ±0.6 K, using 101300 Pa/288.2 K and independent errors.'
+  where: Stage station 3 divided by station 1; energy-averaged total pressure, mass-averaged total temperature,
+    adiabatic total-to-total efficiency.
+- id: efficiencyPeak
+  quantity: isentropic_efficiency
+  unit: '-'
+  case: peak
+  evidence: A
+  value: 0.845
+  uncertainty: 0.00929719
+  z_max: 2.0
+  split: development
+  source: 'TP-1338 Table IV(a), reading 3978; one sigma propagated from half the p. 3 instrument intervals:
+    inlet Pt ±0.01 N/cm², outlet Pt ±0.17 N/cm², T ±0.6 K, using 101300 Pa/288.2 K and independent errors.'
+  where: Stage station 3 divided by station 1; energy-averaged total pressure, mass-averaged total temperature,
+    adiabatic total-to-total efficiency.
+- id: pressureRatioStall
+  quantity: total_pressure_ratio
+  unit: '-'
+  case: nearstall
+  evidence: A
+  value: 1.923
+  uncertainty: 0.00844443
+  z_max: 2.0
+  split: held_out
+  source: 'TP-1338 Table IV(a), reading 3976; one sigma propagated from half the p. 3 instrument intervals:
+    inlet Pt ±0.01 N/cm², outlet Pt ±0.17 N/cm², T ±0.6 K, using 101300 Pa/288.2 K and independent errors.'
+  where: Stage station 3 divided by station 1; energy-averaged total pressure, mass-averaged total temperature,
+    adiabatic total-to-total efficiency.
+- id: temperatureRatioStall
+  quantity: total_temperature_ratio
+  unit: '-'
+  case: nearstall
+  evidence: A
+  value: 1.279
+  uncertainty: 0.00169
+  z_max: 2.0
+  split: held_out
+  source: 'TP-1338 Table IV(a), reading 3976; one sigma propagated from half the p. 3 instrument intervals:
+    inlet Pt ±0.01 N/cm², outlet Pt ±0.17 N/cm², T ±0.6 K, using 101300 Pa/288.2 K and independent errors.'
+  where: Stage station 3 divided by station 1; energy-averaged total pressure, mass-averaged total temperature,
+    adiabatic total-to-total efficiency.
+- id: efficiencyStall
+  quantity: isentropic_efficiency
+  unit: '-'
+  case: nearstall
+  evidence: A
+  value: 0.737
+  uncertainty: 0.00701952
+  z_max: 2.0
+  split: held_out
+  source: 'TP-1338 Table IV(a), reading 3976; one sigma propagated from half the p. 3 instrument intervals:
+    inlet Pt ±0.01 N/cm², outlet Pt ±0.17 N/cm², T ±0.6 K, using 101300 Pa/288.2 K and independent errors.'
+  where: Stage station 3 divided by station 1; energy-averaged total pressure, mass-averaged total temperature,
+    adiabatic total-to-total efficiency.
+- id: pressureRatioSpanPeak
+  quantity: total_pressure_ratio
+  unit: '-'
+  case: peak
+  evidence: A
+  series: truth/exit-peak-efficiency.csv
+  x_column: 0
+  y_column: 1
+  skip: 1
+  uncertainty: 0.00862308
+  z_max: 2.0
+  split: held_out
+  required: false
+  source: 'TP-1338 Tables V(b) and VI(b), reading 3978: product of rotor and stator blade-element ratios
+    on each design streamline.'
+  note: Optional derived profile; maximum instrumental standard uncertainty over the retained radial profiles,
+    with no endpoint extrapolation. Shared intermediate station pressure cancels; streamline-translation
+    and table-rounding errors are unquantified.
+  where: Stator trailing-edge design-streamline coordinate, percent span from hub to casing; derived survey-reduced
+    stage total pressure ratio.
+notes:
+- 'Development: choke flow and peak stage ratios/efficiency. Nearstall and the optional radial profile
+  are held out.'
+- Truth class A describes measured performance; supplied geometry is explicitly derived from published
+  blade data and support assumptions. See geometry-checks.json.
+- 'The source does not specify confidence coverage: half its stated instrument error intervals is the
+  case convention for one sigma. Propagation assumes independent errors.'
+- Rotor-exit station 2 was not probed; the report reconstructs rotor quantities from stator-exit surveys
+  along design streamlines.
+- The later APNASA rotor and stator clearances are modelling dimensions; the 1978 reports do not establish
+  measured clearance or its uncertainty.
+- Exact survey-plane axial coordinates are not tabulated in TP-1338; packet stations (-25,45,110) mm are
+  readings of Figure 1 with a stated ±5 mm schematic-reading estimate. This is not a reported experimental
+  uncertainty.

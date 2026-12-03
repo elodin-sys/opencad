@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import html
 import json
+import os
 import shutil
 from pathlib import Path
 from typing import Any
@@ -12,6 +13,7 @@ from typing import Any
 from opencad.assembly import AsmCtx
 from opencad.io import dump_json, provenance, sha256_file, sha256_tree
 from opencad.paths import DOCS, NESTED, design_dir, part_dir
+from opencad.sim import MESHED
 
 PACKAGE_DIRS = ("source", "assembly", "geometry", "boundaries", "case", "results", "evaluation", "provenance")
 CASE_SUFFIXES = {".inp", ".json", ".yaml", ".geo"}
@@ -74,6 +76,7 @@ def package(actx: AsmCtx, fb: dict[str, Any]) -> dict[str, Any]:
     dump_json(root / "results" / "observables.json", sim.get("observables") or {})
     dump_json(root / "evaluation" / "validation.json", bases(a, sim))
     _copy(DOCS / "validation-envelope.json", root / "evaluation" / "validation-envelope.json")
+    _copy(actx.results_dir / "calibration.json", root / "evaluation" / "calibration.json")
     dump_json(root / "case" / "inputs.json", [s.model_dump() for s in a.simulations])
     for st in ("parts", "verify", "kinematics", "domains", "simulate"):
         _copy(actx.stage_file(st), root / "evaluation" / f"{st}.json")
@@ -93,14 +96,59 @@ def handoff(actx: AsmCtx, fb: dict[str, Any], sim: dict[str, Any]) -> dict[str, 
 
     out = actx.results_dir / "handoff"
     out.mkdir(parents=True, exist_ok=True)
+    write_validation(actx.contract, sim, out / "validation.json")
     exp = actx.results_dir / "export"
     for suffix in ("step", "stl"):
         _copy(exp / f"{actx.name}.{suffix}", out / f"{actx.name}.{suffix}")
-    try:
-        v = viz.generate(actx, out, fb=fb, sim=sim)
-    except Exception as e:  # visuals never change the verdict
-        v = {"error": f"{type(e).__name__}: {e}"}
-    return {"dir": str(out), "viz": v}
+    for name in ("compressor-map.json", "compressor-map.csv", "map.html"):
+        _copy(actx.results_dir / name, out / name)
+    skip_visuals = os.environ.get("OPENCAD_SKIP_REPORT_VIZ", "").lower() in ("1", "true", "yes")
+    if skip_visuals:
+        v = flow = {"skipped": "OPENCAD_SKIP_REPORT_VIZ"}
+    else:
+        try:
+            v = viz.generate(actx, out, fb=fb, sim=sim)
+        except Exception as e:  # visuals never change the verdict
+            v = {"error": f"{type(e).__name__}: {e}"}
+        try:
+            from opencad.sim import flowviz
+
+            flow = flowviz.generate(actx, out, sim or {})
+        except Exception as e:  # visuals never change the verdict
+            flow = {"error": f"{type(e).__name__}: {e}"}
+    return {"dir": str(out), "viz": v, "flow": flow}
+
+
+def write_validation(a: Any, sim: dict[str, Any], path: Path) -> Path:
+    """Commit-ready predictions for the site, without solver files, iteration histories or machine-local paths."""
+    declared = {s.id: s for s in a.simulations}
+    specs = {o.id: o for o in a.observables}
+    simulations = sim.get("simulations") or {}
+    basis = bases(a, sim)
+    rows = []
+    fields = ("quantity", "unit", "case", "status", "value", "u_numerical", "u_iteration", "u_discretisation", "gci",
+              "resolved", "unresolved_because", "requirement")
+    for oid, o in sorted((sim.get("observables") or {}).items()):
+        simulation = o.get("simulation") or getattr(specs.get(oid), "simulation", None)
+        if simulation is None:
+            continue
+        sr = simulations.get(simulation) or {}
+        study = ((sr.get("refinement") or {}).get("observables") or {}).get(oid) or {}
+        series = o.get("series")
+        rows.append({"id": oid, **{k: o.get(k) for k in fields}, "simulation": simulation,
+                     "solver": basis[oid]["solver"], "model": sr.get("model"),
+                     "levels": {"labels": o.get("mesh_levels") or study.get("mesh_levels") or [],
+                                "values": o.get("levels") or study.get("values") or [],
+                                "cells": o.get("cells") or study.get("cells") or []},
+                     "series": {k: series.get(k) or [] for k in ("x", "y")} if series else None,
+                     "basis": basis[oid]["basis"]})
+    summaries = {}
+    for name, sr in sorted(simulations.items()):
+        solver = declared[name].solver if name in declared else (sr.get("solver") or {})
+        summaries[name] = {"status": sr.get("status"), "solver": solver.get("name") if isinstance(solver, dict) else solver,
+                           "model": sr.get("model"), "assumptions": sr.get("assumptions") or [], "wall_s": sr.get("wall_s"),
+                           "conservation": sr.get("conservation") or {}}
+    return dump_json(path, {"observables": rows, "simulations": summaries})
 
 
 def _row(*cells: Any) -> str:
@@ -131,7 +179,7 @@ def _simulations(a: Any, sim: dict[str, Any]) -> list[str]:
     lines = ["", "## Simulations", "", _row("simulation", "status", "solver", "model", "levels", "wall s", "note"), _row(*["---"] * 7)]
     for n, s in (sim.get("simulations") or {}).items():
         d = declared.get(n)
-        meshed = d is not None and d.solver in ("calculix", "openfoam")
+        meshed = d is not None and d.solver in MESHED
         lines.append(_row(n, s.get("status"), d.solver if d else "-", s.get("model") or "-", ", ".join(lv.label for lv in d.levels()) if meshed else "-",
                           s.get("wall_s"), (s.get("error") or s.get("reason") or "")[:200].replace("|", "/")))
     for n, s in (sim.get("simulations") or {}).items():
@@ -211,6 +259,13 @@ def markdown(actx: AsmCtx, fb: dict[str, Any], ho: dict[str, Any]) -> str:
                          + f"; unassigned {b.get('unassigned')}")
     if sim.get("simulations") or sim.get("observables"):
         lines += _simulations(a, sim)
+    cmap = sim.get("compressor_map")
+    if cmap:
+        lines += ["", "## Compressor map", "",
+                  f"- decision: {cmap.get('decision')}; speedlines: {cmap.get('speedlines')}; hash: `{cmap.get('map_hash')}`",
+                  f"- quality: {(cmap.get('quality') or {}).get('checks')}",
+                  "- artifacts: `handoff/compressor-map.json`, `handoff/compressor-map.csv`, `handoff/map.html`",
+                  "- the steady stability boundary is a numerical proxy; only the physical rig can validate rotating stall."]
     lines += ["", "## Gates", "", _row("tier", "gate", "result", "evidence"), _row("---", "---", "---", "---")]
     for g in fb.get("gates") or []:
         lines.append(_row(g["tier"], g["id"], "PASS" if g["ok"] else ("FAIL" if g["ok"] is False else "n/a"), (g["evidence"] or [""])[0][:220].replace("|", "/")))

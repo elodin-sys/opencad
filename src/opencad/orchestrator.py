@@ -265,7 +265,7 @@ def dispatch(args: argparse.Namespace) -> int:
             if usage is None:
                 print(f"error: no Prism sub-agent record for {args.agent_id} in {prism_host.thread_db()}", file=sys.stderr)
                 return 1
-        out = orders.record_dispatch(order, args.agent_id, model=args.model or "inherit", finished=args.finished, usage=usage)
+        out = orders.record_dispatch(order, args.agent_id, model=args.model, finished=args.finished, usage=usage)
         print(out)
         if usage:
             from opencad import telemetry

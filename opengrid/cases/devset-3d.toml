@@ -1,0 +1,83 @@
+schema_version = 1
+
+# The 3-D development set (GUIDE WA-15, M5; order 043's seven rows, D46): every row stacked from
+# span-consistent `OH` sections in two configurations, run by `opengrid devset-3d`. Clearances are
+# excluded (M5 meshes the blade span; a declared tip or hub gap lies outside the domain).
+#
+# Spacings are the 2-D development-set law (`cases/devset.toml`) relative to each row's mid-span
+# stream-surface chord. Ladders are opencad's (IF-4, D47): OpenGrid factors 1, 1.25, 1.5625, with
+# factor 0.5 as a diagnostic level.
+
+[spacing]
+first_layer = 3.137e-5
+le_te = 7.84e-4
+max_tangential = 1.568e-2
+core = 1.568e-2
+inlet_outlet = 3.137e-2
+growth = 1.18
+
+[budget]
+max_cells = 20000000
+wall_s = 120.0
+
+# S-su2-3d: the law at the blade and the endwalls, judged by the `su2` profile (SU2 8.5 dry run).
+[[configuration]]
+id = "S-su2-3d"
+profile = "su2"
+first_layer_rule = { kind = "spacing" }
+endwall_first_layer = { kind = "blade" }
+
+# S-foam-3d: blade and endwall first layers 1.25 x the planned-prism 3-D D32 bound, judged by the
+# `openfoam` profile (literal stock checkMesh verdict, D31).
+[[configuration]]
+id = "S-foam-3d"
+profile = "openfoam"
+first_layer_rule = { kind = "d32_margin", margin = 1.25 }
+endwall_first_layer = { kind = "d32_margin", margin = 1.25 }
+
+[[ladder]]
+row = "lsrr-s1"
+configuration = "S-foam-3d"
+factors = [1.0, 1.25, 1.5625]
+diagnostic = [0.5]
+
+[[ladder]]
+row = "r37"
+configuration = "S-su2-3d"
+factors = [1.0, 1.25, 1.5625]
+diagnostic = [0.5]
+
+[[row]]
+id = "lsrr-s1"
+case = "cases/lsrr/s1.json"
+stations = { kind = "source", min_axial_chords = 0.5 }
+
+[[row]]
+id = "lsrr-r1"
+case = "cases/lsrr/r1.json"
+stations = { kind = "source", min_axial_chords = 0.5 }
+
+[[row]]
+id = "lsrr-s2"
+case = "cases/lsrr/s2.json"
+stations = { kind = "source", min_axial_chords = 0.5 }
+
+[[row]]
+id = "r37"
+case = "cases/rotor-37/rotor.json"
+stations = { kind = "source", min_axial_chords = 0.5 }
+
+[[row]]
+id = "s35r"
+case = "cases/stage-35/rotor.json"
+stations = { kind = "source", min_axial_chords = 0.5 }
+
+[[row]]
+id = "s35s"
+case = "cases/stage-35/stator.json"
+stations = { kind = "source", min_axial_chords = 0.5 }
+
+[[row]]
+id = "bj-t1"
+case = "cases/babyjet-t1/rotor.json"
+stations = { kind = "source", min_axial_chords = 0.5 }

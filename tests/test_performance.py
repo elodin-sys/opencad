@@ -55,6 +55,16 @@ def test_an_unresolved_prediction_never_passes_however_wide_its_uncertainty(tmp_
     assert resolved["ok"] and resolved["status"] == "scored" and performance.verdict([], [resolved]) == "PASS"
 
 
+def test_a_measured_profile_diagnostic_can_never_enter_scoring(tmp_path):
+    row = performance.check(
+        perf(value=1000.0, uncertainty=30.0),
+        {"status": "ok", "value": 1000.0, "scorable": False, "cache_namespace": "diagnostics"},
+        tmp_path,
+    )
+    assert row["status"] == "no-prediction" and row["prediction_status"] == "diagnostic" and not row["ok"]
+    assert performance.verdict([], [row]) == "FAIL"
+
+
 def test_the_envelope_aggregates_by_solver_and_quantity_and_a_report_quotes_it():
     from opencad.assembly.report import validation_basis
     from opencad.truth.report import envelope

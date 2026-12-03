@@ -58,6 +58,15 @@ def test_construction_input_is_staged_but_not_placed():
         AssemblyContract.model_validate(d)
 
 
+def test_external_mesh_patch_boundary_validates_without_cad_selector_arguments():
+    d = exemplar()
+    d["boundaries"].append(
+        {"name": "amiR", "role": "interface", "body": "air", "select": "mesh_patch"}
+    )
+    a = AssemblyContract.model_validate(d)
+    assert a.boundaries[-1].select == "mesh_patch"
+
+
 def test_joint_cycle_is_rejected():
     d = exemplar()
     d["joints"].append(copy.deepcopy(d["joints"][1]) | {"name": "loop", "parent": "pinion", "child": "motor"})

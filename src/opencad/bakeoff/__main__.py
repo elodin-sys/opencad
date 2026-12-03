@@ -30,6 +30,11 @@ def rebuild_site(repo: Path | None = None, out: Path | None = None) -> int:
 
 def child_env() -> dict[str, str]:
     env = os.environ.copy()
+    # Each published comparison uses the same authoring model across all roles.
+    for key in tuple(env):
+        if key.startswith(("OPENCAD_MODEL_", "OPENCAD_CODEX_EFFORT_")):
+            del env[key]
+    env["OPENCAD_MODEL"] = "gpt-6-astra"
     env["OPENCAD_CODEX_NO_FALLBACK"] = "1"
     env["OPENCAD_CODEX_EFFORT"] = "max"
     env["CODEX_SERVICE_TIER"] = "fast"

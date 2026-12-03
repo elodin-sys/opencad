@@ -1,0 +1,114 @@
+--- a/Common/include/CConfig.hpp
++++ b/Common/include/CConfig.hpp
+@@ -5248,6 +5248,9 @@
+    */
+   bool GetRampOutflow(void) const { return RampOutlet; }
+ 
++  /*! First absolute update for a resumed steady Giles pressure ramp; defaults to zero. */
++  unsigned long GetSteadyOutletRampOffset() const;
++
+   /*!
+    * \brief Get MUSCL ramp option.
+    * \return Ramp MUSCL option
+--- a/Common/src/CConfig.cpp
++++ b/Common/src/CConfig.cpp
+@@ -27,6 +27,7 @@
+ 
+ #define ENABLE_MAPS
+ #include <utility>
++#include <charconv>
+ #include <limits>
+ 
+ #include "../include/CConfig.hpp"
+@@ -39,6 +40,29 @@
+ #include "../include/toolboxes/printing_toolbox.hpp"
+ 
+ using namespace PrintingToolbox;
++
++namespace {
++constexpr char kSteadyOutletRampOffset[] = "STEADY_OUTLET_RAMP_OFFSET";
++
++class CSteadyOutletRampOffset final : public COptionBase {
++ public:
++  unsigned long value = 0;
++
++  std::string SetValue(const std::vector<std::string>& words) override {
++    if (words.size() != 1 || words.front().empty()) return "STEADY_OUTLET_RAMP_OFFSET requires one unsigned integer";
++    const auto& text = words.front();
++    const auto parsed = std::from_chars(text.data(), text.data() + text.size(), value);
++    if (parsed.ec != std::errc{} || parsed.ptr != text.data() + text.size())
++      return "STEADY_OUTLET_RAMP_OFFSET requires one unsigned integer";
++    return COptionBase::SetValue(words);
++  }
++  void SetDefault() override { value = 0; }
++};
++}
++
++unsigned long CConfig::GetSteadyOutletRampOffset() const {
++  return static_cast<const CSteadyOutletRampOffset*>(option_map.at(kSteadyOutletRampOffset))->value;
++}
+ 
+ #ifdef PROFILE
+ #ifdef HAVE_MKL
+@@ -1667,6 +1691,8 @@
+   addDoubleOption("AVERAGE_MACH_LIMIT", AverageMachLimit, 0.03);
+   /*!\brief RAMP_OUTLET\n DESCRIPTION: option to ramp up or down the Giles outlet value*/
+   addBoolOption("RAMP_OUTLET", RampOutlet, false);
++  all_options.emplace(kSteadyOutletRampOffset, true);
++  option_map.emplace(kSteadyOutletRampOffset, new CSteadyOutletRampOffset);
+   rampOutletCoeff[0] = 100000.0; rampOutletCoeff[1] = 1.0; rampOutletCoeff[2] = 1000.0;
+   /*!\brief RAMP_OUTLET_COEFF \n DESCRIPTION: the 1st coeff is the staring outlet value,
+    * the 2nd coeff is the number of iterations for the update, 3rd is the number of total iteration till reaching the final outlet pressure value */
+@@ -4544,11 +4570,38 @@
+     }
+   }
+ 
++  const auto outletOffset = GetSteadyOutletRampOffset();
++  if (outletOffset > 0) {
++    unsigned int qualifyingOutlets = 0;
++    for (iMarker = 0; iMarker < nMarker_Giles; iMarker++)
++      if (Kind_Data_Giles[iMarker] == STATIC_PRESSURE_1D) qualifyingOutlets++;
++    if (!GetRestart() || GetTime_Domain() || GetMultizone_Problem() || nZone != 1 || DiscreteAdjoint || GetContinuous_Adjoint() ||
++        !RampOutletPressure || RampOutletMassFlow || nMarker_Riemann != 0 || qualifyingOutlets != 1 ||
++        RampMotionFrame || RampMUSCL)
++      SU2_MPI::Error("STEADY_OUTLET_RAMP_OFFSET requires a single-zone steady direct restart and one Giles pressure ramp", CURRENT_FUNCTION);
++    for (iMarker = 0; iMarker < nMarker_Giles; iMarker++)
++      if (Kind_Data_Giles[iMarker] == STATIC_PRESSURE || Kind_Data_Giles[iMarker] == RADIAL_EQUILIBRIUM)
++        SU2_MPI::Error("STEADY_OUTLET_RAMP_OFFSET cannot share a second ramped Giles marker", CURRENT_FUNCTION);
++    for (auto index : {RAMP_COEFF::UPDATE_FREQ, RAMP_COEFF::FINAL_ITER}) {
++      const auto v = SU2_TYPE::GetValue(rampOutletCoeff[index]);
++      if (!std::isfinite(v) || v < 1 || v != std::floor(v) || v > 2147483647.0)
++        SU2_MPI::Error("STEADY_OUTLET_RAMP_OFFSET requires positive whole ramp indices", CURRENT_FUNCTION);
++    }
++  }
++
+   if(RampOutletPressure && !DiscreteAdjoint){
+     for (iMarker = 0; iMarker < nMarker_Giles; iMarker++){
+       if (Kind_Data_Giles[iMarker] == STATIC_PRESSURE || Kind_Data_Giles[iMarker] == STATIC_PRESSURE_1D || Kind_Data_Giles[iMarker] == RADIAL_EQUILIBRIUM ){
+         FinalOutletPressure = Giles_Var1[iMarker];
+         Giles_Var1[iMarker] = rampOutletCoeff[RAMP_COEFF::INITIAL_VALUE];
++        if (outletOffset > 0) {
++          const auto freq = SU2_TYPE::Int(rampOutletCoeff[RAMP_COEFF::UPDATE_FREQ]);
++          const auto end = static_cast<unsigned long>(SU2_TYPE::Int(rampOutletCoeff[RAMP_COEFF::FINAL_ITER]));
++          const auto previous = outletOffset > end ? end : ((outletOffset - 1) / freq) * freq;
++          const auto start = rampOutletCoeff[RAMP_COEFF::INITIAL_VALUE];
++          Giles_Var1[iMarker] = start + previous * (FinalOutletPressure - start) / end;
++          if (rank == MASTER_NODE) SetMonitorValue(Giles_Var1[iMarker]);
++        }
+       }
+     }
+     for (iMarker = 0; iMarker < nMarker_Riemann; iMarker++){
+--- a/SU2_CFD/src/iteration/CFluidIteration.cpp
++++ b/SU2_CFD/src/iteration/CFluidIteration.cpp
+@@ -309,6 +309,11 @@
+     const long unsigned rampFreq = SU2_TYPE::Int(config->GetRampCoeff(ramp_flag, RAMP_COEFF::UPDATE_FREQ));
+     const long unsigned finalRamp_Iter = SU2_TYPE::Int(config->GetRampCoeff(ramp_flag, RAMP_COEFF::FINAL_ITER));
+     const auto outVal_final = config->GetFinalValue(ramp_flag);
++    const auto offset = config->GetSteadyOutletRampOffset();
++    if (offset > 0) {
++      if (offset > finalRamp_Iter || iter > finalRamp_Iter - offset) return;
++      iter += offset;
++    }
+ 
+     if ((iter % rampFreq == 0 && iter < finalRamp_Iter) || (iter == finalRamp_Iter)) {
+       const su2double outVal = outVal_ini + iter * (outVal_final - outVal_ini) / finalRamp_Iter;

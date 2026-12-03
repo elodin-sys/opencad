@@ -101,12 +101,16 @@ def test_zoo_brief_reads_the_doc_tree():
     assert not hasattr(mod, "zoo_mcp_overrides")
 
 
-def test_run_argv_pins_astra_and_the_bakeoff_tag():
+def test_run_argv_pins_astra_and_the_bakeoff_tag(monkeypatch):
+    monkeypatch.setenv("OPENCAD_MODEL_DRAFT", "another-model")
+    monkeypatch.setenv("OPENCAD_CODEX_EFFORT_DRAFT", "low")
     for backend in ("cadquery", "zoo"):
         cmd = run_argv(backend, "bracket")
         assert cmd[cmd.index("--worker") + 1] == "codex"
         assert cmd[cmd.index("--tag") + 1] == BAKEOFF_TAG
     env = child_env()
+    assert env["OPENCAD_MODEL"] == "gpt-6-astra"
+    assert "OPENCAD_MODEL_DRAFT" not in env and "OPENCAD_CODEX_EFFORT_DRAFT" not in env
     assert env["OPENCAD_CODEX_NO_FALLBACK"] == "1"
     assert env["OPENCAD_CODEX_EFFORT"] == "max" and env["CODEX_SERVICE_TIER"] == "fast"
 

@@ -1,0 +1,72 @@
+set shell := ["bash", "-eu", "-o", "pipefail", "-c"]
+
+# The Python environment the extension builds against and pytest runs in: opencad's `.venv` while
+# OpenGrid incubates in `opengrid/`, any other with OPENGRID_VENV (a standalone clone).
+export OPENGRID_VENV := absolute_path(env_var_or_default("OPENGRID_VENV", "../.venv"))
+version := `sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1`
+
+# A path-independent build: opencad keys meshes on the extension's bytes, so no machine path may be
+# compiled in. Registry sources are remapped here (workspace sources are passed relative already);
+# on macOS the linker's content-hash UUID would also hash the target directory's object paths.
+# HDF5's configuration and `__FILE__`s are fixed by cmake/reproducible.cmake (.cargo/config.toml).
+cargo_home := env_var_or_default("CARGO_HOME", home_directory() / ".cargo")
+target_dir := absolute_path(env_var_or_default("CARGO_TARGET_DIR", "target"))
+export CARGO_TARGET_DIR := target_dir
+oso_prefix := if os() == "macos" { " -C link-arg=-Wl,-oso_prefix," + target_dir + "/" } else { "" }
+export RUSTFLAGS := trim(env_var_or_default("RUSTFLAGS", "") + " --remap-path-prefix=" + cargo_home + "=/cargo" + oso_prefix)
+
+test:
+    PYO3_PYTHON="$OPENGRID_VENV/bin/python" cargo test --workspace
+    "$OPENGRID_VENV/bin/pytest" tests -m "not native and not perf and not authority" -q
+    if [ -n "${OPENGRID_AUTHORITY_ROOT:-}" ] || [ -f ../src/opencad/__init__.py ]; then just authorities; fi
+
+authorities:
+    "$OPENGRID_VENV/bin/pytest" tests/test_blade_row_spec.py -m authority -q
+
+native:
+    "$OPENGRID_VENV/bin/pytest" tests/test_oracle.py -m native -q
+    cargo run --release -p opengrid-cli -- check tests/fixtures/order-097 --native --output "${OPENGRID_NATIVE_OUTPUT:-/dev/null}"
+
+[positional-arguments]
+bench suite="bench/fixtures.toml":
+    @if ! test -f "$1" || ! test -r "$1"; then printf 'Unreadable OpenGrid benchmark suite: %s\n' "$1" >&2; exit 2; fi
+    output_root="${OPENGRID_BENCH_OUTPUT_ROOT:-../results/_spikes/opengrid/bench}"; "$OPENGRID_VENV/bin/python" bench/locked_build.py "$output_root"; \
+    export OPENGRID_PYTHON="${OPENGRID_PYTHON:-$OPENGRID_VENV/bin/python}"; order="${OPENGRID_BENCH_ORDER:-local}"; run_id="just-$(date -u +%Y%m%dT%H%M%SZ)-$$"; cli="{{target_dir}}/release/opengrid"; attached="$output_root/$order/$run_id-attached/run.json"; detached="$output_root/$order/$run_id-detached/run.json"; "$cli" bench run --suite "$1" --output-root "$output_root" --order "$order" --run-id "$run_id"; "$cli" bench compare --run "$attached" --detached-run "$detached" --output "$output_root/$order/$run_id-compare.json"
+
+# The cost ledger, docs/performance.md and docs/performance.html, from bench/ alone.
+ledger:
+    cargo run --release -p opengrid-cli -- bench ledger
+
+# Review GLB and HTML viewer of a mesh (a row, a machine or a full annulus): view.glb, view.html, view.json.
+view mesh output *args:
+    cargo run --release -p opengrid-cli -- view "{{mesh}}" --output "{{output}}" {{args}}
+
+develop:
+    test "$("$OPENGRID_VENV/bin/maturin" --version)" = "maturin 1.12.6"
+    VIRTUAL_ENV="$OPENGRID_VENV" "$OPENGRID_VENV/bin/maturin" develop --release --features publish
+
+# The abi3 wheel, with the release `opengrid` binary as its script, in dist/ (OPENGRID_WHEEL_OUTPUT).
+wheel:
+    test "$("$OPENGRID_VENV/bin/maturin" --version)" = "maturin 1.12.6"
+    data="opengrid-{{version}}.data"; mkdir "$data"; \
+    trap 'rm -f "$data/scripts/opengrid"; rmdir "$data/scripts" "$data" 2>/dev/null || :' EXIT; \
+    mkdir "$data/scripts"; cargo build --release -p opengrid-cli; \
+    cp "${CARGO_TARGET_DIR:-target}/release/opengrid" "$data/scripts/opengrid"; \
+    PYO3_PYTHON="$OPENGRID_VENV/bin/python" "$OPENGRID_VENV/bin/maturin" build --release --out "${OPENGRID_WHEEL_OUTPUT:-dist}"
+
+devset:
+    cargo run --release -p opengrid-cli -- devset ${OPENGRID_DEVSET_OUTPUT:+--output "$OPENGRID_DEVSET_OUTPUT"}
+
+devset-gap:
+    cargo run --release -p opengrid-cli -- devset-gap ${OPENGRID_DEVSET_OUTPUT:+--output "$OPENGRID_DEVSET_OUTPUT"}
+
+devset-machine:
+    cargo run --release -p opengrid-cli -- devset-machine --output "${OPENGRID_DEVSET_OUTPUT:-../results/_spikes/opengrid/devset-machine}"
+
+devset-benchtop:
+    cargo run --release -p opengrid-cli -- devset-benchtop --output "${OPENGRID_DEVSET_OUTPUT:-../results/_spikes/opengrid/devset-benchtop}"
+
+lint:
+    cargo fmt --all -- --check
+    PYO3_PYTHON="$OPENGRID_VENV/bin/python" cargo clippy --workspace --all-targets -- -D warnings
+    cargo machete

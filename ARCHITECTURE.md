@@ -39,7 +39,7 @@ the backend with `--backend` / `OPENCAD_BACKEND`. Layout is `parts/<backend>/<pa
   spatial reasoning are worker turns. The control plane never calls a model itself: a stage
   that needs a turn issues a **work order** (`results/<backend>/<part>/worker/NNN-<role>/brief.md`), the
   command exits 75 with one `NEXT {...}` line, the orchestrating Cursor agent runs the order
-  with a `cad-worker` `Task` sub-agent on the order's model (`NEXT.model`, per role in `worker/profiles.py`) and
+  with a `cad-worker` Task that inherits its model and effort by default, and
   re-runs the printed `continue` command (`.cursor/skills/cad-drive`). Codex is opt-in
   (`--worker codex`) and falls back to the handback when its budget is exhausted. Pipeline
   segments run in the foreground; nothing is detached (`nohup` / `setsid`).
@@ -51,7 +51,7 @@ the backend with `--backend` / `OPENCAD_BACKEND`. Layout is `parts/<backend>/<pa
   repo `.venv`, FreeCAD is `freecadcmd` (never imported), Prism is the Prism app's managed python-env interpreter
   (build123d 0.11 + `navier_cad`, never imported; its runner is self-contained because that env lacks `opencad`'s dependencies).
 - **`ok: true` is a claim.** Every stage writes `results/<backend>/<part>/<stage>.json` with a
-  provenance stamp (zoo version, git head, engine-call ledger, worker agent/thread ids). The 12
+  provenance stamp (selected CAD engine version, git head, engine-call ledger, worker agent/thread ids). The 12
   gates re-read those files; the report quotes evidence paths.
 - **Bounded autonomy.** The worker self-corrects at most three times inside the model stage; the
   orchestrator grants exactly one retry for a tier-A gate failure or a model-attributable
@@ -105,7 +105,7 @@ measurement for edits and change requests), `reference/` (mesh and profile inges
 model, verify, export, inspect_stage, edit, ecr, decompose, pipeline), `geomcheck/` (brep via OCP, mesh via trimesh,
 features, multibody, assembly, gears), `gates`, `report`, `truth/` (manifest, runner, scorer, regress, parity,
 extra_kinds, mutants, assembly_task, assemble, machine, performance, effort, report), `assembly/` (the machine pipeline),
-`sim/` (runtime, mesh, calculix, openfoam, reduced), `cli`/`orchestrator`.
+`sim/` (runtime, mesh, calculix, openfoam, su2, remote, reduced), `cli`/`orchestrator`.
 
 Modelling rules reach every brief through `language.rules()`: `KCL_RULES` in `backends/zoo/rules.py` for Zoo; for CadQuery,
 build123d, FreeCAD and Prism, `SHARED_RULES` in `backends/local.py` (millimetres, contract parameters as literal top-level constants,
@@ -113,17 +113,21 @@ asserts but never an equality lock between parameters, no reference geometry) pl
 
 ## Configuration
 
-- Worker models: `src/opencad/worker/profiles.py` (drafts `claude-opus-5-5-max`, every other role `grok-4.7-xhigh-fast`, since the host dropped `grok-4.7-medium-fast` on 2026-09-27;
-  per-role wall budgets and Codex effort). `OPENCAD_MODEL` / `OPENCAD_MODEL_<ROLE>` override the model (`inherit` gives the
-  Task the orchestrator's model), `OPENCAD_BUDGET_<ROLE>` the budget in seconds, `OPENCAD_CODEX_EFFORT` every role's effort
-  (`max` is GPT-6 Astra Max; a per-role `OPENCAD_CODEX_EFFORT_<ROLE>` wins).
+- Every new CAD worker role requests `inherit`. Omit model and effort overrides at dispatch and record the coordinator's actual
+  model slug. Resumed workers keep their original model. `OPENCAD_MODEL` selects an explicit model for new Tasks, and
+  `OPENCAD_MODEL_<ROLE>` takes precedence for one role. Role budgets live in `src/opencad/worker/profiles.py` and can
+  be set in seconds with `OPENCAD_BUDGET_<ROLE>`.
   Briefs inline the schema, skills and critic method; `OPENCAD_LEAN_TURNS=0` restores full-read briefs.
-- Codex: `--worker codex` / `OPENCAD_WORKER=codex` runs turns through `.agents/skills/codex-worker/scripts/codex_exec.py`
-  (`model=gpt-6-astra`; a 300 s idle watchdog, 900 s at effort `max`). `worker/codex_backend.py` gives `codex exec` its own
+- The opt-in `--worker codex` / `OPENCAD_WORKER=codex` route uses `.agents/skills/codex-worker/scripts/codex_exec.py`.
+  A new worker inherits the originating Codex thread's model and reasoning effort when available. For example, a thread
+  using `gpt-6.2-astra` at `ultra` passes both settings to its worker. Outside a Codex thread the CLI uses its configured
+  defaults. Direct overrides are `CODEX_MODEL` and `CODEX_REASONING_EFFORT`. Pipeline effort can be set with
+  `OPENCAD_CODEX_EFFORT`, with `OPENCAD_CODEX_EFFORT_<ROLE>` taking precedence for that role.
+  The idle watchdog allows 900 s for inherited, `max` or `ultra` effort and 300 s for other explicit pipeline efforts. `worker/codex_backend.py` gives `codex exec` its own
   process group only so the watchdog can kill a hung turn; it is not a detached runner. An exhausted Codex budget (rate limit,
   spend cap, no credits) hands the turn to the `cad-worker` and records it in `results/<backend>/_campaign/worker-state.json`,
   unless `OPENCAD_CODEX_NO_FALLBACK=1`, which stops the run. A resume id recorded as a Cursor agent is not passed to `codex exec resume`.
-  `/bake-off` and `python -m opencad.bakeoff run` set that variable and `--worker codex --tag bakeoff-astra`. Token USD uses the fast-tier card in `worker/pricing.py` (`usage.json` sums every `turn.completed`). A Zoo cell's monetary cost is the balance delta in `results/<backend>/<part>/cost.json`.
+  `/bake-off` and `python -m opencad.bakeoff run` keep their explicit `gpt-6-astra`, `max`, fast-tier experiment profile with that fallback disabled and `--worker codex --tag bakeoff-astra`. Token USD uses the fast-tier card in `worker/pricing.py` (`usage.json` sums every `turn.completed`). A Zoo cell's monetary cost is the balance delta in `results/<backend>/<part>/cost.json`.
 - Prism-hosted turns (the `prism` cell, or any backend driven from Prism): the worker is a Prism sub-agent and Prism keeps only its tool
   transcript and the measured usage of its last request, so `python -m opencad dispatch <order> --finished --prism-usage`
   (`worker/prism_host.py`) rebuilds the per-request bill from that record (one request per tool call, context pinned to the
@@ -137,8 +141,31 @@ asserts but never an equality lock between parameters, no reference geometry) pl
   build123d 0.11, `navier_cad`, `bd_warehouse`), never imported into the venv; the part is still authored in millimetres,
   and its worker turns are Prism sub-agents when Prism orchestrates (`.cursor/skills/cad-drive`, "Prism host"). Hosted Zoo calls are billed and
   serialised by `OPENCAD_ZOO_LOCK` (default `~/.cache/opencad/zoo.lock`; one path per concurrent part).
-- Solvers: CalculiX `OPENCAD_CCX` (default FreeCAD's bundled `ccx`); OpenFOAM image `opencfd/openfoam-default:2412` in Apple
-  `container`, Docker as fallback (`OPENCAD_CONTAINER=container|docker` pins one).
+- Solvers: CalculiX `OPENCAD_CCX` (default FreeCAD's bundled `ccx`); OpenFOAM image `opencfd/openfoam-default:2412` and SU2
+  image `opencad/su2:8.5.0` (built from `docker/su2` for arm64; the amd64 build, compiled for x86-64-v3, is in ACR, pinned by
+  digest in `sim/su2.py`; CalculiX with MKL PARDISO is `docker/calculix-pardiso`, amd64 only) in
+  Apple `container`, Docker as fallback (`OPENCAD_CONTAINER=container|docker` pins one). `OPENCAD_REMOTE` (or a simulation's
+  `settings.remote`, or `sim study --hosts`) sends each mesh level to its own Azure HPC node instead (`sim/remote.py`:
+  `azure:<region>:Standard_HB368rs_v5[:spot]`, comma-separated and cyclic; nodes boot from the gallery image `python -m opencad.sim.remote image
+  build` bakes, upload the case, run, pull the results back and are deleted; `status` lists what is live; a job node masks its
+  unattended upgrades before the run, since needrestart's service restarts relaunched the runner, and a relaunched runner
+  waits on the container it started). SU2 and OpenFOAM flow solves use all 368 cores. A fixed OpenFOAM
+  `mesh_processes` setting can reproduce an earlier mesh before repartitioning it for the solve. The independent
+  SU2 and OpenFOAM mesh checks use their original serial commands. They run locally while the mesh fits the local
+  memory cap and require an explicit remote host for larger meshes. Sliding OpenFOAM also uses a separate VM
+  for its serial mesh check and decomposition before launching the parallel flow solve. The foreground command
+  polls structured VM/container and solver state every
+  `OPENCAD_REMOTE_POLL_S` (15 s): nested logs/history, case/config/retry, iteration, ranks, CPU/RSS, pressure-search state and
+  checkpoints are written to `monitor.jsonl` and shown on `/dev/tty` even when the audit stream is redirected
+  (`OPENCAD_MONITOR=plain|off` disables the dashboard). Phase-aware watchdogs warn on soft staleness; a hard no-progress
+  state first pulls diagnostics and the latest checkpoints, then kills the container through the ordinary VM-cleanup path.
+  CPU use alone never proves progress or triggers a kill. The approved non-Spot pool and per-region node ceilings are pinned in
+  `cfd/azure-capacity.yaml`; schedule within that matrix (quota is not a promise of live allocation capacity). Uploads and result
+  pulls retry transient SSH/rsync loss before the disposable VM is deleted; quota/authentication denials fail immediately.
+  Before a long run, follow the [full-core and short diagnostic checks](.cursor/skills/create-assembly/SKILL.md#cloud-cores-and-short-diagnostics) for each planned runner layout.
+  `OPENCAD_CFD_MEMORY_CAP_GB` (default 40) is
+  the largest container memory a level may take on this host: a larger level is skipped unless a finished run of the same
+  inputs is in place (one run elsewhere and copied into `sim/`); 0 runs no new level here.
 - Memory (`opencad.resources`): every local engine call (analyze, export, `quick`) takes one of `OPENCAD_ENGINE_SLOTS`
   machine-wide slots (default cores - 1, capped at (RAM - `OPENCAD_MEM_HEADROOM_GB`, 16) / `OPENCAD_ENGINE_MEM_GB`, 8: six on a
   64 GB Mac), starts only while its budget plus half the headroom is free (after `OPENCAD_MEM_WAIT_S`, 1800 s, it fails as
@@ -352,10 +379,10 @@ the measured tooth or rack ratios substituted for the declared ones.
 | assemble | `assembly/assemble.py` | `parts/<be>/<asm>/{inputs/,main.py}` (zoo: `main.kcl` + `placements.json`) | handoff STEPs and catalog solids staged; the worker places them (critic `assembly check-source`); on zoo the KCL imports the STEPs and `ZooEngine.build_assembly` exports them |
 | verify | `assembly/verify.py` | `verify.json`, `export/` | one engine build; each solid matched to its body and agreed with input x placement; joint fidelity; clearances; envelope; mass |
 | kinematics | `assembly/kinematics.py` | `kinematics.json` | every motion sweep with transmissions propagated and loops solved (closure residual per pose), pairwise interference per pose (parallel, bbox-prefiltered), gear meshing, ratio from tooth counts (external, internal ring, rack pitch), limits |
-| domains | `assembly/domains.py` | `domains.json`, `boundaries/*.stl` (copied into `package/boundaries/` by report) | fluid region by boolean (padded box minus walls and inner bodies; a port whose plane the fluid crosses elsewhere closed by a local plug, others by a half-space; sealed, volume band, p99 agreement with the source's fluid body); every face of a bounded body on exactly one boundary |
-| simulate | `assembly/simulate.py`, `sim/` | `simulate.json`, `sim/<id>/` | each analysis over its mesh ladder; observables with u_iteration, u_discretisation (the ladder's GCI), u_numerical and `resolved`; conservation; `unavailable` when a solver is missing |
-| gates | `assembly/gates.py` | `gate_feedback.json` | A parts_pass, bom_complete, joint_fidelity (a joint a checked gear mesh couples sits within 0.2 x its backlash_max of its axis), clearances, motion_clear, fluid_domain; B export_agreement, performance, conservation, refinement (every prediction of every mesh ladder resolved; a lost level fails it; one-level analyses are listed as having no discretisation estimate); C source_hygiene, boundaries_complete, provenance, evidence_separation; up to two correction turns on the assemble thread (placements only; a contract error goes back as `--amend <evidence.md>`: one asm-draft turn on the drafter's thread, re-publish, re-place from assemble) |
-| report | `assembly/report.py`, `assembly/viz.py` | `report.md/html`, `handoff/`, `package/` | `assembly.glb` (the `operate` clip only) and `assembly-clips.glb` (a clip per motion, `operate`, `explode`), each body under one pivot node per moving joint; model-viewer page on the clips file; per simulation its model, assumptions and mesh ladder level by level (cells, values, u_iteration, drift, GCI, observed order, Richardson value); per prediction its uncertainty, whether it is resolved, and its validation basis from `docs/validation-envelope.json` (also `package/evaluation/validation.json`); the engineering package |
+| domains | `assembly/domains.py` | `domains.json`, `boundaries/*.stl` (copied into `package/boundaries/` by report) | fluid region by boolean (padded box minus walls and inner bodies, fused into one tool whose volume must lie within the bodies' sum less their pairwise overlaps (Bonferroni bounds), else the stage fails naming the pairs whose own fuse is wrong; a port whose plane the fluid crosses elsewhere closed by a local plug, others by a half-space; sealed, volume band, p99 agreement with the source's fluid body); every face of a bounded body on exactly one boundary |
+| simulate | `assembly/simulate.py`, `sim/` | `simulate.json`, `sim/<id>/`, optional `compressor-map.{json,csv}` / `map.html` | each analysis over its mesh ladder; observables with u_iteration, u_discretisation (the ladder's GCI), u_numerical and `resolved`; conservation; `unavailable` when a solver is missing; participating SU2 speedlines are reduced by `sim/compressor_map.py` against the calibration file and measurement operator (`measurement.OPERATORS`) their `compressor_map` settings name |
+| gates | `assembly/gates.py` | `gate_feedback.json` | A parts_pass, bom_complete, joint_fidelity (a joint a checked gear mesh couples sits within 0.2 x its backlash_max of its axis), clearances, motion_clear, fluid_domain; B export_agreement, performance, conservation, refinement (every prediction of every mesh ladder resolved; a lost level fails it; one-level analyses are listed as having no discretisation estimate), and conditional compressor_map; C source_hygiene, boundaries_complete, provenance, evidence_separation, and conditional calibration_identity; up to two correction turns on the assemble thread (placements only; a contract error goes back as `--amend <evidence.md>`: one asm-draft turn on the drafter's thread, re-publish, re-place from assemble) |
+| report | `assembly/report.py`, `assembly/viz.py` | `report.md/html`, `handoff/`, `package/` | `assembly.glb` (the `operate` clip only) and `assembly-clips.glb` (a clip per motion, `operate`, `explode`), each body under one pivot node per moving joint; model-viewer page on the clips file; per simulation its model, assumptions and mesh ladder level by level (cells, values, u_iteration, drift, GCI, observed order, Richardson value); per prediction its uncertainty, whether it is resolved, and its validation basis from `docs/validation-envelope.json` (also `package/evaluation/validation.json`); `handoff/flow.html` (`sim/flowviz.py`), the finest SU2 level's computed flow animated per case; optional hash-bound `handoff/compressor-map.json`, CSV and `map.html`, with `package/evaluation/calibration.json`; the engineering package |
 
 `--stop-after draft|blockout` is the `/initialize-cad` checkpoint for a machine: it stops once the drafts are published, or once
 every part's blockout has run (`assembly part <design> --blockout-only`, in parallel lanes), and clears the state so a plain
@@ -367,17 +394,70 @@ results removed. Without `--stop-after`, `--amend <evidence.md>`
 is the post-build engineering change above.
 
 Solvers (`src/opencad/sim/`): `calculix.py` (gmsh C3D10 meshes from `sim/mesh.py`, boundaries mapped to element faces;
-transient heat with the `friction_brake` source, static with centrifugal and pressure loads, modal), `openfoam.py` (snappyHexMesh
-on the labelled fluid STL, MRF zone about the rotor axis, simpleFoam k-omega SST, patch pressures, mass balance, torque, probes;
+transient heat with the `friction_brake` source, static with centrifugal and pressure loads, modal; `cyclic_sectors` N solves one
+sector of a blisk with `*CYCLIC SYMMETRY MODEL` (`sim/sector.py` cuts it between the blades, carries the boundary labels through the
+boolean and meshes the cut faces periodically; modal runs every nodal diameter)), `openfoam.py` (snappyHexMesh
+on the labelled fluid STL, MRF zone about the rotor axis (rotating walls outside it carry the rotor speed), simpleFoam k-omega SST, patch pressures, mass balance, torque, probes;
+`openfoam_compressible.py` is the bounded independent-cascade pilot: a worker-authored native Gmsh mesh, `gmshToFoam`,
+pressure- or mass-driven `rhoSimpleFoam`, cyclic/empty/wall patch construction and external convergence/conservation evidence;
+its first LS89 run is integration-complete but explicitly non-scorable because the transonic steady residuals did not converge;
 `runtime.py` runs the image in Apple `container`, Docker as fallback; the container gets twice the mesh's memory estimate for
 snappyHexMesh's castellation peak and one retry at twice that after a kill; a finished case is reused while its inputs hash the
 same, also across a restart, which sets `sim/` aside as `sim.prev/` for the adapter to adopt from; a case whose inputs changed
 starts from a clean directory; a run's start marker `started.json` (the inputs' hash) lets a later run recover a case whose driver
-died while the container finished: same hash, solver at its end time and the parallel run reconstructed), `reduced/`
+died while the container finished: same hash, solver at its end time and the parallel run reconstructed; such a case, also one run on
+another host and copied back, is adopted before the memory cap skips a level), `su2.py` (steady compressible RANS of one blade
+passage, physics `cfd_compressible`: the adapter builds a structured mesh itself from the placed geometry (a 2-D cascade
+by OpenGrid's OH template, `opengrid.mesh_cascade`, from the blade's mid-span section, translation-periodic; a 3-D rotor by
+OpenGrid's stacked blade row, `opengrid.mesh_row`, from the row intake's sealed blade-row case, rotation-periodic with a gap block
+at the casing (tip clearance) or the hub (a cantilevered row); a stage: one passage per row,
+each its own SU2 zone, joined by mixing planes, the flow path taken from every solid's surfaces of revolution with narrow cavity
+mouths bridged and each hub station turning with the body that bounds it; a compressor map can declare row-specific clearances
+and N+1 named station planes, and records both sides of every interface plus per-row PR/TR/efficiency), never from the fluid body, whose inlet and outlet
+planes only bound it; every quad is convex or the level fails; each level is one job that marches the operating cases in order
+; a stage writes both sides of every mixing plane and independently reconstructs whole-annulus mass, total-enthalpy, axial-
+and tangential-momentum flux defects from the mixed-out history (default release ceiling 0.1%; 36/46 blade counts scale Stage 35)
+with warm starts, a halved-CFL retry after a divergence, and an outer back-pressure search for a target mass flow (a step counts
+once its inlet and outlet flows agree and, near the target, hold from one run to the next; only steps whose side of the target
+is certain bound the Illinois regula falsi; every step starts from the solution at the highest back pressure not above its own,
+as a rig is throttled, so a separation from an overshoot is never carried down); on a ladder the coarsest level runs first and
+hands its back pressures to the finer levels; local levels share the performance cores in proportion to their cells), `reduced/`
 (small models with assumption lists: `brake_energy`, `peristaltic`, `pump_euler`, `reynolds_film` (finite partial-arc Reynolds with
-cavitation, load balance and a thermal wedge), `stirling_schmidt` (rhombic-drive Schmidt analysis)). Each machine case records a Run A
+cavitation, load balance and a thermal wedge), `stirling_schmidt` (rhombic-drive Schmidt analysis), `cycle` (a pyCycle turbojet
+deck: design point and off-design on scaled stock maps, station totals, thrust and SFC), `meanline` (compressor and turbine rows at
+mean radius with the metal angles, chord and solidity measured from the placed blades: Lieblein diffusion factor, Carter deviation,
+stage work and efficiency), `rotordynamics` (a ROSS beam model of the rotating chain with discs and bearings: Campbell diagram,
+critical speeds and separation margin)). CalculiX also runs a steady heat-transfer step ahead of the static one
+(`settings.thermal_static`, with a Larson-Miller creep screen) and reports Campbell crossings and margins for a modal run's
+`settings.engine_orders`; `solver: pardiso` runs ccx with Intel MKL PARDISO from `docker/calculix-pardiso` (linux/amd64; Rosetta
+on the Studio; the container gets the solver's threads and a memory request from the deck's node count, since Apple
+`container` defaults to 4 CPUs and 1 GB; the 89 k-node cantilever that crashes the host's SPOOLES solves in 18 s). Each machine case records a Run A
 in `truth/calibration-log.yaml`: the reference geometry through these analyses, so model-form error is known before agent geometry is
 scored.
+
+Experimental reductions (`sim/measurement.py`) are versioned measurement operators, not solver settings. They bind public
+station/sample coordinates, averaging order, citations and missing source details to a hash, then bind that hash to the raw
+surface/mesh files with a separate reduction key; changing an operator reprocesses existing fields and never invalidates the CFD
+solve key. A continuous face integration remains beside every sparse reduction for mass/energy accounting. Implemented operators:
+LS89's 22 outlet taps over two pitches (diagnostic and explicitly incomplete because the first tap's absolute pitch origin is
+unpublished), Rotor 37's 18-radius/10-pitch virtual rake (pitchwise mass averages, fixed midpoint-bounded annuli, radial pressure
+energy average), and Stage 35's 9 x 9 two-probe reduction (diagnostic/incomplete while the two probes' angular offsets and raw
+station-3 samples are unpublished). `python -m opencad.sim.measurement --repo-root .` writes prediction-only comparison artifacts
+under `results/build123d/<case>/measurement/`; it never reads `truth/` or overwrites a scorecard.
+
+Solver interchange (`sim/interchange.py`) binds a solver-neutral frame, CGNS boundary roles/pairs, operating condition,
+measurement-operator hash, native-mesh provenance and raw-result files into separate case/result manifests. Meshio+h5py provide
+a tested tetrahedral CGNS round trip; other cell types are rejected rather than mislabeled. `python -m opencad.sim.interchange`
+writes the executable/license capability probe: no commercial entitlement is inferred from a binary. SU2 8.6's digest is retained
+beside 8.5: qualified for development cascades/single rotors by field/scalar parity, rejected for multizone stages after its
+Stage 35 interface defect worsened, so 8.5 remains the production default.
+
+Formal uncertainty (`sim/uq.py`, priors in `cfd/cfd-priors.yaml`) keeps input, numerical and model-form uncertainty distinct.
+SALib generates/analyzes Morris trajectories; stable branches alone feed OpenTURNS Gaussian-process regressions (with leave-one-out
+error) and PCE/Sobol models (blocked for too few samples, failed/censored/stalled runs or poor fit); dependent Gaussian inputs use
+linear-response variance Shapley effects. A history is classified `stable`, `periodic`, `unstable`, `stalled`,
+`numerical_failure`, `censored` or `missing` before a continuous surrogate sees it. EQUiPS is baseline plus the five documented
+1c/2c/3c/p1c1/p1c2 perturbations, an unweighted epistemic interval—not a probability or a way to enlarge scoring uncertainty.
 
 Numerical uncertainty (`sim/__init__.py`, the same for every adapter). A steady OpenFOAM observable is the mean of its last 20 % of
 iterations; `u_iteration` is the spread there and `drift` that mean against the 20 % before it. `Simulation.refinement` is the mesh
@@ -392,6 +472,8 @@ A prediction is `resolved` when every level finished, the finest three converge 
 region). One level gives no discretisation estimate (`resolved: null`). `python -m
 opencad sim study <asm> <sim> --case <id> [--levels JSON] [--regions JSON] [--set k=v] [--dry-run]` runs one case's ladder into the
 same case directories (an amendment stating the same levels reuses them); `--dry-run` reports which runs a ladder would reuse.
+
+The build123d supplied-CAD validation arms of LS-89, Rotor 37 and Stage 35 require the campaign owner to submit new OpenGrid SU2 work. A direct `truth run` can reuse cached work. `truth score` reads the existing results. [Campaign commands](opengrid/bench/reproductions/CAMPAIGN-QUALIFICATION.md)
 
 Machine truth cases (`manifest.yaml kind: machine`, `src/opencad/truth/machine.py`): `truth run` sequesters truth for the whole run,
 stages the arm's inputs as the draft request (the scored observable ids, not their values, go into the draft brief), drives
@@ -417,6 +499,58 @@ read them; `bench --tag <tag>` is the case × backend table with exclusive criti
 --agent-id <id>` records who ran a turn; `python -m opencad next --stale S` shows orders nobody has touched, and
 `next --watch --pid <pid>` blocks on the order files until one needs a worker (NEXT), a dispatched one stalls (STALE) or the
 pipeline exits (EXITED), so the drive loop survives a dead terminal (pipeline output goes to `results/_logs/<name>.log`).
+
+## Accepted CFD validation limitations
+
+Recorded 2 December 2026. These are closed for the design pipeline. A new
+machine is usable without them, and they are not reopened by another solver
+trial. Official scorecards stay as measured; this section does not relabel a
+row PASS.
+
+- **LS-89 blade pressure, load, and outlet station.** The periodic momentum
+  balance fixes the load at the prescribed exit pressure, and the same six
+  outlet taps miss on every grid without a shot-linked channel map. Accepted
+  as a source and model-form gap. New vane designs use the periodic
+  calculation. The rig-record list in `cfd/ls89-rig-record-request.md`
+  is optional evidence, not a pipeline gate.
+- **LS-89 laboratory heat.** The numerical heat ladder with
+  `VAN_ALBADA_EDGE` is the pipeline result (three-grid means 576.37 / 577.04 /
+  578.65 W/(m²·K), GCI 1.49% against 5%; fine restart drift 0.000017% against
+  0.25%). Agreement with a laminar leading-edge measurement is an accepted
+  fully turbulent SST limitation.
+- **LS-89 blade-Mach stations.** The engineering check is
+  `max(5% of local Mach, 0.005 Mach)`. Isolated nonmonotone knots may leave
+  the three-level GCI ill-conditioned; that report is kept and is not a gate.
+- **Stage 35 design flow.** A new stage is placed on its own choke curve.
+  Back pressure from 100 to 90 kPa moved a retained inlet flow by +0.00553%,
+  so a rig mass-flow target on that characteristic is not a design point.
+  Report flow as a fraction of computed choke, and keep the settled
+  pressure-bracket requirement. The deleted 100 kPa fine-final packets
+  (`nearstall-first-final`, `pressure-repeat`, `final-entrance-packet`) are
+  unrecoverable history and are not required again.
+- **Stage 35 and Rotor 37 near stall.** A stall point is optional for a new
+  design. The historical Rotor 37 near-stall pressure spread (1.33% against a
+  0.50% campaign limit) and the unfinished mass-flow-outlet ramp do not block
+  a design-point run.
+- **Rotor 37 casing.** Adiabatic walls are the design default. The retained
+  near-casing gas is at least 2.32 K above the measured band, with midspan in
+  band. No metal temperature is on file, so no casing term is added to
+  `u_input`. The isothermal control remains available and unused.
+- **Rotor 37 efficiency reference.** Compare efficiency with
+  `nasa-rotor37-18-radius-rake@2`, which reads about +0.45 to +0.50 points
+  against the whole-plane reduction on the retained meshes. The remaining
+  gap to the published 86.72% is an accepted RANS bias. The rake does not
+  rewrite the stored official scorecard by itself.
+- **Fine-grid residual.** Scored monitors that are stationary over three
+  repeating cycles are sufficient. A 1,000-fold density-residual drop is not
+  required when that cycle test passes. The retained Rotor 37 fine-peak
+  example ran for 13.95 cycles with a 448-update period and R² at least 0.996.
+- **Sliding mesh, BabyJet, Delft, writers.** Dissipation uses the discrete
+  viscous operator, and the 1% drift limit applies after a developed window.
+  Numerical kinetic-energy loss is its own reported term. Interface
+  conservation is judged on a converged history. The 2 December writer panel
+  had no writer-rate noise failure. The historical BabyJet power gap and the
+  deleted sliding case are not rerun.
 
 ## Open residuals
 

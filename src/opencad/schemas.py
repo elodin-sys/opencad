@@ -6,10 +6,11 @@ contract; none of them may relax it.
 
 from __future__ import annotations
 
+import json
 import re
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 Provenance = Literal[
     "stated",  # quoted from a requirement/document
@@ -645,12 +646,12 @@ class PartContract(Strict):
 
 JointKind = Literal["rigid", "revolute", "slider", "cylindrical", "ball", "planar"]
 BoundaryRole = Literal[
-    "inlet", "outlet", "wall", "rotating_wall", "moving_wall", "interface", "symmetry", "opening", "contact",
-    "heat_flux", "convection", "radiation", "fixed", "load", "other",
+    "inlet", "outlet", "wall", "rotating_wall", "rotating_fixed_mesh_wall", "moving_wall", "sliding_stationary_wall", "interface", "symmetry", "opening", "contact",
+    "heat_flux", "convection", "radiation", "fixed", "load", "periodic", "other",
 ]
 Physics = Literal[
     "kinematic", "thermal_transient", "thermal_steady", "structural_static", "modal", "thermoelastic", "cfd_steady",
-    "cfd_transient", "reduced",
+    "cfd_transient", "cfd_compressible", "reduced",
 ]
 
 
@@ -798,7 +799,9 @@ class Boundary(Strict):
     name: str
     role: BoundaryRole
     body: str
-    select: Literal["plane", "cylinder", "touching", "region", "rest"] = Field(description="rest: every face no other boundary of this body claims")
+    select: Literal["plane", "cylinder", "touching", "region", "rest", "mesh_patch"] = Field(
+        description="rest: every unclaimed CAD face; mesh_patch: a named patch supplied by an external mesh"
+    )
     point: Vec3 | None = None
     normal: Vec3 | None = Field(default=None, description="plane: outward normal of the face")
     direction: Vec3 | None = Field(default=None, description="cylinder: axis direction")
@@ -865,6 +868,7 @@ class RefinementRegion(Strict):
     radius: float | None = Field(default=None, gt=0)
     min: Vec3 | None = None
     max: Vec3 | None = None
+    surface_level: int | None = Field(default=None, ge=0, description="cylinder/box: absolute inside refinement level relative to the interior cell_mm (each level halves the size); when this region is named in a ladder level, replaces its relative n levels past the finest surface. Unset preserves relative refinement; rotor_tip remains relative.")
     description: str = ""
 
     @model_validator(mode="after")
@@ -899,11 +903,14 @@ class Simulation(Strict):
 
     id: str
     physics: Physics
-    solver: str = Field(description="calculix, openfoam, or reduced:<model>")
+    solver: str = Field(description="calculix, openfoam (steady), openfoam_sliding (transient), su2, or reduced:<model>")
     cases: list[str] = Field(default_factory=list, description="operating case ids")
     bodies: list[str] = Field(default_factory=list)
     inputs: dict[str, InputValue] = Field(default_factory=dict, description="named physical inputs; per-body material properties as <body>.<property>")
-    settings: dict[str, float | int | str | bool | list[float]] = Field(default_factory=dict, description="numerical settings: time step, end time, mesh size, iterations")
+    settings: dict[str, float | int | str | bool | list[float] | list[str]] = Field(
+        default_factory=dict,
+        description="numerical settings: time step, end time, mesh size, iterations",
+    )
     outputs: list[str] = Field(default_factory=list, description="observable ids this analysis predicts")
     regions: list[RefinementRegion] = Field(default_factory=list, description="openfoam: zones the refinement levels refine further, by name")
     refinement: list[float | RefinementLevel] = Field(
@@ -912,10 +919,31 @@ class Simulation(Strict):
                     "everywhere (a smaller factor) or only inside regions (more region levels); three levels give the grid-convergence index")
     description: str = ""
 
+    @field_validator("settings", mode="before")
+    @classmethod
+    def _azure_evidence_records(cls, settings):
+        if not isinstance(settings, dict):
+            return settings
+        return {key: json.dumps(value, sort_keys=True, allow_nan=False)
+                if (key in {"azure_archive", "azure_restore", "azure_retain"} and isinstance(value, (dict, list)))
+                else value for key, value in settings.items()}
+
     @model_validator(mode="after")
     def _solver(self) -> Simulation:
-        if self.solver not in ("calculix", "openfoam") and not self.solver.startswith("reduced:"):
-            raise ValueError(f"simulation {self.id}: solver must be calculix, openfoam or reduced:<model>, got {self.solver!r}")
+        if self.solver not in ("calculix", "openfoam", "openfoam_sliding", "su2") and not self.solver.startswith(
+            "reduced:"
+        ):
+            raise ValueError(
+                f"simulation {self.id}: solver must be calculix, openfoam, openfoam_sliding, su2 or reduced:<model>, got {self.solver!r}"
+            )
+        if self.solver == "openfoam" and self.physics != "cfd_steady":
+            raise ValueError(
+                f"simulation {self.id}: openfoam only implements cfd_steady; use openfoam_sliding for cfd_transient"
+            )
+        if self.solver == "openfoam_sliding":
+            from opencad.sim.openfoam_sliding import validate_settings
+
+            validate_settings(self)
         names = [r.name for r in self.regions]
         if len(set(names)) != len(names):
             raise ValueError(f"simulation {self.id}: duplicate refinement region names {names}")
@@ -948,11 +976,26 @@ class ObservableSpec(Strict):
     at: float | None = Field(default=None, description="kinematic observables: the drive's displacement from rest (deg or mm) at which to report")
     location: Vec3 | None = None
     line: tuple[Vec3, Vec3] | None = None
-    averaging: Literal["instantaneous", "time_averaged", "phase_averaged", "maximum", "minimum", "integral", "final", "steady"] = "steady"
+    of: tuple[str, str] | None = Field(default=None, description="a difference observable: the ids of the minuend and the subtrahend (same simulation, "
+                                                                 "case and unit); its series is their per-sample difference, e.g. p3 - p2")
+    averaging: Literal["instantaneous", "time_averaged", "phase_averaged", "maximum", "minimum", "integral", "final", "steady",
+                       "circumferential"] = Field(default="steady", description="circumferential: the mean over the ring through `location` "
+                                                                                 "about the simulation's rotation axis (openfoam)")
     min: float | None = None
     max: float | None = None
     expected: Quantity | None = None
     description: str = ""
+
+    @model_validator(mode="after")
+    def _shape(self) -> ObservableSpec:
+        if self.of is not None:
+            if self.location is not None or self.line is not None:
+                raise ValueError(f"observable {self.id}: a difference (`of`) has no location or line of its own")
+            if self.of[0] == self.of[1] or self.id in self.of:
+                raise ValueError(f"observable {self.id}: `of` needs two other, distinct observables")
+        if self.averaging == "circumferential" and self.location is None:
+            raise ValueError(f"observable {self.id}: circumferential averaging needs the `location` its ring passes through")
+        return self
 
 
 class MotionSweep(Strict):
@@ -1084,6 +1127,46 @@ class AssemblyContract(Strict):
             for o in s.outputs:
                 if o not in observables:
                     raise ValueError(f"simulation {s.id} outputs unknown observable {o!r}")
+            if s.solver == "openfoam_sliding":
+                from opencad.sim.openfoam_sliding import validate_assembly
+
+                validate_assembly(s, self)
+            if s.solver == "openfoam":
+                if s.physics != "cfd_steady":
+                    raise ValueError(f"simulation {s.id}: openfoam adapter only implements cfd_steady, not {s.physics!r}")
+                by_observable = {o.id: o for o in self.observables}
+                thermal = [oid for oid in s.outputs if "temperature" in by_observable[oid].quantity]
+                if thermal:
+                    raise ValueError(f"simulation {s.id}: incompressible OpenFOAM adapter does not solve temperature for outputs {thermal}")
+                boundary_mode = str(s.settings.get("boundary_mode", "prescribed_flow"))
+                machine_mode = str(s.settings.get("machine_mode", "fan"))
+                if boundary_mode not in ("prescribed_flow", "ambient_open", "reservoir_backpressure"):
+                    raise ValueError(f"simulation {s.id}: unsupported OpenFOAM boundary_mode {boundary_mode!r}")
+                if machine_mode not in ("fan", "turbine"):
+                    raise ValueError(f"simulation {s.id}: unsupported OpenFOAM machine_mode {machine_mode!r}")
+                turbulence_model = str(s.settings.get("turbulence_model", "kOmegaSST"))
+                if turbulence_model not in ("kOmegaSST", "laminar"):
+                    raise ValueError(f"simulation {s.id}: unsupported OpenFOAM turbulence_model {turbulence_model!r}")
+                if s.settings.get("mesh_only"):
+                    raise ValueError(f"simulation {s.id}: mesh_only is a CLI preflight override, not an executable contract setting")
+                if boundary_mode == "reservoir_backpressure":
+                    pressure_key = str(s.settings.get("pressure_key", "pressureDropPa"))
+                    selected = [c for c in self.operating_cases if c.id in s.cases]
+                    if pressure_key not in s.inputs and any(pressure_key not in c.values for c in selected):
+                        raise ValueError(f"simulation {s.id}: reservoir_backpressure needs {pressure_key!r} in every case or simulation input")
+                rotor = s.settings.get("rotor")
+                rotation_joint = s.settings.get("rotation_joint")
+                if rotation_joint is not None:
+                    if rotor is None or rotor not in s.bodies:
+                        raise ValueError(f"simulation {s.id}: rotation_joint requires settings.rotor naming a simulated body")
+                    chain, cur = [], str(rotor)
+                    by_child = {j.child: j for j in self.joints if not j.closure}
+                    while cur in by_child:
+                        chain.append(by_child[cur])
+                        cur = by_child[cur].parent
+                    match = next((j for j in chain if j.name == rotation_joint), None)
+                    if match is None or not match.rotates:
+                        raise ValueError(f"simulation {s.id}: rotation_joint {rotation_joint!r} must be a rotating ancestor of {rotor!r}")
         for o in self.observables:
             if o.simulation is not None and o.simulation not in sims:
                 raise ValueError(f"observable {o.id} references unknown simulation {o.simulation!r}")
@@ -1095,6 +1178,26 @@ class AssemblyContract(Strict):
                 raise ValueError(f"observable {o.id} references unknown joint {o.joint!r}")
             if o.motion is not None and o.motion not in {m.name for m in self.acceptance.motions}:
                 raise ValueError(f"observable {o.id} references unknown motion {o.motion!r}")
+        by_id = {o.id: o for o in self.observables}
+        solver = {s.id: s.solver for s in self.simulations}
+        for o in self.observables:
+            if o.averaging == "circumferential" and solver.get(o.simulation) != "openfoam":
+                raise ValueError(f"observable {o.id}: circumferential averaging is an openfoam probe ring; simulation {o.simulation!r} is not openfoam")
+            if o.of is None:
+                continue
+            for oid in o.of:
+                if oid not in by_id:
+                    raise ValueError(f"observable {o.id}: `of` names unknown observable {oid!r}")
+                if by_id[oid].of is not None:
+                    raise ValueError(f"observable {o.id}: `of` operand {oid!r} is itself a difference")
+                if (by_id[oid].simulation, by_id[oid].case, by_id[oid].unit) != (o.simulation, o.case, o.unit):
+                    raise ValueError(f"observable {o.id}: `of` operand {oid!r} must share its simulation, case and unit "
+                                     f"({o.simulation!r}, {o.case!r}, {o.unit!r})")
+            if solver.get(o.simulation) != "openfoam":
+                raise ValueError(f"observable {o.id}: difference observables are formed by the openfoam adapter; simulation {o.simulation!r} is not openfoam")
+            for s in self.simulations:
+                if o.id in s.outputs and not set(o.of) <= set(s.outputs):
+                    raise ValueError(f"observable {o.id}: simulation {s.id} outputs it but not both of {list(o.of)}")
         for cl in self.acceptance.clearances:
             for side in (cl.a, cl.b):
                 if side not in bodies | {"all"}:

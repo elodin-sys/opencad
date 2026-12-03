@@ -1,0 +1,168 @@
+schema_version = 1
+
+# The development set (GUIDE WA-15, M3; order 028 `devset-table.md`): sixteen sections, one
+# parameter set, two configurations, run by `opengrid devset` (`just devset`). Every section runs
+# the standard ladder, f = 1 / 1.25 / 1.5625 / 2 (order 047): opencad's three levels (D47) and one
+# finer, so a template change is judged where the wall is resolved most finely.
+#
+# Spacings are relative to each section's chord (order-028 `algorithm.md` §1: LS-89's legacy
+# spacings at its 63.76 mm chord). A span is the nominal span fraction: the nearest stored section
+# within 1e-3 is meshed, or for an end span (0 or 1) without one the innermost or outermost stored
+# section, which the table names.
+
+[spacing]
+first_layer = 3.137e-5
+le_te = 7.84e-4
+max_tangential = 1.568e-2
+core = 1.568e-2
+inlet_outlet = 3.137e-2
+growth = 1.18
+# One-cell extrusion of the OpenFOAM view of a blade-row section; analytic cases keep their own.
+extrusion = 0.02
+
+[budget]
+max_cells = 100000
+wall_s = 5.0
+
+# S-su2: the law itself, judged by the `su2` profile (SU2 8.5 dry run).
+[[configuration]]
+id = "S-su2"
+profile = "su2"
+first_layer_rule = { kind = "spacing" }
+
+# S-foam: first layer 1.25 x the D32 minimum for the planned wall spacing, judged by the
+# `openfoam` profile (literal stock checkMesh verdict, D31).
+[[configuration]]
+id = "S-foam"
+profile = "openfoam"
+first_layer_rule = { kind = "d32_margin", margin = 1.25 }
+
+[ladders]
+standard = [1.0, 1.25, 1.5625, 2.0]
+
+[[section]]
+id = "syn-sharp"
+case = "cases/synthetic-cascade/case.json"
+stations = { kind = "source", min_axial_chords = 0.5 }
+periodic = { kind = "translational", pitch_m = 0.08 }
+ladder = "standard"
+
+[[section]]
+id = "syn-finite"
+case = "cases/synthetic-cascade/qualification-case.json"
+stations = { kind = "source", min_axial_chords = 0.5 }
+periodic = { kind = "translational", pitch_m = 0.08 }
+ladder = "standard"
+
+[[section]]
+id = "syn-camber"
+case = "cases/synthetic-cascade/camber-case.json"
+stations = { kind = "source", min_axial_chords = 0.5 }
+periodic = { kind = "translational", pitch_m = 0.08 }
+ladder = "standard"
+
+# Legacy cascade pitch and stations (50 mm outlet extension); legacy levels of D30.
+[[section]]
+id = "ls89"
+case = "cases/ls-89/vane.json"
+span = 0.0
+stations = { kind = "explicit", inlet_m = -0.055, outlet_m = 0.103 }
+periodic = { kind = "translational", pitch_m = 0.0575 }
+ladder = "standard"
+legacy_cells = [21276, 32964, 51269]
+
+[[section]]
+id = "r37-hub"
+case = "cases/rotor-37/rotor.json"
+span = 0.0
+stations = { kind = "source", min_axial_chords = 0.5 }
+periodic = { kind = "blade_row" }
+ladder = "standard"
+
+[[section]]
+id = "r37-mid"
+case = "cases/rotor-37/rotor.json"
+span = 0.503
+stations = { kind = "source", min_axial_chords = 0.5 }
+periodic = { kind = "blade_row" }
+ladder = "standard"
+
+[[section]]
+id = "r37-tip"
+case = "cases/rotor-37/rotor.json"
+span = 1.0
+stations = { kind = "source", min_axial_chords = 0.5 }
+periodic = { kind = "blade_row" }
+ladder = "standard"
+
+[[section]]
+id = "s35r-mid"
+case = "cases/stage-35/rotor.json"
+span = 0.545
+stations = { kind = "source", min_axial_chords = 0.5 }
+periodic = { kind = "blade_row" }
+ladder = "standard"
+
+[[section]]
+id = "s35r-tip"
+case = "cases/stage-35/rotor.json"
+span = 1.0
+stations = { kind = "source", min_axial_chords = 0.5 }
+periodic = { kind = "blade_row" }
+ladder = "standard"
+
+[[section]]
+id = "s35s-mid"
+case = "cases/stage-35/stator.json"
+span = 0.556
+stations = { kind = "source", min_axial_chords = 0.5 }
+periodic = { kind = "blade_row" }
+ladder = "standard"
+
+[[section]]
+id = "lsrr-s1"
+case = "cases/lsrr/s1.json"
+span = 0.5
+stations = { kind = "source", min_axial_chords = 0.5 }
+periodic = { kind = "blade_row" }
+ladder = "standard"
+
+[[section]]
+id = "lsrr-r1"
+case = "cases/lsrr/r1.json"
+span = 0.508
+stations = { kind = "source", min_axial_chords = 0.5 }
+periodic = { kind = "blade_row" }
+ladder = "standard"
+
+[[section]]
+id = "lsrr-s2"
+case = "cases/lsrr/s2.json"
+span = 0.5
+stations = { kind = "source", min_axial_chords = 0.5 }
+periodic = { kind = "blade_row" }
+ladder = "standard"
+
+[[section]]
+id = "bj-hub"
+case = "cases/babyjet-t1/rotor.json"
+span = 0.0
+stations = { kind = "source", min_axial_chords = 0.5 }
+periodic = { kind = "blade_row" }
+ladder = "standard"
+
+[[section]]
+id = "bj-mid"
+case = "cases/babyjet-t1/rotor.json"
+span = 0.5
+stations = { kind = "source", min_axial_chords = 0.5 }
+periodic = { kind = "blade_row" }
+ladder = "standard"
+
+[[section]]
+id = "bj-tip"
+case = "cases/babyjet-t1/rotor.json"
+span = 1.0
+stations = { kind = "source", min_axial_chords = 0.5 }
+periodic = { kind = "blade_row" }
+ladder = "standard"

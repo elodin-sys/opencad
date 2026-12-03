@@ -18,6 +18,7 @@ import numpy as np
 TAIL = 0.2  # fraction of a steady run's iterations averaged into its value
 DRIFT_MAX = 0.01  # the tail mean against the window before it
 FORMAL_ORDER = 2.0
+MESHED = ("calculix", "openfoam", "openfoam_sliding", "su2")  # solvers whose predictions come from a mesh ladder
 STUDY_KEYS = ("u_discretisation", "u_iteration", "resolved", "unresolved_because", "gci", "order", "fs", "extrapolated", "convergence", "mesh_levels",
               "cells", "u_iterations", "drift", "last")
 
@@ -78,18 +79,22 @@ def gci(values: list[float], ratios: list[float], formal_order: float = FORMAL_O
 
 def ratio(coarse: dict[str, Any], fine: dict[str, Any]) -> tuple[float, str]:
     """(h_coarse / h_fine, step kind) between two levels of a ladder: a smaller factor refines everywhere (the ratio from the cell
-    counts when both are known), more region levels refine only inside those regions (2 per level)."""
+    counts when both are known, in the mesh's own dimension: a 2-D section's cells grow as the square of the ratio), more region
+    levels refine only inside those regions (2 per level)."""
     if coarse["factor"] != fine["factor"]:
         n0, n1 = coarse.get("cells"), fine.get("cells")
-        return ((n1 / n0) ** (1 / 3) if n0 and n1 else coarse["factor"] / fine["factor"]), "global"
+        dim = int(coarse.get("dim") or 3)
+        return ((n1 / n0) ** (1 / dim) if n0 and n1 else coarse["factor"] / fine["factor"]), "global"
     rc, rf = coarse.get("regions") or {}, fine.get("regions") or {}
     return 2.0 ** max(rf.get(k, 0) - rc.get(k, 0) for k in {*rc, *rf}), "regional"
 
 
-def study(rows: list[dict[str, Any]], *, expected: int, tolerance: float, formal_order: float = FORMAL_ORDER) -> dict[str, Any]:
+def study(rows: list[dict[str, Any]], *, expected: int, tolerance: float, formal_order: float = FORMAL_ORDER,
+          mesh_spread_limit: float | None = None) -> dict[str, Any]:
     """Numerical uncertainty of one prediction over its mesh ladder. `rows` are the finished levels coarse to fine, each with factor,
     regions, value and optionally cells, u_iteration (the tail spread) and drift. Resolved: every requested level finished, the finest
-    three converge monotonically (or two differ little: Fs 3), GCI and u_numerical <= tolerance of the value, no level's tail mean still
+    three converge monotonically (or two differ little: Fs 3; or three oscillate or diverge with relative spread below
+    mesh_spread_limit, by default a tenth of the tolerance: Fs 3), GCI and u_numerical <= tolerance of the value, no level's tail mean still
     trending (drift beyond its own spread and DRIFT_MAX: a steady solution that oscillates without a trend is converged to within that
     spread, which u_iteration carries), and the finest steps refine everywhere (a step refined only inside regions is a sensitivity study
     of that region: it leaves the rest of the mesh unassessed)."""
@@ -109,7 +114,16 @@ def study(rows: list[dict[str, Any]], *, expected: int, tolerance: float, formal
     why = []
     if len(rows) < expected:
         why.append(f"{expected - len(rows)} of {expected} mesh levels did not finish")
-    if g["convergence"] in ("oscillatory", "divergent", "degenerate"):
+    # For a tight nonmonotone ladder, the Fs-3 GCI on the larger change still determines the uncertainty.
+    vals = [r["value"] for r in use]
+    span = (max(vals) - min(vals)) / (abs(vals[-1]) or 1.0)
+    limit = tolerance / 10 if mesh_spread_limit is None else mesh_spread_limit
+    if mesh_spread_limit is not None:
+        if not math.isfinite(limit) or limit <= 0:
+            raise ValueError("mesh_spread_limit must be finite and positive")
+        out.update(mesh_spread_limit=limit, mesh_spread=span if len(use) == 3 else None)
+    tight = len(use) == 3 and span < limit
+    if g["convergence"] == "degenerate" or (g["convergence"] in ("oscillatory", "divergent") and not tight):
         why.append(f"the finest levels are {g['convergence']}" + (" (a step does not add cells)" if g["convergence"] == "degenerate" else ""))
     if g["gci"] is not None and g["gci"] > tolerance:
         why.append(f"GCI {g['gci']:.3g} > {tolerance:g}")
@@ -135,4 +149,4 @@ def refinement(studies: dict[str, dict[str, Any]], tolerance: float, skipped: li
 def predict(rows: list[dict[str, Any]], st: dict[str, Any], unit: str, case: str | None) -> dict[str, Any]:
     """The observable row: the finest finished level's value with its study's uncertainty."""
     return observable(rows[-1]["value"] if rows else None, unit, case=case, u_numerical=st.get("u_numerical"), levels=st.get("values"),
-                      **{k: st.get(k) for k in STUDY_KEYS})
+                      **{k: st.get(k) for k in STUDY_KEYS}, **{k: st[k] for k in ("mesh_spread", "mesh_spread_limit") if k in st})

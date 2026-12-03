@@ -1,0 +1,195 @@
+--- a/drive.py
++++ b/drive.py
+@@ -12,7 +12,8 @@
+ solution. A case with a final.cfg (a stage whose mixing planes' target relaxation differs from its start relaxation) starts up
+ and searches at the start relaxation and runs its last solve and its corrections from final.cfg, continued from the search's
+ solution; a cold outlet-pressure case first goes on at second order at the start relaxation from its first-order solution."""
+-import array, csv, json, os, re, shutil, signal, struct, subprocess, sys, time
++import array, csv, hashlib, json, os, re, shutil, signal, struct, subprocess, sys, tempfile, time
++from pathlib import Path
+ cfg = json.load(open("cases.json"))
+ ranks = os.environ.get("OPENCAD_RANKS") or str(os.cpu_count() or 1)
+ 
+@@ -190,11 +191,91 @@
+ PEAK = {}  # per case directory, the highest residual of its solves so far: the settle stop's drop counts from it
+ 
+ 
++def output_stamp(path):
++    try:
++        st = path.stat()
++    except FileNotFoundError:
++        return None
++    return (st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns) if st.st_size else None
++
++
++def pressure_step_files(d):
++    # The master history feeds flow(); both numbered restart zones are required.
++    return tuple(output_stamp(Path(d, name)) for name in ("step.csv", "restart_0.dat", "restart_1.dat"))
++
++
++def restart_shape(path):
++    if not path.is_file():
++        return None
++    with path.open("rb") as fh:
++        head = fh.read(20)
++    if len(head) != 20:
++        return None
++    magic, fields, points, _, _ = struct.unpack("<5i", head)
++    if magic == 535532 and fields > 0 and points > 0 and path.stat().st_size == 20 + fields * (33 + 8 * points):
++        return fields, points
++    return None
++
++
++def complete_restart_pair(d):
++    for zone in (0, 1):
++        shape = restart_shape(Path(d, "restart_%d.dat" % zone))
++        previous = restart_shape(Path(d, "initial_%d.dat" % zone))
++        if shape is None or (previous is not None and shape[1] != previous[1]):
++            return False
++    return True
++
++
++def capture_step(d):
++    master = Path(d, "step.cfg").read_bytes()
++    evidence = {"step.cfg": master, "step.csv": Path(d, "step.csv").read_bytes()}
++    zones = re.search(rb"^CONFIG_LIST=\s*\(([^)]+)\)", master, re.M)
++    if zones:
++        for item in zones.group(1).split(b","):
++            name = item.strip().decode()
++            if Path(name).name != name or not name.endswith(".cfg") or name in evidence:
++                raise ValueError("unexpected zone configuration name: " + name)
++            evidence[name] = Path(d, name).read_bytes()
++    return evidence
++
++
++def retain_pressure_step(d, saved, steps):
++    if saved is None:
++        return None
++    k, evidence = saved
++    case = Path(d)
++    # Stage in the same directory. Hard links keep the existing numbered fields
++    # through the ordinary cleanup without another full-volume copy.
++    with tempfile.TemporaryDirectory(dir=case) as staging:
++        out = Path(staging, "recovery")
++        out.mkdir()
++        for zone in (0, 1):
++            os.link(case / ("step%d_%d.dat" % (k, zone)), out / ("restart_%d.dat" % zone))
++        for name, raw in evidence.items():
++            (out / name).write_bytes(raw)
++        files = {}
++        for path in sorted(out.iterdir()):
++            h = hashlib.sha256()
++            with path.open("rb") as fh:
++                for chunk in iter(lambda: fh.read(1024 * 1024), b""):
++                    h.update(chunk)
++            files[path.name] = {"bytes": path.stat().st_size, "sha256": h.hexdigest()}
++        manifest = {"role": "search_restart_only", "selection_index": k, "measurement": steps[k],
++                    "commanded_pressure_pa": float("%.9g" % steps[k]["p"]), "files": files}
++        raw = json.dumps(manifest, sort_keys=True).encode()
++        (out / "manifest.json").write_bytes(raw)
++        os.rename(out, case / "pressure-search-recovery")
++    return {"path": "pressure-search-recovery/manifest.json", "sha256": hashlib.sha256(raw).hexdigest()}
++
++
+ def solve(d, text, name, stop=None):
+     """SU2 on one configuration, retried with a halved pseudo-time step after a divergence; (exit code, retries). With a settle
+     stop, the history is read every OPENCAD_SETTLE_POLL_S seconds and the solve is stopped once it passes (STOPS records where
+     and the residual's drop under the case's peak)."""
++    global complete_step
++    watch_pair = guard_search and name == "step.cfg"
+     for attempt in range(3):
++        before = pressure_step_files(d) if watch_pair else None
+         with open(os.path.join(d, name), "w") as fh:
+             fh.write(slower(text, 0.5 ** attempt) if attempt else text)
+         if attempt:
+@@ -228,6 +309,9 @@
+         if os.path.exists(multizone):
+             shutil.copy(multizone, os.path.join(d, "history.csv"))
+         if code == 0:
++            if watch_pair:
++                after = pressure_step_files(d)
++                complete_step = all(stamp is not None and stamp != prior for stamp, prior in zip(after, before))
+             return code, attempt
+     return code, attempt
+ 
+@@ -357,6 +441,8 @@
+ prev, prev_p = None, None
+ for c in cfg["cases"]:
+     d = c["dir"]
++    guard_search = bool(c.get("target")) and len(c.get("row_scales") or []) == 2
++    complete_step, saved_step, exhausted, unresolved = False, None, False, None
+     del STOPS[:]
+     progress("case", case=d, run=bool(c["run"]))
+     if c["run"]:
+@@ -445,6 +531,7 @@
+                     p_stall = p if p_stall is None else min(p_stall, p)
+                     top = held()
+                     if top is None:
++                        exhausted = guard_search and k + 1 == c["max_steps"]
+                         break
+                     if p_stall - top <= 0.001 * top:  # the stall is resolved to 0.1 %: the target lies beyond it
+                         p = top
+@@ -454,6 +541,8 @@
+                     continue
+                 carry(d, "restart", d, "step%d" % k)
+                 starts.append((p, "step%d" % k))
++                if guard_search and complete_step and complete_restart_pair(d):
++                    saved_step = (k, capture_step(d))
+                 if settled and abs(m - target) <= band:
+                     break
+                 # the bracket holds the steps whose side of the target is certain (settled, or still moving by much less than
+@@ -486,10 +575,23 @@
+                 if p_stall is not None and not lo and p_stall - held() <= 0.001 * held():
+                     p = held()  # every step that held still passes more than the target, within 0.1 % of the stall
+                     break
+-            start = start_for(starts, p)
+-            if start:
+-                carry(d, start[1], d, "initial")
+-            base = ramped(outlet((final or hot) if start else base, p), start[0] if start else None, p, c.get("ramp_outlet", 0))
++            else:
++                exhausted = guard_search and bool(steps)
++            if exhausted:
++                unresolved = {"reason": "pressure_search_exhausted", "last_attempted_pa": steps[-1]["p"],
++                              "pending_pressure_pa": p, "restart_manifest": retain_pressure_step(d, saved_step, steps)}
++                with open(os.path.join(d, "search.json"), "w") as fh:
++                    json.dump({"steps": steps, "stall_pressure": p_stall, **unresolved}, fh)
++                # Working restart files can be partial or left over from a failed attempt.
++                # A subsequent case must not pick them up as a completed long result.
++                for zone in (0, 1):
++                    Path(d, "restart_%d.dat" % zone).unlink(missing_ok=True)
++                p = None
++            else:
++                start = start_for(starts, p)
++                if start:
++                    carry(d, start[1], d, "initial")
++                base = ramped(outlet((final or hot) if start else base, p), start[0] if start else None, p, c.get("ramp_outlet", 0))
+         elif resume:
+             # continued at its held pressure from that solution for the iterations still due: no throttle; a solution held at
+             # another back pressure (resume_from) takes the outlet ramp from it
+@@ -550,7 +652,9 @@
+                 carry(d, "restart", d, "initial")
+             if relax_step == 0 or first == 0:
+                 base = final if p is None else outlet(final, p)
+-        if resume and not has(d, "initial"):
++        if unresolved:
++            code, attempt = 5, 0
++        elif resume and not has(d, "initial"):
+             code, attempt = 4, 0  # no solution to continue from
+         elif c.get("target") and not any(not s["stalled"] for s in steps):
+             code, attempt = 3, 0  # the passage stalled at every back pressure tried
+@@ -597,11 +701,15 @@
+                    "same_mesh": seeded, "first_order": first,
+                    "ranks": int(ranks), "retries": attempt, "cfl_scale": 0.5 ** attempt, "outlet_pressure": p, "steps": steps,
+                    "corrections": corrections, "stall_pressure": p_stall,
++                   **({"unresolved": unresolved} if unresolved else {}),
+                    **({"final": {"start_relax_step": relax_step}} if final is not None else {}),
+                    **({"settle_stops": list(STOPS)} if c.get("settle_stop") else {})},
+                   open(os.path.join(d, "done.json"), "w"))
+         progress("case_complete", case=d, code=code, retries=attempt)
+         print(d, "exit", code, "retries", attempt, round(time.time() - t0, 1), "s", flush=True)
++        if unresolved:
++            prev, prev_p = None, None
++            continue
+         prev_p = p if p is not None else c.get("p_out")
+     else:
+         done = os.path.join(d, "done.json")

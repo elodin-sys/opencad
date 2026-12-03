@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Dispatch one task to the local Codex CLI (GPT-6 Astra, role-based effort; the opt-in worker path) and collect its output.
+"""Dispatch one task to the local Codex CLI (the opt-in worker path) and collect its output.
 
   codex_exec.py [--cd DIR] [--read-only] [--image PATH]... [--resume THREAD_ID]
                 [--run-dir DIR] [--timeout SEC] PROMPT [-- extra codex exec args]
@@ -24,21 +24,13 @@ from pathlib import Path
 SKILLS = Path(__file__).resolve().parents[2]
 REPO_SRC = Path(__file__).resolve().parents[4] / "src"
 
-# Worker settings: non-interactive, network on so the Zoo engine is reachable from inside the sandbox.
-# The pipeline sets CODEX_REASONING_EFFORT per role, or OPENCAD_CODEX_EFFORT for every role (`max` is
-# GPT-6 Astra Max). `high` is the default for direct use. The model is pinned so a local config change
-# cannot switch it. The context window stays at the catalog default (272k for gpt-6-astra) so
-# auto-compaction fires near CODEX_COMPACT_LIMIT. CODEX_SERVICE_TIER pins a tier when set; empty omits
-# it (the default "fast" is the Fast tier). All are recorded in the run dir's settings.json.
-MODEL = "gpt-6-astra"
-EFFORT = os.environ.get("CODEX_REASONING_EFFORT", "high")
+# Preserve the selected worker or coordinator thread's model and effort. Without either, a
+# fresh CLI uses its own configured defaults. The remaining execution knobs are independent.
 SERVICE_TIER = os.environ.get("CODEX_SERVICE_TIER", "fast")
 COMPACT_LIMIT = os.environ.get("CODEX_COMPACT_LIMIT", "160000")
 CONTEXT_WINDOW = os.environ.get("CODEX_CONTEXT_WINDOW", "")
 OVERRIDES = [
     "-c", "approval_policy=never",
-    "-c", f'model="{MODEL}"',
-    "-c", f"model_reasoning_effort={EFFORT}",
     "-c", f"model_auto_compact_token_limit={COMPACT_LIMIT}",
     "-c", "sandbox_workspace_write.network_access=true",
 ]
@@ -84,12 +76,28 @@ def main() -> int:
     prompt = sys.stdin.read() if args.prompt == "-" else args.prompt
     prompt = (CONTRACT_RESUME if args.resume else CONTRACT) + prompt.strip() + "\n"
 
+    if str(REPO_SRC) not in sys.path:
+        sys.path.insert(0, str(REPO_SRC))
+    from opencad.codex import record_worker_settings, sum_turn_usage, thread_settings
+
+    if args.resume:
+        model, effort = thread_settings(args.resume)
+    else:
+        parent = os.environ.get("CODEX_THREAD_ID") or os.environ.get("CODEX_SESSION_ID")
+        parent_model, parent_effort = thread_settings(parent)
+        model = os.environ.get("CODEX_MODEL") or parent_model
+        effort = os.environ.get("CODEX_REASONING_EFFORT") or parent_effort
+
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     run = Path(args.run_dir or Path(os.environ.get("TMPDIR", "/tmp")) / "codex-worker" / f"{stamp}-{os.getpid()}")
     run.mkdir(parents=True, exist_ok=True)
     (run / "prompt.md").write_text(prompt, encoding="utf-8")
-    (run / "settings.json").write_text(json.dumps({"model": MODEL, "reasoning_effort": EFFORT, "service_tier": SERVICE_TIER or None, "compact_limit": COMPACT_LIMIT,
-                                                   "context_window": CONTEXT_WINDOW or "catalog", "resume": args.resume or None, "started": stamp}), encoding="utf-8")
+    settings = {
+        "model": None, "reasoning_effort": None, "requested_model": model, "requested_reasoning_effort": effort,
+        "service_tier": SERVICE_TIER or None, "compact_limit": COMPACT_LIMIT,
+        "context_window": CONTEXT_WINDOW or "catalog", "resume": args.resume or None, "started": stamp,
+    }
+    (run / "settings.json").write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
     result = run / "result.md"
 
     cmd = ["codex", "exec"]
@@ -98,6 +106,10 @@ def main() -> int:
     else:
         cmd += ["--cd", str(Path(args.cd).resolve()), "--sandbox", "read-only" if args.read_only else "workspace-write"]
     cmd += OVERRIDES
+    if model:
+        cmd += ["-c", f"model={json.dumps(model)}"]
+    if effort:
+        cmd += ["-c", f"model_reasoning_effort={json.dumps(effort)}"]
     for img in args.image:
         cmd += ["-i", img]
     cmd += extra + ["--json", "-o", str(result), prompt]
@@ -126,9 +138,7 @@ def main() -> int:
             failure = json.dumps(e.get("error", e))[:300]
         elif t == "item.completed" and e.get("item", {}).get("type") == "command_execution":
             commands += 1
-    if str(REPO_SRC) not in sys.path:
-        sys.path.insert(0, str(REPO_SRC))
-    from opencad.codex import sum_turn_usage
+    record_worker_settings(run, thread_id or args.resume, t0)
 
     summary = sum_turn_usage(parsed)
     usage = {key: summary[key] for key in ("input", "cached", "output", "reasoning")}

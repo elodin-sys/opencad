@@ -1,0 +1,26 @@
+# Deliberately wrong machines the scorer must reject (`python -m opencad.truth mutate rotor-37 --source truth`).
+# Frame: z the machine axis (flow toward +z), the origin at the blade's hub leading edge; the truth STEP holds all four bodies.
+mutants:
+- id: rear_hub_missing
+  op: remove_solid
+  contains: [0.0, 170.0, 90.0]
+  expect_caught_by: [hub_rear]
+  note: the stationary rear hub left out of the assembly
+- id: casing_forward_2mm
+  op: translate_solid
+  contains: [0.0, 258.0, 0.0]
+  offset: [0.0, 0.0, -2.0]
+  expect_caught_by: [tip_clearance]
+  note: the converging casing 2 mm upstream of its place, closing the tip gap over the blade
+- id: rotor_off_axis
+  op: translate_solid
+  contains: [0.0, 165.0, 20.0]
+  offset: [0.2, 0.0, 0.0]
+  expect_caught_by: [tip_clearance]
+  note: the rotor 0.2 mm off the machine axis (an eccentric tip gap)
+- id: machine_scaled_1pct
+  op: scale
+  factor: 1.01
+  about: [0.0, 0.0, 0.0]
+  expect_caught_by: [rotor, casing]
+  note: every body 1 % too large about the origin

@@ -1,6 +1,6 @@
 # Validation envelope
 
-Generated 2026-09-28T01:09:49Z by `python -m opencad.truth report`. Modelling backend: `build123d`. Every verdict below is a CAD-reconstruction verdict: agreement between the exported geometry and the pinned truth, by truth class. Nothing here is physical or engineering validation, and downstream targets (flow, distortion) are recorded, not scored.
+Generated 2026-11-02T03:52:52Z by `python -m opencad.truth report`. Modelling backend: `build123d`. Every verdict below is a CAD-reconstruction verdict: agreement between the exported geometry and the pinned truth, by truth class. Nothing here is physical or engineering validation, and downstream targets (flow, distortion) are recorded, not scored.
 
 ## Truth classes
 
@@ -14,12 +14,12 @@ Generated 2026-09-28T01:09:49Z by `python -m opencad.truth report`. Modelling ba
 
 | case | class | role | arm | backend | attempts | scored | passes | latest verdict | required checks | failed checks |
 |---|---|---|---|---|---|---|---|---|---|---|
-| bearing-housing | B | validation | spec-and-views | freecad | 41 | 38 | 38 | PASS | 22/22 | - |
+| bearing-housing | B | validation | spec-and-views | cadquery | 48 | 44 | 44 | PASS | 22/22 | - |
 | chiral-keyplate | D | calibration | text-only | freecad | 6 | 4 | 4 | PASS | 14/14 | - |
 | compound-train | C | validation | spec-only | build123d | 6 | 6 | 6 | PASS | 14/14 | - |
 | crank-slider | C | validation | spec-only | build123d | 6 | 6 | 6 | PASS | 9/9 | - |
 | disc-brake | B | validation | construction-steps | build123d | 2 | 2 | 0 | FAIL | 11/11 | - |
-| enclosure-base | B | validation | spec-and-views | freecad | 39 | 36 | 36 | PASS | 24/24 | - |
+| enclosure-base | B | validation | spec-and-views | freecad | 44 | 40 | 40 | PASS | 24/24 | - |
 | fan-01 | A | validation | supplied-cad | build123d | 3 | 3 | 0 | FAIL | 2/2 | - |
 | fda-pump | A | validation | supplied-cad | build123d | 4 | 4 | 0 | FAIL | 2/2 | - |
 | four-bar | C | validation | spec-only | build123d | 6 | 6 | 6 | PASS | 10/10 | - |
@@ -30,6 +30,7 @@ Generated 2026-09-28T01:09:49Z by `python -m opencad.truth report`. Modelling ba
 | fusion-16418-recon | B | validation | renders-and-sheet | build123d | 6 | 4 | 4 | PASS | 11/11 | - |
 | gear-pair | C | validation | spec-only | freecad | 7 | 5 | 5 | PASS | 16/16 | - |
 | gear-train | C | validation | spec-only | build123d | 7 | 7 | 7 | PASS | 16/16 | - |
+| ls-89 | A | validation | supplied-cad | build123d | 3 | 3 | 0 | FAIL | 2/2 | - |
 | nasa-atb-axisymmetric-bump | C | validation | text-and-points | freecad | 6 | 4 | 4 | PASS | 11/11 | - |
 | nasa-backstep-driver-seegmiller | C | validation | text-only | freecad | 15 | 13 | 13 | PASS | 15/15 | - |
 | nist-am-test-artifact | B | validation | drawing-renders-sheet | build123d | 6 | 4 | 4 | PASS | 69/69 | - |
@@ -41,11 +42,13 @@ Generated 2026-09-28T01:09:49Z by `python -m opencad.truth report`. Modelling ba
 | prusa-mini-extruder-front | B | validation | renders-and-sheet | freecad | 27 | 18 | 6 | PASS | 33/33 | deviation_vs_prusa |
 | prusa-mini-extruder-front-ecr1 | C | validation | ecr1 | build123d | 0 | 0 | 0 | not scored | - | - |
 | rack-pinion | C | validation | spec-only | build123d | 6 | 6 | 6 | PASS | 8/8 | - |
+| rotor-37 | A | validation | supplied-cad | build123d | 2 | 2 | 0 | FAIL | 6/6 | - |
 | rpi5-enclosure | C | validation | requirements | build123d | 8 | 5 | 4 | PASS | 28/28 | - |
 | rpi5-enclosure-ecr1 | C | validation | ecr1 | build123d | 5 | 4 | 4 | PASS | 28/28 | - |
 | rpi5-enclosure-ecr2 | C | validation | ecr2 | build123d | 5 | 5 | 4 | PASS | 28/28 | - |
 | rpi5-enclosure-ecr3 | C | validation | ecr3 | build123d | 5 | 4 | 4 | PASS | 36/36 | - |
 | spleen-c1-blade | B | validation | table-and-notes | freecad | 15 | 12 | 11 | PASS | 12/12 | - |
+| stage-35 | A | validation | supplied-cad | build123d | 3 | 3 | 0 | INCOMPLETE | 8/8 | - |
 | voron-sb-duct | B | validation | renders-sections-sheet | freecad | 17 | 14 | 5 | PASS | 21/21 | deviation_vs_voron |
 | voron-sb-duct-ecr1 | C | validation | ecr1 | build123d | 0 | 0 | 0 | not scored | - | - |
 
@@ -55,33 +58,33 @@ Cast bearing housing (oval flanged unit): 4 deg drafted flange and boss, r = 1 r
 
 | check | kind | required | verdict | measured | expected / band |
 |---|---|---|---|---|---|
-| bbox_size | bbox_size | yes | PASS | [98.35526277995001, 56.85526277995, 26.0] | [98.35526277995001, 56.85526277995001, 26.0] |
+| bbox_size | bbox_size | yes | PASS | [98.35526277995001, 56.85526277995001, 26.0] | [98.35526277995001, 56.85526277995001, 26.0] |
 | solid_count | solid_count | yes | PASS | 1 | 1 |
-| volume | volume | yes | PASS | 46881.32942684002 | 46881.33406120509 |
-| section_flange_z5p5 | section | yes | PASS | {"area": 3321.789209436761, "loops": 1, "holes": 3} |  |
+| volume | volume | yes | PASS | 46881.37391969989 | 46881.33406120509 |
+| section_flange_z5p5 | section | yes | PASS | {"area": 3321.7887950001846, "loops": 1, "holes": 3} |  |
 | section_boss_z15 | section | yes | PASS | {"area": 632.4427242372717, "loops": 1, "holes": 1} |  |
 | section_boss_z24 | section | yes | PASS | {"area": 525.1380171247033, "loops": 1, "holes": 1} |  |
-| section_y0 | section | yes | PASS | {"area": 844.3613001874643, "loops": 4, "holes": 0} |  |
+| section_y0 | section | yes | PASS | {"area": 844.361300187652, "loops": 4, "holes": 0} |  |
 | bottom_face | face | yes | PASS | 1 | 3160.954 |
 | counterbore_floor | face | yes | PASS | 1 | 1581.007 |
 | flange_top_left | face | yes | PASS | 1 | 369.232 |
 | flange_top_right | face | yes | PASS | 1 | 369.232 |
 | boss_top | face | yes | PASS | 1 | 348.029 |
-| draft_flat_pp | plane | yes | PASS | 311.5970393336434 | 311.44 |
-| draft_flat_mp | plane | yes | PASS | 311.5970393336117 | 311.44 |
-| draft_flat_mm | plane | yes | PASS | 311.5970393336008 | 311.437 |
-| draft_flat_pm | plane | yes | PASS | 311.59703933363835 | 311.437 |
+| draft_flat_pp | plane | yes | PASS | 311.4395026033565 | 311.44 |
+| draft_flat_mp | plane | yes | PASS | 311.4396388787714 | 311.44 |
+| draft_flat_mm | plane | yes | PASS | 311.4365138718897 | 311.437 |
+| draft_flat_pm | plane | yes | PASS | 311.4365139576446 | 311.437 |
 | counterbore | cylinder | yes | PASS | {"center": [0.0, 0.0, 19.0], "direction": [0.0, 0.0, 1.0], "radius": 23.5, "length": 14.0, "kind": "hole"} | {"point": [0.0, 0.0, 0.0], "direction": [0.0, 0.0, 1.0], "radius": 23.5, "kind": "hole"} |
 | through_bore | cylinder | yes | PASS | {"center": [0.0, 0.0, 6.0], "direction": [0.0, 0.0, 1.0], "radius": 7.0, "length": 12.0, "kind": "hole"} | {"point": [0.0, 0.0, 0.0], "direction": [0.0, 0.0, 1.0], "radius": 7.0, "kind": "hole"} |
 | mounting_hole_left | cylinder | yes | PASS | {"center": [-38.25, 0.0, 5.5], "direction": [0.0, 0.0, 1.0], "radius": 5.0, "length": 11.0, "kind": "hole"} | {"point": [-38.25, 0.0, 0.0], "direction": [0.0, 0.0, 1.0], "radius": 5.0, "kind": "hole"} |
 | mounting_hole_right | cylinder | yes | PASS | {"center": [38.25, 0.0, 5.5], "direction": [0.0, 0.0, 1.0], "radius": 5.0, "length": 11.0, "kind": "hole"} | {"point": [38.25, 0.0, 0.0], "direction": [0.0, 0.0, 1.0], "radius": 5.0, "kind": "hole"} |
 | material_solid | probe | yes | PASS | ["in", "in", "in", "in", "in", "in", "in"] | solid |
 | openings_void | probe | yes | PASS | ["out", "out", "out", "out", "out", "out", "out"] | void |
-| deviation | deviation | no | PASS | {"p95": 0.04953088894372226, "hausdorff_estimate": 0.14982982388064317, "silhouette_iou_min": 0.9988746095765745, "vo... |  |
+| deviation | deviation | no | PASS | {"p95": 0.04953088894372226, "hausdorff_estimate": 0.15381863810688298, "silhouette_iou_min": 0.9988746095765745, "vo... |  |
 
-Pipeline gates: {'ok': True, 'summary': {'pass': 11, 'fail': 0, 'not_applicable': 1}, 'failed': []}. STEP sha256 `06343576c3f45aad`; manifest `2493ff3e0aae1bf1`.
+Pipeline gates: {'ok': True, 'summary': {'pass': 11, 'fail': 0, 'not_applicable': 1}, 'failed': []}. STEP sha256 `ec7a9e16400de753`; manifest `2493ff3e0aae1bf1`.
 
-Attempts: 2026-09-23T01:58 reached scored, scorecard PASS; 2026-09-23T02:40 reached scored, scorecard PASS; 2026-09-23T03:12 reached scored, scorecard PASS; 2026-09-23T05:52 reached scored, scorecard PASS; 2026-09-23T06:22 reached scored, scorecard PASS; 2026-09-23T07:05 reached scored, scorecard PASS; 2026-09-23T07:31 reached scored, scorecard PASS; 2026-09-23T08:53 reached scored, scorecard PASS; 2026-09-23T09:41 reached scored, scorecard PASS; 2026-09-23T10:03 reached scored, scorecard PASS; 2026-09-23T14:49 reached scored, scorecard PASS; 2026-09-23T15:32 reached scored, scorecard PASS; 2026-09-23T16:06 reached scored, scorecard PASS; 2026-09-23T17:51 reached scored, scorecard PASS; 2026-09-23T18:16 reached scored, scorecard PASS; 2026-09-23T18:50 reached scored, scorecard PASS; 2026-09-23T23:13 reached scored, scorecard PASS; 2026-09-23T23:55 reached scored, scorecard PASS; 2026-09-24T01:14 reached scored, scorecard PASS; 2026-09-24T02:13 reached scored, scorecard PASS; 2026-09-24T05:24 reached scored, scorecard PASS; 2026-09-24T06:15 reached scored, scorecard PASS; 2026-09-24T07:17 reached scored, scorecard PASS; 2026-09-24T14:10 reached scored, scorecard PASS; 2026-09-24T15:28 reached scored, scorecard PASS; 2026-09-24T15:59 reached scored, scorecard PASS; 2026-09-24T16:35 reached scored, scorecard PASS; 2026-09-24T17:14 reached scored, scorecard PASS; 2026-09-24T18:06 reached scored, scorecard PASS; 2026-09-24T20:26 reached published; 2026-09-24T20:33 reached scored, scorecard PASS; 2026-09-24T20:33 reached scored, scorecard PASS; 2026-09-24T20:33 reached scored, scorecard PASS; 2026-09-24T23:13 reached published; 2026-09-24T23:20 reached scored, scorecard PASS; 2026-09-24T23:20 reached scored, scorecard PASS; 2026-09-24T23:20 reached scored, scorecard PASS; 2026-09-25T18:38 reached published; 2026-09-25T18:46 reached scored, scorecard PASS; 2026-09-25T18:46 reached scored, scorecard PASS; 2026-09-25T18:46 reached scored, scorecard PASS
+Attempts: 2026-09-23T01:58 reached scored, scorecard PASS; 2026-09-23T02:40 reached scored, scorecard PASS; 2026-09-23T03:12 reached scored, scorecard PASS; 2026-09-23T05:52 reached scored, scorecard PASS; 2026-09-23T06:22 reached scored, scorecard PASS; 2026-09-23T07:05 reached scored, scorecard PASS; 2026-09-23T07:31 reached scored, scorecard PASS; 2026-09-23T08:53 reached scored, scorecard PASS; 2026-09-23T09:41 reached scored, scorecard PASS; 2026-09-23T10:03 reached scored, scorecard PASS; 2026-09-23T14:49 reached scored, scorecard PASS; 2026-09-23T15:32 reached scored, scorecard PASS; 2026-09-23T16:06 reached scored, scorecard PASS; 2026-09-23T17:51 reached scored, scorecard PASS; 2026-09-23T18:16 reached scored, scorecard PASS; 2026-09-23T18:50 reached scored, scorecard PASS; 2026-09-23T23:13 reached scored, scorecard PASS; 2026-09-23T23:55 reached scored, scorecard PASS; 2026-09-24T01:14 reached scored, scorecard PASS; 2026-09-24T02:13 reached scored, scorecard PASS; 2026-09-24T05:24 reached scored, scorecard PASS; 2026-09-24T06:15 reached scored, scorecard PASS; 2026-09-24T07:17 reached scored, scorecard PASS; 2026-09-24T14:10 reached scored, scorecard PASS; 2026-09-24T15:28 reached scored, scorecard PASS; 2026-09-24T15:59 reached scored, scorecard PASS; 2026-09-24T16:35 reached scored, scorecard PASS; 2026-09-24T17:14 reached scored, scorecard PASS; 2026-09-24T18:06 reached scored, scorecard PASS; 2026-09-24T20:26 reached published; 2026-09-24T20:33 reached scored, scorecard PASS; 2026-09-24T20:33 reached scored, scorecard PASS; 2026-09-24T20:33 reached scored, scorecard PASS; 2026-09-24T23:13 reached published; 2026-09-24T23:20 reached scored, scorecard PASS; 2026-09-24T23:20 reached scored, scorecard PASS; 2026-09-24T23:20 reached scored, scorecard PASS; 2026-09-25T18:38 reached published; 2026-09-25T18:46 reached scored, scorecard PASS; 2026-09-25T18:46 reached scored, scorecard PASS; 2026-09-25T18:46 reached scored, scorecard PASS; 2026-09-29T22:07 reached published; 2026-09-29T22:12 reached scored, scorecard PASS; 2026-09-29T22:12 reached scored, scorecard PASS; 2026-09-29T22:12 reached scored, scorecard PASS; 2026-09-29T22:30 reached scored, scorecard PASS; 2026-09-29T22:30 reached scored, scorecard PASS; 2026-09-29T22:30 reached scored, scorecard PASS
 
 ### chiral-keyplate — text-only
 
@@ -211,7 +214,7 @@ Enclosure base (CadQuery parametric enclosure, lower body): open 100 x 150 x 47 
 
 Pipeline gates: {'ok': True, 'summary': {'pass': 11, 'fail': 0, 'not_applicable': 1}, 'failed': []}. STEP sha256 `904a0a9ac7207959`; manifest `9504b81de4992440`.
 
-Attempts: 2026-09-23T03:42 reached scored, scorecard PASS; 2026-09-23T04:04 reached scored, scorecard PASS; 2026-09-23T04:34 reached scored, scorecard PASS; 2026-09-23T07:54 reached scored, scorecard PASS; 2026-09-23T08:13 reached scored, scorecard PASS; 2026-09-23T08:30 reached scored, scorecard PASS; 2026-09-23T10:23 reached scored, scorecard PASS; 2026-09-23T10:45 reached scored, scorecard PASS; 2026-09-23T11:03 reached scored, scorecard PASS; 2026-09-23T16:30 reached scored, scorecard PASS; 2026-09-23T16:45 reached scored, scorecard PASS; 2026-09-23T17:03 reached scored, scorecard PASS; 2026-09-23T19:08 reached scored, scorecard PASS; 2026-09-23T19:24 reached scored, scorecard PASS; 2026-09-23T19:40 reached scored, scorecard PASS; 2026-09-23T23:34 reached scored, scorecard PASS; 2026-09-24T00:05 reached scored, scorecard PASS; 2026-09-24T01:55 reached scored, scorecard PASS; 2026-09-24T02:33 reached scored, scorecard PASS; 2026-09-24T05:42 reached scored, scorecard PASS; 2026-09-24T06:34 reached scored, scorecard PASS; 2026-09-24T15:09 reached scored, scorecard PASS; 2026-09-24T15:47 reached scored, scorecard PASS; 2026-09-24T16:20 reached scored, scorecard PASS; 2026-09-24T16:51 reached scored, scorecard PASS; 2026-09-24T17:39 reached scored, scorecard PASS; 2026-09-24T18:36 reached scored, scorecard PASS; 2026-09-24T20:26 reached published; 2026-09-24T20:34 reached scored, scorecard PASS; 2026-09-24T20:34 reached scored, scorecard PASS; 2026-09-24T20:34 reached scored, scorecard PASS; 2026-09-24T23:13 reached published; 2026-09-24T23:20 reached scored, scorecard PASS; 2026-09-24T23:20 reached scored, scorecard PASS; 2026-09-24T23:20 reached scored, scorecard PASS; 2026-09-25T18:38 reached published; 2026-09-25T18:45 reached scored, scorecard PASS; 2026-09-25T18:45 reached scored, scorecard PASS; 2026-09-25T18:45 reached scored, scorecard PASS
+Attempts: 2026-09-23T03:42 reached scored, scorecard PASS; 2026-09-23T04:04 reached scored, scorecard PASS; 2026-09-23T04:34 reached scored, scorecard PASS; 2026-09-23T07:54 reached scored, scorecard PASS; 2026-09-23T08:13 reached scored, scorecard PASS; 2026-09-23T08:30 reached scored, scorecard PASS; 2026-09-23T10:23 reached scored, scorecard PASS; 2026-09-23T10:45 reached scored, scorecard PASS; 2026-09-23T11:03 reached scored, scorecard PASS; 2026-09-23T16:30 reached scored, scorecard PASS; 2026-09-23T16:45 reached scored, scorecard PASS; 2026-09-23T17:03 reached scored, scorecard PASS; 2026-09-23T19:08 reached scored, scorecard PASS; 2026-09-23T19:24 reached scored, scorecard PASS; 2026-09-23T19:40 reached scored, scorecard PASS; 2026-09-23T23:34 reached scored, scorecard PASS; 2026-09-24T00:05 reached scored, scorecard PASS; 2026-09-24T01:55 reached scored, scorecard PASS; 2026-09-24T02:33 reached scored, scorecard PASS; 2026-09-24T05:42 reached scored, scorecard PASS; 2026-09-24T06:34 reached scored, scorecard PASS; 2026-09-24T15:09 reached scored, scorecard PASS; 2026-09-24T15:47 reached scored, scorecard PASS; 2026-09-24T16:20 reached scored, scorecard PASS; 2026-09-24T16:51 reached scored, scorecard PASS; 2026-09-24T17:39 reached scored, scorecard PASS; 2026-09-24T18:36 reached scored, scorecard PASS; 2026-09-24T20:26 reached published; 2026-09-24T20:34 reached scored, scorecard PASS; 2026-09-24T20:34 reached scored, scorecard PASS; 2026-09-24T20:34 reached scored, scorecard PASS; 2026-09-24T23:13 reached published; 2026-09-24T23:20 reached scored, scorecard PASS; 2026-09-24T23:20 reached scored, scorecard PASS; 2026-09-24T23:20 reached scored, scorecard PASS; 2026-09-25T18:38 reached published; 2026-09-25T18:45 reached scored, scorecard PASS; 2026-09-25T18:45 reached scored, scorecard PASS; 2026-09-25T18:45 reached scored, scorecard PASS; 2026-09-29T22:07 reached published; 2026-09-29T22:11 reached scored, scorecard PASS; 2026-09-29T22:30 reached scored, scorecard PASS; 2026-09-29T22:30 reached scored, scorecard PASS; 2026-09-29T22:30 reached scored, scorecard PASS
 
 ### fan-01 — supplied-cad
 
@@ -454,6 +457,19 @@ Spur-gear train as an assembly: pinion, wheel and carrier drafted and modelled a
 Pipeline gates: {'ok': True, 'summary': '10 pass, 0 fail, 4 n/a', 'failed': []}. STEP sha256 `52379d8c2f4c4fd0`; manifest `5cf6b457f85f3084`.
 
 Attempts: 2026-09-25T06:59 reached scored, scorecard PASS; 2026-09-25T09:49 reached scored, scorecard PASS; 2026-09-26T01:59 reached scored, scorecard PASS; 2026-09-26T05:43 reached scored, scorecard PASS; 2026-09-26T07:38 reached scored, scorecard PASS; 2026-09-27T08:12 reached scored, scorecard PASS; 2026-09-27T16:22 reached scored, scorecard PASS
+
+### ls-89 — supplied-cad
+
+VKI LS89 transonic turbine nozzle guide vane cascade: placed vane, periodic passage domain and blade isentropic Mach and heat-transfer distributions per operating condition. Source: Arts T., Lambert de Rouvroit M., Rutherford A. W. (1990) Aero-thermal investigation of a highly loaded transonic linear turbine guide vane cascade, VKI Technical Note 174; Arts and Lambert de Rouvroit (1990) ASME 90-GT-358 (accessed 2026-10-25, TN 174 OCR text pinned in provenance.yaml; pavanakumar/LS89 master).
+
+| check | kind | required | verdict | measured | expected / band |
+|---|---|---|---|---|---|
+| vane | solid | yes | PASS | {"volume": 60969.60915949932, "bbox_min": [-0.004811296949222516, -52.3440811530395, -1e-07], "bbox_max": [36.9851531... |  |
+| midspan_profile | profile2d | yes | PASS | {"area": 609.6908957384253, "chord": 68.4083600447334, "stagger_deg": -63.383222281895954, "bbox_min": [-0.0034438189... |  |
+
+Pipeline gates: {'ok': False, 'summary': '9 pass, 1 fail, 4 n/a', 'failed': ['refinement']}. STEP sha256 `0fe4cb60306c80d3`; manifest `ae4a16c5a1dcbde2`.
+
+Attempts: 2026-10-25T11:46 reached scored, scorecard FAIL; 2026-10-27T05:51 reached scored, scorecard INCOMPLETE; 2026-10-27T14:18 reached scored, scorecard FAIL
 
 ### nasa-atb-axisymmetric-bump — text-and-points
 
@@ -779,6 +795,23 @@ Pipeline gates: {'ok': True, 'summary': '10 pass, 0 fail, 4 n/a', 'failed': []}.
 
 Attempts: 2026-09-26T00:28 reached scored, scorecard PASS; 2026-09-26T01:59 reached scored, scorecard PASS; 2026-09-26T05:43 reached scored, scorecard PASS; 2026-09-26T07:38 reached scored, scorecard PASS; 2026-09-27T08:12 reached scored, scorecard PASS; 2026-09-27T16:22 reached scored, scorecard PASS
 
+### rotor-37 — supplied-cad
+
+NASA Rotor 37 transonic axial compressor rotor: placed rotor, hub and casing, rotating passage domain and 100 % speed performance at choke, peak efficiency and near stall. Source: Reid L. and Moore R. D. (1978) NASA TP-1337; Suder K. L. (1996) Experimental investigation of the flow field in a transonic, axial flow compressor with respect to the development of blockage and loss, NASA TM 107310; Suder K. L. and Celestina M. L. (1994) NASA TM 106711; NASA Turbulence Modeling Resource Rotor 37 package (accessed 2026-10-25, rotor37-exp.zip sha256 a89d347ac7ce6442f55ae2a4f7368d9d0ac5d6a96fbca019210744108309a392).
+
+| check | kind | required | verdict | measured | expected / band |
+|---|---|---|---|---|---|
+| rotor | solid | yes | PASS | {"volume": 1928289.260885267, "bbox_min": [-251.18360173456, -251.18360173456, -2.4600001], "bbox_max": [251.18360173... |  |
+| hub_front | solid | yes | PASS | {"volume": 1507180.7348820074, "bbox_min": [-177.47379843109, -177.47379843109, -60.0], "bbox_max": [177.47379843109,... |  |
+| hub_rear | solid | yes | PASS | {"volume": 3709070.5173354754, "bbox_min": [-191.4255761, -191.4255761, 45.2099999], "bbox_max": [191.4255761, 191.42... |  |
+| casing | solid | yes | PASS | {"volume": 3014208.0938734696, "bbox_min": [-266.67639810000003, -266.67639810000003, -60.0], "bbox_max": [266.676398... |  |
+| rotor_section_z20 | section | yes | PASS | {"area": 46100.941226767434, "loops": 1, "holes": 1} |  |
+| tip_clearance | clearance | yes | PASS | {"gap": 0.3419875881899052, "interference_volume": 0.0} | {"min_gap": 0.3, "max_gap": 0.4} |
+
+Pipeline gates: {'ok': False, 'summary': '11 pass, 1 fail, 2 n/a', 'failed': ['refinement']}. STEP sha256 `e18ec741e64d4dab`; manifest `03fff28bb029160d`.
+
+Attempts: 2026-10-26T09:33 reached scored, scorecard INCOMPLETE; 2026-10-31T14:40 reached scored, scorecard FAIL
+
 ### rpi5-enclosure — requirements
 
 Raspberry Pi 5 two-piece enclosure designed to functional requirements (board fit, standoff datums, plug access, lid closure, wall minimum). Source: Raspberry Pi Ltd, Raspberry Pi 5 mechanical drawing RP-008347-DS-1 (pip.raspberrypi.com); requirements authored for this benchmark (accessed 2026-09-17, drawing updated 6 Oct 2025 per the product information portal).
@@ -969,6 +1002,25 @@ Downstream targets (not scored by CAD): blade_pressure_distribution_steady_inlet
 
 Attempts: 2026-09-15T17:56 reached draft-failed; 2026-09-15T18:15 reached scored, scorecard FAIL; 2026-09-15T19:43 reached scored, scorecard PASS; 2026-09-16T07:50 reached scored, scorecard PASS; 2026-09-16T08:36 reached scored, scorecard PASS; 2026-09-16T08:42 reached scored, scorecard PASS; 2026-09-16T09:31 reached scored, scorecard PASS; 2026-09-16T09:39 reached scored, scorecard PASS; 2026-09-16T09:48 reached scored, scorecard PASS; 2026-09-16T10:32 reached scored, scorecard PASS; 2026-09-20T06:07 reached pipeline; 2026-09-20T06:07 reached pipeline; 2026-09-20T06:07 reached scored, scorecard PASS; 2026-09-20T06:25 reached scored, scorecard PASS; 2026-09-20T06:27 reached scored, scorecard PASS
 
+### stage-35 — supplied-cad
+
+NASA Stage 35: Rotor 35 and Stator 35 at nominal 100 percent speed. Source: Reid L. and Moore R. D. (1978), NASA TP-1337 and NASA TP-1338; Celestina M. L. and Mulac R. A. (2009), Assessment of Stage 35 With APNASA, NTRS 20120012587. (accessed 2026-10-25, Archived NASA PDFs, with explicit geometry derivation and performance transcription; hashes await orchestrator pinning.).
+
+| check | kind | required | verdict | measured | expected / band |
+|---|---|---|---|---|---|
+| rotor | solid | yes | PASS | {"volume": 1841294.2491790028, "bbox_min": [-251.15683009949998, -251.15683009949998, -2.0], "bbox_max": [251.1568300... |  |
+| stator | solid | yes | PASS | {"volume": 366234.2170310666, "bbox_min": [-245.93744625967, -245.93744625967, 44.0], "bbox_max": [245.93744625967, 2... |  |
+| hub_front | solid | yes | PASS | {"volume": 1951342.8420879124, "bbox_min": [-177.61230529595, -177.61230529595, -76.2], "bbox_max": [177.612305295952... |  |
+| hub_rear | solid | yes | PASS | {"volume": 5047968.644425885, "bbox_min": [-194.31, -194.31, 43.5], "bbox_max": [194.31000000000012, 194.31, 154.0], ... |  |
+| casing | solid | yes | PASS | {"volume": 3428894.4678452425, "bbox_min": [-266.54, -266.54, -76.20000000000002], "bbox_max": [266.54, 266.54, 154.0... |  |
+| rotor_section_z20 | section | yes | PASS | {"area": 46153.42705187569, "loops": 1, "holes": 1} |  |
+| stator_section_z65 | section | yes | PASS | {"area": 10382.627695604791, "loops": 1, "holes": 1} |  |
+| tip_clearance | clearance | yes | PASS | {"gap": 0.34972236828451836, "interference_volume": 0.0} | {"min_gap": 0.28772940302775324, "max_gap": 0.46537972656690746} |
+
+Pipeline gates: {'ok': False, 'summary': '10 pass, 2 fail, 2 n/a', 'failed': ['conservation', 'refinement']}. STEP sha256 `f97f46da2790a194`; manifest `89deb27358c37dfd`.
+
+Attempts: 2026-10-25T13:35 reached scored, scorecard FAIL; 2026-10-25T14:46 reached scored, scorecard FAIL; 2026-10-26T10:35 reached scored, scorecard INCOMPLETE
+
 ### voron-sb-duct — renders-sections-sheet
 
 Voron Stealthburner printhead front (Rapido V2): two part-cooling ducts, hotend cavity, fan opening; interior connectivity, passage volumes, sections and wall minimum. Source: VoronDesign, Voron-Stealthburner, CAD/Printheads/Stealthburner_Printhead_Rapido_V2.step (front body, solid 0) (accessed 2026-09-17, main as of 2026-09-17 (release 1.0, 2024-07-04)).
@@ -1039,6 +1091,9 @@ Latest scorecard per machine case. `unresolved` predictions are not supported by
 | four-bar | couplerX | point_x | - | development | evaluator | - | - | - | - | - | PASS |
 | four-bar | couplerY | point_y | - | development | evaluator | - | - | - | - | - | PASS |
 | gear-train | gearRatio | transmission_ratio | - | development | evaluator | -0.5 | -0.5 | -0.0 % | - | - | PASS |
+| ls-89 | isentropicMachMUR43 | isentropic_mach | MUR43 | development | su2 | - | - | - | 4.221 | yes | FAIL |
+| ls-89 | isentropicMachMUR47 | isentropic_mach | MUR47 | held_out | su2 | - | - | - | 7.804 | yes | FAIL |
+| ls-89 | heatTransferMUR235 | heat_transfer_coefficient | MUR235 | held_out | su2 | - | - | - | 2.608 | no | unresolved |
 | nottingham-bearing | p20c_n1000w10 | pressure | n1000w10 | held_out | reduced:reynolds_film | 2.144 | 2.058 | +4.1 % | 1.755 | - | PASS |
 | nottingham-bearing | p20c_n3000w10 | pressure | n3000w10 | development | reduced:reynolds_film | 2.245 | 2.141 | +4.9 % | 2.141 | - | FAIL |
 | nottingham-bearing | p20s_n3000w10 | pressure | n3000w10 | development | reduced:reynolds_film | 1.697 | 1.6 | +6.1 % | 2.002 | - | FAIL |
@@ -1066,6 +1121,22 @@ Latest scorecard per machine case. `unresolved` predictions are not supported by
 | planetary-set | carrierAt360 | joint_value | - | development | evaluator | 120 | 120 | +0.0 % | - | - | PASS |
 | rack-pinion | rackRatio | transmission_ratio | - | development | evaluator | 0.3491 | 0.3491 | +0.0 % | - | - | PASS |
 | rack-pinion | rackTravel | joint_range | - | development | evaluator | 125.7 | 125.7 | +0.0 % | - | - | PASS |
+| rotor-37 | massFlowChoke | mass_flow | choke | development | su2 | 20.75 | 20.88 | -0.6 % | 0.8797 | yes | PASS |
+| rotor-37 | pressureRatioPeak | total_pressure_ratio | peak | development | su2 | 2.038 | 2.084 | -2.2 % | 0.5564 | no | unresolved |
+| rotor-37 | temperatureRatioPeak | total_temperature_ratio | peak | development | su2 | 1.262 | 1.266 | -0.3 % | 0.2442 | yes | PASS |
+| rotor-37 | efficiencyPeak | isentropic_efficiency | peak | development | su2 | 0.8604 | 0.879 | -2.1 % | 2.73 | yes | FAIL |
+| rotor-37 | pressureRatioStall | total_pressure_ratio | nearstall | held_out | su2 | 2.085 | 2.141 | -2.6 % | 0.6216 | no | unresolved |
+| rotor-37 | temperatureRatioStall | total_temperature_ratio | nearstall | held_out | su2 | 1.28 | 1.286 | -0.5 % | 0.5623 | yes | PASS |
+| rotor-37 | efficiencyStall | isentropic_efficiency | nearstall | held_out | su2 | 0.8347 | 0.85 | -1.8 % | 0.4678 | no | unresolved |
+| rotor-37 | pressureRatioSpanPeak | total_pressure_ratio | peak | held_out | su2 | - | - | - | 0.7885 | no | unresolved |
+| stage-35 | massFlowChoke | mass_flow | choke | development | su2 | 21 | 20.95 | +0.2 % | 0.3386 | no | unresolved |
+| stage-35 | pressureRatioPeak | total_pressure_ratio | peak | development | su2 | 1.794 | 1.842 | -2.6 % | 1.012 | no | unresolved |
+| stage-35 | temperatureRatioPeak | total_temperature_ratio | peak | development | su2 | 1.209 | 1.225 | -1.3 % | 2.617 | no | unresolved |
+| stage-35 | efficiencyPeak | isentropic_efficiency | peak | development | su2 | 0.8711 | 0.845 | +3.1 % | 1.343 | no | unresolved |
+| stage-35 | pressureRatioStall | total_pressure_ratio | nearstall | held_out | su2 | - | - | - | - | no | FAIL |
+| stage-35 | temperatureRatioStall | total_temperature_ratio | nearstall | held_out | su2 | - | - | - | - | no | FAIL |
+| stage-35 | efficiencyStall | isentropic_efficiency | nearstall | held_out | su2 | - | - | - | - | no | FAIL |
+| stage-35 | pressureRatioSpanPeak | total_pressure_ratio | peak | held_out | su2 | - | - | - | 1.05 | no | unresolved |
 
 ## Validation envelope per solver and quantity
 
@@ -1092,6 +1163,12 @@ What a machine without truth data can quote for a prediction (`docs/validation-e
 | reduced:reynolds_film | min_film_angle | 6 (1 / 5) | nottingham-bearing | +100.6 % | 111.3 % | 334.3 % | 6.312 | 2 / 4 / 0 | 0 of 6 (6 without a ladder) |
 | reduced:reynolds_film | min_film_thickness | 6 (1 / 5) | nottingham-bearing | +57.8 % | 12.7 % | 78.1 % | 8.603 | 0 / 6 / 0 | 0 of 6 (6 without a ladder) |
 | reduced:reynolds_film | pressure | 6 (3 / 3) | nottingham-bearing | +7.6 % | 7.2 % | 23.4 % | 5.439 | 2 / 4 / 0 | 0 of 6 (6 without a ladder) |
+| su2 | heat_transfer_coefficient | 1 (0 / 1) | ls-89 | - | - | - | 2.608 | 0 / 0 / 1 | 0 of 1 |
+| su2 | isentropic_efficiency | 3 (2 / 1) | rotor-37, stage-35 | -0.3 % | 2.4 % | 3.1 % | 2.73 | 0 / 1 / 2 | 1 of 3 |
+| su2 | isentropic_mach | 2 (1 / 1) | ls-89 | - | - | - | 7.804 | 0 / 2 / 0 | 2 of 2 |
+| su2 | mass_flow | 2 (2 / 0) | rotor-37, stage-35 | -0.2 % | 0.4 % | 0.6 % | 0.8797 | 1 / 0 / 1 | 1 of 2 |
+| su2 | total_pressure_ratio | 5 (2 / 3) | rotor-37, stage-35 | -2.5 % | 0.2 % | 2.6 % | 1.05 | 0 / 0 / 5 | 0 of 5 |
+| su2 | total_temperature_ratio | 3 (2 / 1) | rotor-37, stage-35 | -0.7 % | 0.5 % | 1.3 % | 2.617 | 2 / 0 / 1 | 2 of 3 |
 
 ## Held-out assembly tasks
 
@@ -1111,12 +1188,12 @@ Hosted runs only; score-only re-judgements are excluded. `first` is the first ho
 
 | case | arm | hosted runs | first PASS | final PASS | pipeline retries | mean s/run | worker s | worker cmds | engine calls | tool failures | blockout iters | worker s by role | backends | over-budget turns | evaluator s |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| bearing-housing | spec-and-views | 41 | yes | yes | 8 | 1361 | 604 | 12 | 4 | 0 | - | model 604 | cursor | 0 | 45 |
+| bearing-housing | spec-and-views | 48 | yes | yes | 8 | 1209 | 153 | 8 | 4 | 0 | - | model 153 | cursor | 0 | 42 |
 | chiral-keyplate | text-only | 4 | yes | yes | 0 | 986 | 322 | 20 | 10 | 0 | 1 | blockout 185, model 137 | cursor | 0 | 29 |
 | compound-train | spec-only | 6 | yes | yes | 0 | 2252 | 0 | 0 | 0 | 0 | - | asm-draft 504, assemble 361 | cursor | 0 | 132 |
 | crank-slider | spec-only | 6 | yes | yes | 0 | 1697 | 0 | 0 | 0 | 0 | - | asm-draft 584, assemble 218 | cursor | 0 | 53 |
 | disc-brake | construction-steps | 2 | no | no | 0 | 1846 | 0 | 0 | 0 | 0 | - | asm-draft 1470, assemble 127 | cursor | 0 | 2952 |
-| enclosure-base | spec-and-views | 39 | yes | yes | 4 | 1060 | 348 | 8 | 4 | 0 | - | model 348 | cursor | 0 | 62 |
+| enclosure-base | spec-and-views | 44 | yes | yes | 6 | 983 | 259 | 13 | 10 | 0 | - | correction 126, model 133 | cursor | 0 | 131 |
 | fan-01 | supplied-cad | 3 | no | no | 0 | 20169 | 0 | 0 | 0 | 0 | - | asm-draft 3385, assemble 3436 | cursor | 1 | 61086 |
 | fda-pump | supplied-cad | 4 | no | no | 0 | 169 | 0 | 0 | 0 | 0 | - | asm-draft 1279, assemble 1962 | cursor | 1 | 22635 |
 | four-bar | spec-only | 6 | yes | yes | 0 | 1756 | 0 | 0 | 0 | 0 | - | asm-draft 678, assemble 309 | cursor | 0 | 66 |
@@ -1127,22 +1204,25 @@ Hosted runs only; score-only re-judgements are excluded. `first` is the first ho
 | fusion-16418-recon | renders-and-sheet | 4 | yes | yes | 3 | 2650 | 845 | 25 | 17 | 0 | 1 | blockout 236, correction 161, model 448 | cursor | 0 | 64 |
 | gear-pair | spec-only | 5 | yes | yes | 0 | 1170 | 863 | 16 | 16 | 0 | 1 | blockout 231, model 632 | cursor | 0 | 239 |
 | gear-train | spec-only | 7 | yes | yes | 0 | 2824 | 0 | 0 | 0 | 0 | - | asm-draft 600, assemble 219 | cursor | 0 | 71 |
+| ls-89 | supplied-cad | 3 | no | no | 0 | 1604 | 0 | 0 | 0 | 0 | - | asm-draft 639, assemble 486 | codex | 0 | 4161 |
 | nasa-atb-axisymmetric-bump | text-and-points | 4 | yes | yes | 0 | 1324 | 526 | 18 | 10 | 0 | 1 | blockout 234, model 292 | cursor | 0 | 34 |
 | nasa-backstep-driver-seegmiller | text-only | 6 | yes | yes | 0 | 1049 | 312 | 10 | 11 | 0 | 1 | blockout 226, model 86 | cursor | 0 | 25 |
 | nist-am-test-artifact | drawing-renders-sheet | 4 | yes | yes | 3 | 6484 | 868 | 15 | 11 | 0 | 1 | blockout 182, correction 382, model 304 | cursor | 0 | 58 |
 | nist-amb2022-01-bridge | drawing-only | 5 | no | yes | 1 | 637 | 446 | 15 | 11 | 0 | 1 | blockout 185, model 261 | cursor | 0 | 26 |
 | nist-amb2022-01-bridge | mesh-input | 4 | yes | yes | 0 | 1425 | 394 | 13 | 11 | 0 | 1 | blockout 172, model 222 | cursor | 0 | 27 |
 | nottingham-bearing | paper-text | 1 | no | no | 0 | 45 | 0 | 0 | 0 | 0 | - | asm-draft 605, assemble 891 | cursor | 0 | 100 |
-| peristaltic-pump | published-parts | 2 | no | no | 0 | 1574 | 0 | 0 | 0 | 0 | - | asm-draft 1484, assemble 880, correction 1491 | cursor | 0 | 708 |
+| peristaltic-pump | published-parts | 2 | no | no | 0 | 1574 | 0 | 0 | 0 | 0 | - | asm-draft 1484, assemble 1143, correction 1491 | codex, cursor | 0 | 820 |
 | planetary-set | spec-only | 6 | yes | yes | 0 | 2657 | 0 | 0 | 0 | 0 | - | asm-draft 892, assemble 229 | cursor | 0 | 183 |
-| prusa-mini-extruder-front | renders-and-sheet | 21 | no | yes | 18 | 6094 | 1103 | 31 | 16 | 0 | 1 | blockout 277, correction 42324, integrate 705, model 1952, module 3181, partition 304, retry 627 | cursor | 8 | 950 |
-| prusa-mini-extruder-front-ecr1 | ecr1 | 0 | no | no | 0 | - | 1103 | 31 | 16 | 0 | 1 | blockout 277, correction 42324, integrate 705, model 1952, module 3181, partition 304, retry 627 | cursor | 8 | 950 |
+| prusa-mini-extruder-front | renders-and-sheet | 21 | no | yes | 18 | 6094 | 902 | 74 | 20 | 0 | 1 | blockout 520, correction 42324, integrate 1364, model 1952, module 9298, partition 1381, retry 627 | codex, cursor | 8 | 1026 |
+| prusa-mini-extruder-front-ecr1 | ecr1 | 0 | no | no | 0 | - | 902 | 74 | 20 | 0 | 1 | blockout 520, correction 42324, integrate 1364, model 1952, module 9298, partition 1381, retry 627 | codex, cursor | 8 | 1026 |
 | rack-pinion | spec-only | 6 | yes | yes | 0 | 1931 | 0 | 0 | 0 | 0 | - | asm-draft 646, assemble 161 | cursor | 0 | 60 |
+| rotor-37 | supplied-cad | 2 | no | no | 0 | 41620 | 0 | 0 | 0 | 0 | - | asm-draft 345, assemble 1407 | codex | 0 | 83398 |
 | rpi5-enclosure | requirements | 5 | no | yes | 0 | 858 | 505 | 13 | 21 | 0 | 1 | blockout 195, ecr 428, model 310 | cursor | 0 | 125 |
 | rpi5-enclosure-ecr1 | ecr1 | 5 | no | yes | 0 | 274 | 505 | 13 | 21 | 0 | 1 | blockout 195, ecr 428, model 310 | cursor | 0 | 125 |
 | rpi5-enclosure-ecr2 | ecr2 | 4 | no | yes | 0 | 623 | 505 | 13 | 21 | 0 | 1 | blockout 195, ecr 428, model 310 | cursor | 0 | 125 |
 | rpi5-enclosure-ecr3 | ecr3 | 5 | yes | yes | 0 | 1068 | 505 | 13 | 21 | 0 | 1 | blockout 195, ecr 428, model 310 | cursor | 0 | 125 |
 | spleen-c1-blade | table-and-notes | 5 | no | yes | 0 | 1741 | 546 | 11 | 10 | 0 | 1 | blockout 312, model 234 | cursor | 0 | 101 |
+| stage-35 | supplied-cad | 3 | no | no | 0 | 17127 | 0 | 0 | 0 | 0 | - | asm-draft 860, assemble 2934, correction 338 | codex | 0 | 50570 |
 | voron-sb-duct | renders-sections-sheet | 16 | no | yes | 15 | 10776 | 939 | 16 | 14 | 0 | 1 | blockout 213, correction 34995, integrate 419, model 1351, module 6151, partition 350 | cursor | 16 | 1498 |
 | voron-sb-duct-ecr1 | ecr1 | 0 | no | no | 0 | - | 939 | 16 | 14 | 0 | 1 | blockout 213, correction 34995, integrate 419, model 1351, module 6151, partition 350 | cursor | 16 | 1498 |
 
@@ -1258,3 +1338,32 @@ Hosted runs only; score-only re-judgements are excluded. `first` is the first ho
 - 2026-09-27 [fda-pump] None to the evaluator, the scorer or the case; the contract change went through --amend. The `sim study` command module is now src/opencad/sim/cli.py: named study.py, importing it replaced the package's study() function with the module, so the command crashed at its first run that reached the grid-convergence step (no result changed). — the third C5 level measures the base mesh's discretisation error instead of assuming it
 - 2026-09-27 [fan-01] None to the evaluator, the scorer or the case; the contract change went through --amend and the global pair's values are recorded in the contract's open questions. With the tip gap resolved the design point stays 25-28 % low in pressure rise and 7-9 % low in torque: the remaining gap is model form or observable definition, not the mesh (physics roadmap section 3.6). — a tip-gap ladder separates the mesh dependence from the model-form gap at the design point
 - 2026-09-27 [pipeline] None to the evaluator or any case: the envelope is report-only (the scorer never reads it). A new machine's report can now quote these rows; no scored CFD prediction is mesh-resolved yet. — what a machine without truth data may quote must come from the final scorecards
+- 2026-10-25 [ls-89] geomcheck.brep section and planar-face areas and the scorer's outer-profile area integrate adaptively (eps 1e-7, as volume_props already did). Case files written and pinned; profile2d p95_max 0.05 mm and stagger tolerance 0.1 deg set from the truth vane itself; four mutants (stagger 1 deg, scale 1 %, 0.5 mm pitch shift, clipped trailing edge) all caught with the baseline passing. — a geometric check must pass its own truth geometry and measure a B-spline section exactly before any candidate is scored
+- 2026-10-25 [rotor-37] Case files written and pinned; six geometric observables (four body volumes, the rotor section at z 20, the tip clearance 0.3-0.4 mm) and four mutants (rear hub missing, casing 2 mm forward, rotor 0.2 mm off axis, scale 1 %), all caught with the baseline passing. Operating points set by the measured mass flow (peak 20.52, near stall 19.41 kg/s) and a low outlet pressure for choke. — the case states its operating points as measured and the adapter reaches them without consulting a result
+- 2026-10-25 [ls-89] Before the scored run, adapter fixes found by this case (none read a reference): grid convexity (passage.quad_corners, streamwise untangling, a non-convex level now fails up front), the limiter freeze and the retry's freeze scaled with the level, and the SU2 documentation's tested cascade range (1.25 to 0.64). No change to the evaluator, the scorer or the case. — a level the mesher cannot solve is the method's limit, stated in its documentation; the verdict on the resolved MUR43 series is the method's
+- 2026-10-25 [stage-35] Case files written and pinned; the tip_clearance band is the exact distance plus the 0.010 mm physical allowance and two tessellation deflections (0.288 to 0.465 mm), the radial clearance acceptance in the derivation unchanged at 0.400 +/- 0.010 mm, a 0.2 mm eccentric-rotor mutant still caught. Operating points set by the measured corrected speeds and mass flows (peak 20.82, near stall 18.20 kg/s) and a low outlet pressure for choke; near stall and the radial profile held out. — a geometric check must pass its own truth geometry; the allowance follows the scorer's mesh deflection, not an observed bias
+- 2026-10-26 [rotor-37] Method changes found by this case, none reading a reference: the back-pressure search bounds itself only with steps whose side of the target is certain, starts every step from the solution at the highest back pressure not above its own and ramps the outlet up from it (an overshoot's separation was carried down, and a jump of a kilopascal diverged a converged near-stall solution), with an Illinois regula falsi; finer levels no longer narrow their blade edges below the level's spacing (a negative widening carried down a ladder had halved them twice and diverged the finest choke); remote jobs mask the VMs' unattended upgrades, whose service restarts relaunched the job runner and ended two jobs. No change to the evaluator, the scorer or the case. — the operating points are the measured mass flows and the search reaches them without consulting a result; what the ladder does not resolve stays unresolved
+- 2026-10-26 [stage-35] Method changes found by this case, none reading a reference: SU2's own hexahedron distortion check in the passage mesher (eta slicing, adaptive end sections, safe untangling, edge widening); a stage matches its first row's inlet flow and balances each row on its own (its mixing-plane loss had read as an unsettled flow forever); per-zone surface files come back from remote levels. No change to the evaluator, the scorer or the case. — the operating points are the measured corrected mass flows; levels that did not finish leave their predictions unresolved
+- 2026-10-27 [ls-89] Method changes, all tested on fake solvers or synthetic data and none fitted to a reference: the outlet extension and the turbulence and transition models are analysis settings the contract states; a blade series' ladder value is its arc-length mean (the node mean followed where a finer level puts its nodes); the 2-D refinement ratio is taken from cell counts to the power one half; an oscillatory or divergent three-level ladder whose spread is within a tenth of the refinement tolerance counts as resolved with its factor-of-safety-3 GCI (every case). The trailing-edge tapping convention stays deferred (one tapping, about 0.2 in z_rms). No change to the evaluator's references or the case. — the extension and the model choice rest on the solver's own boundary behaviour and the published RANS; the tappings only showed that neither closes the measured gap
+- 2026-10-27 [ls-89] None to the method beyond amendment 3. The deficit is shared by an independent RANS of the same cascade and survives the turbulence, transition, mesh and outlet checks and a thin-endwall 3-D check: it stands as this method's error on LS89, not corrected; a thick inflow endwall boundary layer remains untested. — a resolved prediction that misses the measurement is the method's verdict; the case and its tolerances stay as they are
+- 2026-10-28 [ls-89] None. Neither transition on a finer mesh nor endwall blockage moves the rear suction side toward the tappings, and the inviscid passage keeps most of the deficit: the gap does not come from the boundary-layer model, and the case's operating point, coordinates and geometry match its source. — levers tried at minute scale before any ladder; none closes the gap, so no amendment follows
+- 2026-10-29 [ls-89] None to the case or its arm: a cascade keeps the H-grid by default (the predictions agree within 0.25 in z_rms and the H-grid converges), and blade rows take the O-H grid (setting topology). The topology choice rests on convergence and the restart failures, not on the tappings, which moved by less than the difference between the two meshes' levels. — the tappings were read only to check the new grid did not move the predictions; nothing was tuned on them
+- 2026-10-29 [rotor-37] A rotor or stage passage on the O-H grid takes the VAN_ALBADA_EDGE limiter by default (setting limiter); cascades and H-grids keep Venkatakrishnan. The choice rests on the divergence and the cold wall nodes at choke, which the reference does not enter. No change to the evaluator, the scorer or the case. — the limiter was chosen on convergence and solution health at choke; the peak values were read only for the go bar, which they miss
+- 2026-10-30 [rotor-37] Adapter: setting hub_leakage (mass_flow_kgs, gap_mm, swirl, density_kgm3, z_mm, row) in passage.leak_strip and su2 (leak_state, leak_profile, the stage's per-zone profile, the driver's inlet flow and balance), tests on fake solvers. The documented point is adopted by the stated rule; amendment 1 (results/_spikes/amend/rotor-37-1.md) asks for hub_leakage at the plan's density, turbulence_model SA and ramp_iterations 3000. No change to the evaluator, the scorer or the case. — the leak's values and the adoption rule were fixed from the literature before any run, and the sensitivities only bound the effect; the turbulence model was chosen by the user on the level-1.5 and level-1 go-bar comparison, recorded here
+- 2026-10-31 [rotor-37] None. By the plan and the user's decision after the level-1.5 micro (proceed to the ladder with the leak and SA), the ladder 1.0 / 0.8 / 0.64 runs next with amendment 1 unchanged; if efficiency stays about 2 points low with the predictions resolved, the verdict is the method's error on Rotor 37. — the leak and the turbulence model were fixed before this chain; its values were compared with the go bar only and changed nothing
+- 2026-10-31 [stage-35] None to the evaluator, the scorer or the case. Amendment 4 (results/_spikes/amend/stage-35-4.md) asks for hub_leakage at Rotor 37's values and ramp_iterations 3000, the turbulence model unchanged; the ladder 1.0 / 0.8 / 0.64 runs with it as decided. The peak's move onto the choke line is the leak model's result at this case's stated operating point, recorded as such, not a reason to drop or rescale the leak. — the leak's values came from Rotor 37's literature and the user's same-treatment decision preceded every Stage 35 leak run; no Stage 35 reference was read to set or keep them
+- 2026-10-31 [rotor-37] None. The verdict is recorded as the method's result; nothing was changed after reading the scorecard. — a scored run under settings fixed before it; the scorecard was read only to record the verdict
+- 2026-11-01 [stage-35] None. The level-0.64 hang is unexplained (level 0.8, the same machine size, ran); it is recorded, not worked around. — stopped before scoring; nothing was read from the reference
+- 2026-11-01 [ls-89] Added a source-bound, separately hashed measurement operator and prediction-only audit artifact. No simulation, case, reference, threshold or scorecard changed. — test the comparison operator on existing fields before changing physics; missing source detail is not inferred from truth
+- 2026-11-01 [rotor-37] Added a source-bound measurement operator and a reduction hash over the raw surface/mesh files. The CFD solve key, settings, truth, thresholds and official scorecard are unchanged. — reproduce the instrument reduction before another CFD run; report both continuous conservation and sparse-rake comparison
+- 2026-11-01 [stage-35] Added a source-bound, separately hashed diagnostic artifact only. No simulation, case, reference, threshold or scorecard changed. — quantify the likely measurement-operator effect while refusing to invent missing probe geometry
+- 2026-11-01 [ls-89] Added a source-backed Fourier/Giles option and typed isolation for measured-profile diagnostics. A diagnostic result carries scorable=false and its own cache namespace; the scorer refuses it. No Fourier ladder, measured-profile run or finite-rig build follows because the cheap branch failed its stop gate. The public measured profile is shown in ETC2019-413 but is not numerically tabulated, and SU2 8.5 has no profile-file STATIC_PRESSURE_1D input; it is not digitized or inferred from validation data. — pre-registered cheapest discriminator moved the broad loading by less than 0.005 Mach; stop rather than escalate cost
+- 2026-11-01 [rotor-37] Added source-backed radial-angle leakage, SST option support and a prior registry. No explicit cavity follows because leakage misses its gate. The transition candidate survives to independent-solver/field diagnostics but is not adopted and no ladder runs before method freeze. No truth, threshold, contract, amendment or official scorecard changed. — report a prior envelope and physics gate, never select the input closest to validation data
+- 2026-11-01 [stage-35] Future stage outputs include both mixing surfaces and independent 36/46 flux evidence; conservation items use a strict 0.1% default gate. No mapping is adopted. Harmonic balance and full-annulus URANS do not run because their conservation prerequisite failed. No case, truth, tolerance or official scorecard changed. — stop expensive unsteady escalation when the steady interface cannot conserve the quantities its performance claim uses
+- 2026-11-01 [ls-89] SU2 8.6 is qualified for development cascades, not made default. Added neutral CGNS/case/result interchange and a fully scripted OpenFOAM/native-mesh integration pilot. No independent performance prediction or scorecard follows until the external solver converges. — an independent executable and mesh are confidence evidence only when their raw field is numerically converged
+- 2026-11-01 [rotor-37] SU2 8.6 is qualified for single-rotor development within the predeclared 0.5% scalar parity band. It is not made production default and no contract, truth, threshold or scorecard changed. — qualify a solver upgrade against raw-field and measurement-operator parity before adoption
+- 2026-11-01 [stage-35] SU2 8.6 is explicitly rejected for multizone stage performance. 8.5 remains default; neither version passes the 0.1% conservation prerequisite. No case, truth, threshold or scorecard changed. — a solver upgrade that degrades conservation cannot be adopted because another case happens to improve
+- 2026-11-01 [rotor-37] Added source-hashed priors, physical-stability/failure/censoring states, Morris, branch-only GP, gated PCE/Sobol, dependent-input Shapley effects and explicit unweighted EQUiPS intervals. No uncertainty is added to a score and no truth, threshold, contract or scorecard changed. — rank uncertain physics without fitting priors or uncertainty widths to a validation residual
+- 2026-11-01 [ls-89] None to case, truth, threshold or official scorecard. The shadow artifact is published beside the immutable legacy result and is explicitly non-official. — evaluate a prospective quantity-level policy side by side, never rewrite a miss after seeing it
+- 2026-11-01 [rotor-37] None to case, truth, threshold or official scorecard. The policy is status=shadow and cannot decide a production claim. — uncertainty overlap is HOLD, not a manufactured PASS
+- 2026-11-01 [stage-35] None to case, truth, threshold or official scorecard. Rotor 67 is quarantined without opening performance outputs; the truth runner enforces a matching released freeze hash before access. — a new policy cannot replace missing numerical evidence

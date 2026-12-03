@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import html
 import json
+import math
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
 
 if TYPE_CHECKING:
     from opencad.site.build import Design, Result
@@ -13,8 +15,9 @@ SECTION_TITLES = {
     "machine": ("Machines", "Assemblies of placed parts on measured joints, with motion sweeps, clearances and, where declared, fluid regions and simulations."),
     "part": ("Parts", "Standalone printed parts designed from datasheets, drawings and photos."),
     "corpus": ("Reconstruction corpus", "Parts rebuilt from public references and scored against held-back truth geometry."),
+    "validation": ("Validation cases", "Simulation predictions compared with public experiments, numerical references and analytic results."),
 }
-SECTION_LABEL = {"machine": "Machine", "part": "Part", "corpus": "Reconstruction"}
+SECTION_LABEL = {"machine": "Machine", "part": "Part", "corpus": "Reconstruction", "validation": "Validation"}
 BACKEND_LABEL = {"build123d": "build123d", "cadquery": "CadQuery", "freecad": "FreeCAD", "prism": "Prism", "zoo": "Zoo KCL"}
 
 CSS = """
@@ -106,6 +109,17 @@ details { margin-top:4px; }
 summary { cursor:pointer; font-weight:600; }
 .intent { white-space:pre-wrap; color:var(--muted); font-size:14px; margin:10px 0 0; }
 .files a { font-weight:600; }
+.validation-table .ev { white-space:normal; min-width:140px; max-width:340px; }
+.validation-table td:first-child, .validation-table td:nth-child(2) { white-space:normal; min-width:160px; max-width:340px; overflow-wrap:anywhere; }
+.series-plot { margin:0 0 24px; }
+.series-plot svg { display:block; width:100%; max-width:900px; height:auto; background:white; }
+.series-plot text { font:12px ui-sans-serif,system-ui,sans-serif; fill:var(--muted); }
+.series-plot .grid { stroke:var(--line); stroke-width:1; }
+.series-plot .axis, .series-plot .reference-error { stroke:var(--ink); stroke-width:1; }
+.series-plot .reference-point { fill:var(--ink); }
+.series-plot .prediction { fill:none; stroke:var(--accent); stroke-width:2.5; }
+.series-plot .numerical-band { fill:var(--accent); fill-opacity:.16; }
+.series-plot figcaption { color:var(--muted); font-size:13px; }
 @media (max-width:980px) { .hero .wrap, .cols { grid-template-columns:1fr; } .showcase { max-width:560px; } .cards { grid-template-columns:repeat(2,1fr); } .steps { grid-template-columns:repeat(2,1fr); } }
 @media (max-width:620px) { .cards, .steps { grid-template-columns:1fr; } .hero h1 { font-size:30px; } .top nav { display:none; } .viewer { height:60vh; } }
 """
@@ -127,14 +141,15 @@ def e(v: Any) -> str:
     return html.escape(str(v), quote=True)
 
 
-def _page(title: str, root: str, body: str, built: str = "") -> str:
+def _page(title: str, root: str, body: str, built: str = "", validation: bool = False) -> str:
+    validation_nav = f'<a href="{root}validation/index.html">Validation</a>' if validation else ""
     return f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{e(title)}</title><link rel="stylesheet" href="{root}assets/site.css"></head>
 <body>
 <header class="top"><div class="wrap"><a class="brand" href="{root}index.html">opencad</a>
 <nav><a href="{root}index.html#machine">Machines</a><a href="{root}index.html#part">Parts</a><a href="{root}index.html#corpus">Corpus</a>
-<a href="{root}bakeoff/index.html">Bake-off</a><a href="{root}index.html#how">How it works</a><a href="{root}index.html#evidence">Evidence</a></nav></div></header>
+<a href="{root}bakeoff/index.html">Bake-off</a>{validation_nav}<a href="{root}index.html#how">How it works</a><a href="{root}index.html#evidence">Evidence</a></nav></div></header>
 {body}
 <footer><div class="wrap"><span>opencad: agent-authored CAD with the evidence left visible.</span><span>{e(built)}</span></div></footer>
 </body></html>
@@ -168,7 +183,7 @@ def _envelope(spec: dict[str, Any]) -> str | None:
 def _card_facts(d: Design) -> list[str]:
     r = d.preferred
     facts = []
-    if d.section == "machine":
+    if d.machine:
         facts.append(f"{len(d.spec.get('parts') or [])} bodies")
         if d.leaves():
             facts.append(f"{len(d.leaves())} part designs")
@@ -181,7 +196,7 @@ def _card_facts(d: Design) -> list[str]:
                 facts.append(dims)
     facts.append(", ".join(BACKEND_LABEL.get(b, b) for b in d.results))
     if d.truth:
-        facts.append("scored truth case")
+        facts.append("simulation validation case" if d.section == "validation" else "scored truth case")
     return facts
 
 
@@ -199,9 +214,10 @@ def _card(d: Design, cards: dict[str, str]) -> str:
 <div class="actions"><a class="btn" href="{href}">Open design review</a>{dl}</div></div></article>"""
 
 
-def index_page(designs: list[Design], cards: dict[str, str], built: str, bakeoffs: list[dict[str, Any]] | None = None) -> str:
+def index_page(designs: list[Design], cards: dict[str, str], built: str, bakeoffs: list[dict[str, Any]] | None = None,
+               validation_cases: list[dict[str, Any]] | None = None) -> str:
     feat = next(d for d in designs if d.featured)
-    machines = sum(d.section == "machine" for d in designs)
+    machines = sum(d.machine for d in designs)
     printable = sum(1 for d in designs for p in d.prints() if p.suffix == ".stl")
     backends = sorted({b for d in designs for b in d.results})
     passing = sum(d.preferred.ok for d in designs)
@@ -219,6 +235,11 @@ def index_page(designs: list[Design], cards: dict[str, str], built: str, bakeoff
 turn's tokens, dollars and time metered or, for a Prism cell, rebuilt from Prism's record.
 Latest: {e(_part_title(latest, {d.name: d.title for d in designs}))}, {e(latest['date'])}.</p>
 <div class="actions"><a class="btn" href="bakeoff/index.html">Open the bake-off log</a></div></div></section>""")
+    if validation_cases:
+        sections.append(f"""<section class="block" id="validation-evidence"><div class="wrap"><p class="eyebrow">{len(validation_cases)} validation cases</p>
+<h2>Predictions against measurements</h2><p class="sub">Public experiments test the solver's predictions. See the measured references,
+numerical uncertainty, mesh resolution and scored results for each case, alongside the validation envelope.</p>
+<div class="actions"><a class="btn" href="validation/index.html">Open validation evidence</a></div></div></section>""")
     body = f"""<section class="hero"><div class="wrap"><div>
 <p class="eyebrow">Agentic CAD pipeline</p>
 <h1>Parts and machines, modelled by agents and checked by OpenCascade.</h1>
@@ -241,7 +262,7 @@ FreeCAD, Prism or Zoo; the exported STEP is measured independently against the c
 <div class="callout"><p><code>ok: true</code> in a stage file is the worker's claim. <code>gate_feedback.json</code> is the verdict, and the exported STEP is authoritative.</p>
 <p>A failing design stays listed with its failing gates. A PASS means the geometry agrees with its contract within tolerance; it is not a physical test of the printed part.</p></div>
 </div></section>"""
-    return _page("opencad · design reviews", "", body, built)
+    return _page("opencad · design reviews", "", body, built, bool(validation_cases))
 
 
 def _kv(rows: list[tuple[str, Any]]) -> str:
@@ -269,7 +290,7 @@ def _gates(r: Result) -> str:
 def _facts(d: Design, r: Result, props: dict[str, Any]) -> str:
     p, f, n = r.counts
     rows: list[tuple[str, Any]] = [("Backend", BACKEND_LABEL.get(r.backend, r.backend)), ("Gates", f"{p} pass, {f} fail, {n} n/a")]
-    if d.section == "machine":
+    if d.machine:
         parts = d.spec.get("parts") or []
         kinds = {k: sum(1 for x in parts if x.get("kind") == k) for k in ("modelled", "purchased", "derived")}
         rows += [("Envelope", _envelope(d.spec)), ("Bodies", f"{len(parts)} ({', '.join(f'{v} {k}' for k, v in kinds.items() if v)})"),
@@ -279,7 +300,7 @@ def _facts(d: Design, r: Result, props: dict[str, Any]) -> str:
         rows += [("Bounding box", _dims(props.get("bbox_min"), props.get("bbox_max"))), ("Volume", f"{vol / 1000:.2f} cm³" if vol else None),
                  ("Material", d.spec.get("material") or props.get("material")), ("Process", d.spec.get("process")),
                  ("Mass", f"{props['mass_g']:.1f} g" if props.get("mass_g") else None), ("Release", d.spec.get("release_status"))]
-    rows.append(("Truth case", "yes, scored against held-back geometry" if d.truth else None))
+    rows.append(("Truth case", "simulation validation" if d.section == "validation" else "yes, scored against held-back geometry" if d.truth else None))
     return _kv(rows)
 
 
@@ -297,7 +318,7 @@ def _leaves(leaves: list[dict[str, Any]]) -> str:
 
 def _bom(d: Design) -> str:
     parts = d.spec.get("parts") or []
-    if d.section != "machine" or not parts:
+    if not d.machine or not parts:
         return ""
     rows = "".join(f"<tr><td>{e(p.get('name'))}</td><td>{e(p.get('kind'))}</td><td class='ev'>{e(p.get('design') or '')}</td><td class='ev'>{e(p.get('material') or '')}</td></tr>"
                    for p in parts if isinstance(p, dict))
@@ -313,7 +334,8 @@ def _print_panel(d: Design, downloads: list[dict[str, Any]]) -> str:
 
 
 def design_page(d: Design, r: Result, tabs: list[tuple[str, Result]], viewer: str | None, downloads: list[dict[str, Any]],
-                leaves: list[dict[str, Any]], props: dict[str, Any], card: str | None, built: str) -> str:
+                leaves: list[dict[str, Any]], props: dict[str, Any], card: str | None, built: str, validation: bool = False,
+                *, flow: bool = False, map_: bool = False) -> str:
     root = "../../../"
     tab_html = "".join(f'<a class="{"on" if b == r.backend else ""}" href="../{e(b)}/"><span class="dot{"" if tr.ok else " fail"}"></span>{e(BACKEND_LABEL.get(b, b))}</a>'
                        for b, tr in tabs)
@@ -323,6 +345,16 @@ def design_page(d: Design, r: Result, tabs: list[tuple[str, Result]], viewer: st
         media = f'<img class="still" src="{e(card)}" alt="{e(d.title)} iso view">'
     else:
         media = ""
+    interactive = ""
+    if map_:
+        interactive += ('<section class="panel"><h2>Compressor map</h2><p class="ev"><a href="handoff/map.html">Open full page</a>. '
+                        'Raw, calibrated and uncertainty-bound speedline evidence; the stability boundary is a numerical proxy.</p>'
+                        '<iframe src="handoff/map.html" title="compressor map" loading="lazy" '
+                        'style="width:100%;height:720px;border:0;border-radius:8px"></iframe></section>')
+    if flow:
+        interactive += ('<section class="panel"><h2>Computed flow</h2><p class="ev"><a href="handoff/flow.html">Open full page</a>.</p>'
+                        '<iframe src="handoff/flow.html" title="computed flow" loading="lazy" '
+                        'style="width:100%;height:900px;border:0;border-radius:8px"></iframe></section>')
     failed = [g for g in r.feedback.get("gates") or [] if g.get("ok") is False]
     fail_note = (f'<div class="panel" style="border-left:5px solid var(--fail)"><h2>Failing gates</h2><p class="ev">'
                  f'{e(", ".join(g["id"] for g in failed))}. The geometry and handoff are published as built; read each gate below before printing.</p></div>') if failed else ""
@@ -331,6 +363,7 @@ def design_page(d: Design, r: Result, tabs: list[tuple[str, Result]], viewer: st
 <div class="head"><div class="row"><span class="tag">{SECTION_LABEL[d.section]}</span>{_verdict(r)}</div>
 <h1>{e(d.title)}</h1><p>{e(d.summary)}</p><div class="tabs">{tab_html}</div></div>
 {media}
+{interactive}
 <div class="cols"><div>
 <div class="panel"><h2>Facts</h2>{_facts(d, r, props)}</div>
 {_leaves(leaves)}
@@ -342,7 +375,7 @@ def design_page(d: Design, r: Result, tabs: list[tuple[str, Result]], viewer: st
 <div class="panel"><h2>Gates</h2>{_gates(r)}</div>
 {_bom(d)}
 </div></div></div>"""
-    return _page(f"{d.title} ({BACKEND_LABEL.get(r.backend, r.backend)}) · opencad", root, body, built)
+    return _page(f"{d.title} ({BACKEND_LABEL.get(r.backend, r.backend)}) · opencad", root, body, built, validation)
 
 
 def _part_title(entry: dict[str, Any], titles: dict[str, str]) -> str:
@@ -391,7 +424,7 @@ def _bakeoff_entry(entry: dict[str, Any], titles: dict[str, str], prefs: dict[st
 {''.join(rows)}</table></div>{foot}</article>"""
 
 
-def bakeoff_page(entries: list[dict[str, Any]], designs: list[Design], built: str) -> str:
+def bakeoff_page(entries: list[dict[str, Any]], designs: list[Design], built: str, validation: bool = False) -> str:
     titles = {d.name: d.title for d in designs}
     prefs = {d.name: d.preferred.backend for d in designs}
     body_entries = "".join(_bakeoff_entry(x, titles, prefs) for x in sorted(entries, key=lambda x: x["date"], reverse=True))
@@ -409,7 +442,210 @@ when it is clean, with its usage rebuilt from Prism's thread record and marked �
 to it, and a published cell is never rewritten.
 Runs with a re-billed resumed thread or a voided Zoo cell stay in <code>docs/bake-off-experiments.md</code> and off this page.</p></div>
 {body_entries}</div>"""
-    return _page("Bake-off · opencad", "../", body, built)
+    return _page("Bake-off · opencad", "../", body, built, validation)
+
+
+def _number(value: Any) -> str:
+    return f"{value:.4g}" if isinstance(value, (int, float)) and not isinstance(value, bool) else "—"
+
+
+def _status(word: str) -> str:
+    cls = {"PASS": "pass", "FAIL": "fail"}.get(word, "na")
+    return f'<span class="pill {cls}">{e(word)}</span>'
+
+
+def _citation(source: dict[str, Any]) -> str:
+    urls = [url for url in source.get("urls") or [] if urlsplit(url).scheme in ("http", "https")]
+    citation = e(source.get("citation") or "Source not specified")
+    if not urls:
+        return citation
+    links = [f'<a href="{e(urls[0])}">{citation}</a>']
+    links += [f'<a href="{e(url)}">source {i + 2}</a>' for i, url in enumerate(urls[1:])]
+    return " · ".join(links)
+
+
+def _validation_envelope(rows: list[dict[str, Any]]) -> str:
+    body = []
+    for row in rows:
+        bias = f"{100 * row['bias']:+.1f}%" if row.get("bias") is not None else "—"
+        spread = f"{100 * row['spread']:.1f}%" if row.get("spread") is not None else "—"
+        cells = [e(row.get("solver")), e(row.get("quantity")),
+                 f"{row.get('points', 0)} ({row.get('development', 0)} / {row.get('held_out', 0)})", bias, spread,
+                 _number(row.get("max_z")), f"{row.get('passed', 0)} / {row.get('failed', 0)} / {row.get('unresolved', 0)}",
+                 f"{row.get('resolved', 0)} of {row.get('points', 0)}"]
+        body.append("<tr>" + "".join(f"<td>{c}</td>" for c in cells) + "</tr>")
+    return ("<div class=\"scroll\"><table><tr><th>Solver</th><th>Quantity</th><th>Points (dev / held-out)</th><th>Bias</th>"
+            "<th>Spread</th><th>Max |z|</th><th>Pass / fail / unresolved</th><th>Mesh-resolved</th></tr>"
+            + "".join(body) + "</table></div>" if body else "<p>No validation envelope has been published.</p>")
+
+
+def validation_index_page(validation: dict[str, Any], built: str) -> str:
+    rows = []
+    for case in validation["cases"]:
+        run = case["runs"][0]
+        rows.append(f'<tr><td><a href="{e(case["id"])}/">{e(case["title"])}</a>'
+                    f'<div class="ev">{e(BACKEND_LABEL.get(run["backend"], run["backend"]))} · {e(run["arm"] or "")}</div></td>'
+                    f'<td>{_citation(case["source"])}</td><td>{e(run["solver"])}</td><td>{_status(run["verdict"])}</td>'
+                    f'<td>{run["passed"]} / {run["scored"]}</td><td>{run["unresolved"]}</td><td>{e(run["scored_at"] or "—")}</td></tr>')
+    body = f"""<main class="wrap"><div class="head" style="padding-top:28px"><p class="eyebrow" style="color:var(--accent)">Validation</p>
+<h1>Predictions against public evidence</h1><p>A validation case compares a solver's predictions with a public experiment or a stated reference.
+The difference is judged against the combined measurement, numerical and input uncertainties:
+<code>z = |prediction - reference| / sqrt(u_meas^2 + u_numerical^2 + u_input^2)</code>, with a pass at <code>z ≤ z_max</code>.
+A prediction its mesh ladder does not resolve neither passes nor fails. Exact references use their declared tolerance;
+series use the RMS of the pointwise z values.</p></div>
+<section class="panel"><h2>Validation cases</h2><p class="ev">Latest scorecard per case, preferring the gallery's CAD backend order.
+Counts are required predictions passed / scored; unresolved predictions are counted separately, including optional ones.
+Case verdicts also include their required geometry checks.</p>
+<div class="scroll"><table class="validation-table"><tr><th>Case</th><th>Source</th><th>Solver</th><th>Verdict</th>
+<th>Required passed / scored</th><th>Unresolved</th><th>Scored date</th></tr>{''.join(rows)}</table></div></section>
+<section class="panel"><h2>Validation envelope</h2><p class="ev">Published evidence by solver and quantity, including calibration cases.
+Bias and spread are the mean and standard deviation of relative error. Mesh-resolved counts show which predictions their mesh ladders support.
+Generated {e(validation.get('generated') or 'date unavailable')}.</p>{_validation_envelope(validation['envelope'])}</section></main>"""
+    return _page("Validation · opencad", "../", body, built, True)
+
+
+def _measurement(value: Any, uncertainty: Any, unit: str, series: Any = None) -> str:
+    shown = f"{len(series['x'])} points" if series and series.get("x") else _number(value)
+    if uncertainty is not None:
+        shown += f" ± {_number(uncertainty)}"
+    return e(shown + (f" {unit}" if unit else ""))
+
+
+def _performance_table(rows: list[dict[str, Any]]) -> str:
+    body = []
+    for row in rows:
+        status = row["status"]
+        if status == "scored":
+            status = {True: "PASS", False: "FAIL"}.get(row.get("ok"), "not run")
+        resolved = {True: "resolved", False: "unresolved"}.get(row.get("resolved"), "no mesh estimate")
+        if status == "unresolved":
+            resolved = "unresolved"
+        if row.get("gci") is not None:
+            resolved += f" · GCI {_number(row['gci'])}"
+        reason = row.get("unresolved_because") or []
+        reason = [reason] if isinstance(reason, str) else reason
+        resolution = e(resolved) + (f'<div class="ev">{e("; ".join(reason))}</div>' if reason else "")
+        z = _number(row.get("z", row.get("z_rms")))
+        if row.get("z_rms") is not None:
+            z += " (RMS)"
+        unit = row.get("unit") or ""
+        cells = [f'<b>{e(row["id"])}</b>', e(row.get("quantity") or "—"), e(row.get("case") or "—"),
+                 e(row.get("split", "development").replace("_", " ")), e(row.get("evidence") or "—"),
+                 _measurement(row.get("prediction"), row.get("u_numerical"), unit, row.get("prediction_series")),
+                 _measurement(row.get("reference"), row.get("u_meas"), unit, row.get("reference_series")),
+                 f"{z} / {_number(row.get('z_max'))}", resolution, _status(status)]
+        body.append("<tr>" + "".join(f"<td>{c}</td>" for c in cells) + "</tr>")
+    return ('<div class="scroll"><table class="validation-table"><tr><th>Id</th><th>Quantity</th><th>Operating case</th><th>Split</th>'
+            '<th>Evidence class</th><th>Prediction ± u_numerical</th><th>Reference ± u_meas</th><th>z / z_max</th>'
+            '<th>Resolved / GCI</th><th>Status</th></tr>' + "".join(body) + "</table></div>")
+
+
+def _series_points(series: dict[str, Any] | None) -> list[tuple[float, float]]:
+    return [(float(x), float(y)) for x, y in zip((series or {}).get("x") or [], (series or {}).get("y") or [])
+            if isinstance(x, (int, float)) and isinstance(y, (int, float)) and math.isfinite(x) and math.isfinite(y)]
+
+
+def _series_plot(row: dict[str, Any]) -> str:
+    ref, pred = _series_points(row.get("reference_series")), _series_points(row.get("prediction_series"))
+    u_ref, u_num = row.get("u_meas"), row.get("u_numerical")
+    u_ref = float(u_ref) if isinstance(u_ref, (int, float)) and math.isfinite(u_ref) else None
+    u_num = float(u_num) if isinstance(u_num, (int, float)) and math.isfinite(u_num) else None
+    xs = [x for x, _ in ref + pred] or [0.0, 1.0]
+    ys = [y + sign * (u or 0) for points, u in ((ref, u_ref), (pred, u_num)) for _, y in points for sign in (-1, 1)] or [0.0, 1.0]
+    xmin, xmax, ymin, ymax = min(xs), max(xs), min(ys), max(ys)
+    xpad = (xmax - xmin) * .05 or max(abs(xmin) * .05, .5)
+    ypad = (ymax - ymin) * .1 or max(abs(ymin) * .1, .5)
+    xmin, xmax, ymin, ymax = xmin - xpad, xmax + xpad, ymin - ypad, ymax + ypad
+
+    def px(x: float) -> float:
+        return 88 + (x - xmin) / (xmax - xmin) * 644
+
+    def py(y: float) -> float:
+        return 286 - (y - ymin) / (ymax - ymin) * 260
+
+    marks = []
+    for i in range(6):
+        x, y = xmin + (xmax - xmin) * i / 5, ymin + (ymax - ymin) * i / 5
+        marks += [f'<line class="grid" x1="{px(x):.2f}" y1="26" x2="{px(x):.2f}" y2="286"/>',
+                  f'<text x="{px(x):.2f}" y="308" text-anchor="middle">{_number(x)}</text>',
+                  f'<line class="grid" x1="88" y1="{py(y):.2f}" x2="732" y2="{py(y):.2f}"/>',
+                  f'<text x="78" y="{py(y) + 4:.2f}" text-anchor="end">{_number(y)}</text>']
+    if pred:
+        if u_num is not None:
+            band = [(x, y + u_num) for x, y in pred] + [(x, y - u_num) for x, y in reversed(pred)]
+            points = " ".join(f"{px(x):.2f},{py(y):.2f}" for x, y in band)
+            marks.append(f'<polygon class="numerical-band" points="{points}"/>')
+        points = " ".join(f"{px(x):.2f},{py(y):.2f}" for x, y in pred)
+        marks.append(f'<polyline class="prediction" points="{points}"/>')
+    for x, y in ref:
+        if u_ref is not None:
+            marks.append(f'<line class="reference-error" x1="{px(x):.2f}" y1="{py(y - u_ref):.2f}" x2="{px(x):.2f}" y2="{py(y + u_ref):.2f}"/>')
+            for bound in (y - u_ref, y + u_ref):
+                marks.append(f'<line class="reference-error" x1="{px(x) - 4:.2f}" y1="{py(bound):.2f}" x2="{px(x) + 4:.2f}" y2="{py(bound):.2f}"/>')
+        marks.append(f'<circle class="reference-point" cx="{px(x):.2f}" cy="{py(y):.2f}" r="3.5"><title>{_number(x)}, {_number(y)}</title></circle>')
+    xlabel = (row.get("reference_series") or {}).get("x_label") or "x"
+    ylabel = f"{row.get('quantity', 'y').replace('_', ' ')} ({row.get('unit') or 'dimensionless'})"
+    notes = ["Reference points" + (f" ± {_number(u_ref)}" if u_ref is not None else "") + "; prediction line" +
+             (f" and ±{_number(u_num)} numerical uncertainty band." if u_num is not None and pred else ".")]
+    if not pred:
+        notes.append("Prediction series has not been published.")
+    if not ref:
+        notes.append("Reference series is unavailable.")
+    return f"""<figure class="series-plot"><h3>{e(row['id'])}</h3>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 360" role="img" aria-label="{e(row['id'])}: reference and prediction">
+<title>{e(row['id'])}: reference and prediction with uncertainty</title>{''.join(marks)}
+<line class="axis" x1="88" y1="286" x2="732" y2="286"/><line class="axis" x1="88" y1="26" x2="88" y2="286"/>
+<text x="410" y="344" text-anchor="middle">{e(xlabel)}</text>
+<text x="18" y="156" text-anchor="middle" transform="rotate(-90 18 156)">{e(ylabel)}</text></svg>
+<figcaption>{e(' '.join(notes))}</figcaption></figure>"""
+
+
+def _shadow_panel(shadow: dict[str, Any] | None) -> str:
+    if not shadow:
+        return ""
+    policy = shadow.get("policy") or {}
+    rows = "".join(
+        f"<li><b>{e(row.get('id'))}</b>: {_status(row.get('decision') or 'HOLD')} — {e(row.get('reason') or '')}</li>"
+        for row in shadow.get("performance") or [] if row.get("required")
+    )
+    blockers = (shadow.get("confidence_release") or {}).get("blockers") or []
+    return (
+        '<section class="panel"><h2>Prospective policy shadow</h2>'
+        f'<p>{_status(shadow.get("shadow_decision") or "HOLD")} under {e(policy.get("id") or "unknown")} v{e(policy.get("version"))} '
+        f'({_status(policy.get("status") or "shadow")}); official legacy verdict remains {_status(shadow.get("legacy_verdict") or "not run")}.</p>'
+        f'<ul>{rows}</ul><p class="ev">Confidence-release blockers: {e(", ".join(blockers) or "none")}.</p>'
+        '<p class="ev">Shadow output is prospective and never overwrites the scorecard.</p></section>'
+    )
+
+
+def validation_case_page(case: dict[str, Any], designs: list[Design], built: str) -> str:
+    gallery = {d.name: d for d in designs}
+    sections = []
+    for run in case["runs"]:
+        design = gallery.get(run["design"])
+        link = flow = ""
+        if design is not None:
+            backend = run["backend"] if run["backend"] in design.results else design.preferred.backend
+            link = f'<p><a href="../../d/{e(design.name)}/{e(backend)}/">Open design review</a></p>'
+            if run.get("flow") and backend == run["backend"]:
+                src = f"../../d/{e(design.name)}/{e(backend)}/handoff/flow.html"
+                flow = (f'<section class="panel"><h2>Computed flow</h2><p class="ev">The finest mesh level of each operating case, animated: '
+                        f'<a href="{src}">open full page</a>.</p><iframe src="{src}" title="computed flow" loading="lazy" '
+                        f'style="width:100%;height:1100px;border:0;border-radius:8px"></iframe></section>')
+        plots = "".join(_series_plot(row) for row in run["rows"] if row.get("series"))
+        sections.append(f'<section class="panel"><h2>{e(BACKEND_LABEL.get(run["backend"], run["backend"]))} · {e(run["arm"] or "")} '
+                        f'{_status(run["verdict"])}</h2><p class="ev">Solver: {e(run["solver"])}. Scored: {e(run["scored_at"] or "not run")}.</p>'
+                        f'{link}{_performance_table(run["rows"])}</section>' + (f'<section class="panel"><h2>Reference and prediction series</h2>{plots}</section>' if plots else "")
+                        + _shadow_panel(run.get("shadow")) + flow)
+    source = case["source"]
+    body = f"""<main class="wrap"><div class="crumbs"><a href="../index.html">← Validation</a></div>
+<div class="head"><h1>{e(case['title'])}</h1><p>{_citation(source)}</p></div>
+<section class="panel"><h2>Source and intent</h2>{_kv([('Licence', source.get('license') or 'Not specified'), ('Revision', source.get('revision')), ('Accessed', source.get('accessed'))])}
+<p class="intent">{e(case['intent'])}</p></section>
+<p class="ev">Evidence classes: A — experiment; N — numerical reference; C — analytic reference; X — unvalidated extension.
+An unresolved prediction neither passes nor fails. GCI is the fractional grid convergence index; an absent mesh estimate is shown explicitly.</p>
+{''.join(sections)}</main>"""
+    return _page(f"{case['title']} · Validation · opencad", "../../", body, built, True)
 
 
 def part_viewer(title: str, glb: str) -> str:
@@ -431,7 +667,7 @@ def redirect(url: str) -> str:
     return f'<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0; url={e(url)}"><a href="{e(url)}">Continue</a>\n'
 
 
-def not_found() -> str:
+def not_found(validation: bool = False) -> str:
     body = """<div class="wrap" style="padding:80px 24px"><p class="eyebrow" style="color:var(--accent)">404</p><h1>Not published</h1>
 <p>No design review lives at this address.</p><div class="actions"><a class="btn" href="/index.html">Return to the design index</a></div></div>"""
-    return _page("Not found · opencad", "/", body)
+    return _page("Not found · opencad", "/", body, validation=validation)

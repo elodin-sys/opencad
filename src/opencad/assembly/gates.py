@@ -4,11 +4,14 @@ boundaries_complete, provenance, evidence_separation. `None` is not applicable, 
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 
 from opencad.assembly import AsmCtx
 from opencad.assembly import joints as jm
 from opencad.assembly.verify import lines as verify_lines
+from opencad.io import sha256_file
+from opencad.sim import MESHED
 
 RETRYABLE = ("bom_complete", "joint_fidelity", "clearances", "motion_clear", "fluid_domain", "export_agreement", "source_hygiene")
 
@@ -22,6 +25,68 @@ def _resolution(name: str, st: dict[str, Any]) -> str:
     return f"{name} {gci} " + ("resolved" if st.get("resolved") else f"unresolved ({'; '.join(st.get('unresolved_because') or [])})")
 
 
+def _supplied_inputs(actx: AsmCtx, parts: dict, ver: dict, supplied: list) -> tuple[bool | None, list[str]]:
+    """Check supplied inputs against this contract, the staging receipt and the independent export comparison."""
+    receipt = actx.load_stage("assemble")
+    assembly = receipt if isinstance(receipt, dict) else {}
+    # Mixed archived builds can independently verify placed, contract-generated solid envelopes.
+    # External STEP files, construction inputs and entirely supplied assemblies always need a staging receipt.
+    catalog_only = (bool(actx.contract.designs()) and receipt is None and not actx.stage_file("assemble").exists()
+                    and all(p.placed and p.catalog.kind in ("box", "cylinder") for p in supplied))
+    errors = []
+    for name, receipt in (("parts", parts), ("assemble", assembly), ("verify", ver)):
+        if name == "assemble" and catalog_only:
+            continue
+        stamp = receipt.get("provenance") or {}
+        contract = Path(stamp.get("contract") or "")
+        if (receipt.get("ok") is not True or receipt.get("stage") != name or stamp.get("backend") != actx.backend_id
+                or contract.parts[-2:] != (actx.name, actx.contract_path.name)):
+            errors.append(f"{name}: missing, failed or belongs to another assembly/backend")
+    if parts.get("missing") != [] or not isinstance(parts.get("designs"), dict):
+        errors.append("parts: incomplete design roster")
+    staged = assembly.get("inputs") or {}
+    if not catalog_only and set(staged) != {p.name for p in actx.contract.parts if p.kind != "derived"}:
+        errors.append("assemble: staged input roster differs from the contract")
+    placed = [p.name for p in actx.contract.parts if p.placed]
+    pl = ver.get("placements") or {}
+    if pl.get("ok") is not True or sorted(pl.get("bodies") or []) != sorted(placed):
+        errors.append("verify: incomplete or invalid placements")
+    count = ver.get("solid_count") or {}
+    if (ver.get("program_executes") is not True or count.get("ok") is not True
+            or count.get("measured") != actx.contract.expected_solids() or count.get("expected") != actx.contract.expected_solids()):
+        errors.append("verify: exported solid count differs from the contract")
+    bodies = (ver.get("agreement") or {}).get("bodies") or {}
+    for p in supplied:
+        entry = staged.get(p.name) or {}
+        staged_path = actx.input_step(p.name)
+        try:
+            if not catalog_only and (Path(entry.get("path") or "").name != staged_path.name or not staged_path.is_file()
+                    or entry.get("sha256") != sha256_file(staged_path)):
+                errors.append(f"{p.name}: staged STEP missing or changed")
+            if p.catalog.kind == "step":
+                if "qualified" in assembly and ((assembly["qualified"] or {}).get(p.name) or {}).get("ok") is not True:
+                    errors.append(f"{p.name}: input qualification missing or failed")
+                refs = [ref for ref in actx.contract.references if ref.path == p.catalog.path]
+                source = (actx.design_dir / p.catalog.path).resolve()
+                if (len(refs) != 1 or refs[0].role != "authoritative" or refs[0].kind != "cad"
+                        or not source.is_relative_to(actx.design_dir.resolve()) or not source.is_file()
+                        or refs[0].sha256 != sha256_file(source)):
+                    errors.append(f"{p.name}: supplied STEP lacks matching authoritative CAD bytes")
+            elif not actx.contract.designs():
+                errors.append(f"{p.name}: catalog solid has no supplied STEP authority")
+        except OSError as exc:
+            errors.append(f"{p.name}: cannot read input ({exc})")
+        if p.placed:
+            body = bodies.get(p.name) or {}
+            acc = actx.contract.acceptance
+            comparisons = ((body.get("volume_rel"), acc.agreement_volume_rel), (body.get("hausdorff_mm"), acc.agreement_hausdorff))
+            if body.get("ok") is not True or not all(type(value) in (int, float) and 0 <= value <= limit for value, limit in comparisons):
+                errors.append(f"{p.name}: missing or failed export agreement")
+    if errors:
+        return False, errors
+    return (None if catalog_only else True), []
+
+
 def evaluate(actx: AsmCtx) -> dict[str, Any]:
     R = f"results/{actx.backend_id}/{actx.name}"
     a = actx.contract
@@ -32,11 +97,19 @@ def evaluate(actx: AsmCtx) -> dict[str, Any]:
     sim = actx.load_stage("simulate") or {}
     designs = parts.get("designs") or {}
     gates = []
-    bad_parts = [d for d, v in designs.items() if not (v.get("gates_ok") and v.get("handoff"))]
+    expected_designs = set(a.designs())
+    bad_parts = sorted(expected_designs.symmetric_difference(designs)
+                       | {d for d, v in designs.items() if not (v.get("gates_ok") and v.get("handoff"))})
     part_gates = ", ".join(f"{d}={v.get('gates_ok')}" for d, v in designs.items())
-    gates.append(_g("parts_pass", "A", "Every part design passed its own 12 gates and has a handoff STEP", (not bad_parts) if designs else None,
+    gates.append(_g("parts_pass", "A", "Every part design passed its own 12 gates and has a handoff STEP", (parts.get("ok") is True and parts.get("missing") == [] and not bad_parts) if designs else None,
                     [f"{R}/parts.json designs.<design>.gates_ok: {part_gates}"],
                     "a part is wrong on its own, before any placement", "the part's own pipeline (correct that design)", {"failing": bad_parts}))
+    supplied = [p for p in a.parts if p.kind == "purchased"]
+    if supplied:
+        status, errors = _supplied_inputs(actx, parts, ver, supplied)
+        gates.append(_g("supplied_inputs", "A", "Purchased inputs match their sources, staging and exported placements", status,
+                        [f"{R}/parts.json, assemble.json, verify.json; assembly.yaml references"], "a supplied input cannot be traced",
+                        "restore the declared sources and repeat staging and verification", {"errors": errors, "staging": "unavailable" if status is None else "required"}))
     sc, pl, ag = ver.get("solid_count") or {}, ver.get("placements") or {}, ver.get("agreement") or {}
     missing = [n for n, b in (ag.get("bodies") or {}).items() if "error" in b]
     bom_ok = bool(sc.get("ok") and pl.get("ok") and not missing) if ver else None
@@ -95,7 +168,7 @@ def evaluate(actx: AsmCtx) -> dict[str, Any]:
                     [f"{R}/simulate.json simulations.<id>.conservation: " + ", ".join(f"{k}={v.get('value')}" for k, v in cons.items()) or "none"],
                     "an analysis created or lost energy/mass: its predictions are not evidence", "the analysis setup (boundaries, time step), never a fitted input", None))
     refs = {s: r["refinement"] for s, r in sims.items() if r.get("refinement")}
-    single = [s.id for s in a.simulations if s.solver in ("calculix", "openfoam") and len(s.refinement) < 2 and (sims.get(s.id) or {}).get("status") == "ok"]
+    single = [s.id for s in a.simulations if s.solver in MESHED and len(s.refinement) < 2 and (sims.get(s.id) or {}).get("status") == "ok"]
     gates.append(_g("refinement", "B", "Every prediction of a mesh ladder is resolved: all its levels finished and the grid-convergence index is within tolerance",
                     (all(v.get("ok") for v in refs.values())) if refs else None,
                     [f"{R}/simulate.json simulations.<id>.refinement.observables: " + "; ".join(f"{k}: " + ", ".join(_resolution(o, st) for o, st in (v.get("observables") or {}).items())
@@ -105,6 +178,31 @@ def evaluate(actx: AsmCtx) -> dict[str, Any]:
                     "the prediction depends on the mesh: its discretisation error is unknown or above tolerance, so it supports no value",
                     "the refinement ladder (levels, regions, iterations) and mesh settings", {"unresolved": {k: v.get("unresolved") for k, v in refs.items() if v.get("unresolved")},
                                                                                               "no_estimate": single}))
+    cmap = sim.get("compressor_map")
+    if cmap is not None:
+        quality = cmap.get("quality") or {}
+        gates.append(_g(
+            "compressor_map",
+            "B",
+            "Required speedlines have ordered throttle points, choke plateaus, bounded steady-branch proxies and decision-useful uncertainty",
+            cmap.get("decision") == "PASS",
+            [f"{R}/compressor-map.json decision={cmap.get('decision')} hash={cmap.get('map_hash')}; checks={(quality.get('checks') or {})}",
+             f"uncertainty complete={quality.get('uncertainty_complete')} refinement resolved={quality.get('refinement_resolved')} utility={quality.get('decision_utility')}"],
+            "the compressor map is missing, non-monotone, unresolved, or too uncertain for the declared engineering decision",
+            "the speedline campaign, station reduction, uncertainty inputs, or mesh ladders",
+            cmap,
+        ))
+        identity = cmap.get("identity") or {}
+        gates.append(_g(
+            "calibration_identity",
+            "C",
+            "The map is bound to the frozen solver, mesh, turbulence and measurement-operator identity",
+            bool(identity.get("ok")),
+            [f"{R}/compressor-map.json identity.checks={identity.get('checks')} map_hash={cmap.get('map_hash')}"],
+            "map values were combined across incompatible methods or a stale calibration/operator",
+            "regenerate the map with the frozen method identity; never relabel stale results",
+            identity,
+        ))
     hy, rf, rc = ver.get("hygiene") or {}, ver.get("format") or {}, ver.get("lint") or {}
     gates.append(_g("source_hygiene", "C", "The assembly source imports only its declared inputs, formats and lints clean", bool(hy.get("ok") and rf.get("ok") and rc.get("ok")) if ver else None,
                     [f"{R}/verify.json hygiene: cad_refs={hy.get('cad_refs')} truth_refs={hy.get('truth_refs')}; {rf.get('tool', 'format')} {rf.get('ok')}, {rc.get('tool', 'lint')} {rc.get('ok')}"],
@@ -126,7 +224,8 @@ def evaluate(actx: AsmCtx) -> dict[str, Any]:
     failed = [g["id"] for g in gates if g["ok"] is False]
     passed = [g["id"] for g in gates if g["ok"] is True]
     na = [g["id"] for g in gates if g["ok"] is None]
-    return {"ok": not failed and "parts_pass" in passed and "bom_complete" in passed, "summary": f"{len(passed)} pass, {len(failed)} fail, {len(na)} n/a",
+    parts_ready = "parts_pass" in passed if expected_designs else ("supplied_inputs" in passed and not designs)
+    return {"ok": not failed and parts_ready and "bom_complete" in passed, "summary": f"{len(passed)} pass, {len(failed)} fail, {len(na)} n/a",
             "passed": passed, "failed": failed, "not_applicable": na, "retryable_failed": [g for g in failed if g in RETRYABLE],
             "tier_a_failed": [g["id"] for g in gates if g["ok"] is False and g["tier"] == "A"], "gates": gates}
 

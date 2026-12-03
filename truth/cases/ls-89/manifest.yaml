@@ -1,0 +1,163 @@
+id: ls-89
+title: 'VKI LS89 transonic turbine nozzle guide vane cascade: placed vane, periodic passage domain and
+  blade isentropic Mach and heat-transfer distributions per operating condition'
+kind: machine
+truth_class: A
+role: validation
+source:
+  citation: Arts T., Lambert de Rouvroit M., Rutherford A. W. (1990) Aero-thermal investigation of a highly
+    loaded transonic linear turbine guide vane cascade, VKI Technical Note 174; Arts and Lambert de Rouvroit
+    (1990) ASME 90-GT-358
+  urls:
+  - https://repository.tudelft.nl/file/File_dc4dcd7d-fb8a-4cd2-8ac3-b8f8ced73ccb
+  - https://github.com/pavanakumar/LS89
+  accessed: '2026-10-25'
+  revision: TN 174 OCR text pinned in provenance.yaml; pavanakumar/LS89 master
+  license: VKI technical note cited, its tables transcribed for validation; no licence stated for the
+    community transcription
+intent: Analyse the VKI LS89 nozzle guide vane cascade from its supplied CAD. Place the vane as supplied
+  (mm, x axial, y pitchwise, z spanwise, the leading edge at the origin) on a fixed joint. Build the fluid
+  body of one periodic passage of the 57.5 mm pitch cascade around it, between an inlet plane upstream
+  at the free-stream measurement station and an outlet plane downstream of the trailing edge, and name
+  the inlet, the outlet, the two periodic sides and the vane surface as boundaries. Declare the three
+  operating conditions of the packet (MUR43, MUR47, MUR235) with their inlet total pressure and temperature,
+  exit static pressure, turbulence intensity and, for MUR235, the wall temperature; air as an ideal gas.
+  Predict the blade isentropic Mach number distributions at MUR43 and MUR47 and the heat-transfer coefficient
+  distribution at MUR235 as series against the signed surface distance from the leading edge, with a steady
+  compressible RANS analysis (SU2) of one periodic passage on a three-level mesh ladder.
+inputs:
+- path: inputs/ls89-packet.md
+  kind: text
+  sha256: 338114005ee047aa64da09c0aa9e43da4f7e72720749e03332cef5f48ac01650
+  note: vane and cascade geometry, measurement stations, the three operating conditions and what to predict
+- path: inputs/ls89-vane.step
+  kind: cad
+  sha256: 20aa8af197a211780ee68682f5089af41d5f1250b3cecf260f4991c20919c05e
+  units: mm
+  note: one vane, the TN 174 Table 1 profile extruded over the 100 mm span (z 0 to 100)
+- path: inputs/ls89-profile.csv
+  kind: table
+  sha256: e01492c2ad4b46a39468afbdb02cd35800e30925d4f8952aa265ea0e1416214d
+  units: mm
+  note: the same profile as (x, y) points per side with the surface distance S from the leading edge
+truth:
+- path: truth/ls89-vane.step
+  kind: cad
+  sha256: 20aa8af197a211780ee68682f5089af41d5f1250b3cecf260f4991c20919c05e
+  units: mm
+- path: truth/ls89-profile-loop.csv
+  kind: table
+  sha256: 505fb38350c979ee8ab8c63b7b21823161413369cf10b7304b194b5ac0bd0b0f
+  units: mm
+  note: the Table 1 profile as one closed loop (suction side, then the pressure side back), for the section
+    check
+- path: truth/references.yaml
+  kind: yaml
+  sha256: ad3dda615e06d3b9c470cfafe55a21e8d60993a8a59500d753ddd617cbcccfd9
+  note: conditions, stated uncertainties and the transcription of the three reference series
+- path: truth/mur43-isentropic-mach.csv
+  kind: table
+  sha256: f4df5906ed04c931d67546ff242a3595f9dc73d57d01aca19cfc618a0c7a5124
+  note: MUR43 blade isentropic Mach number against the signed surface distance (TN 174 Appendix 1)
+- path: truth/mur47-isentropic-mach.csv
+  kind: table
+  sha256: b8711e4dcc89cce2480982a85db97787057e726a8e9a26bb0b0d8764b23251f0
+  note: MUR47 blade isentropic Mach number against the signed surface distance (TN 174 Appendix 1)
+- path: truth/mur235-heat-transfer.csv
+  kind: table
+  sha256: 92e7a4b115d2b8f1ad5108c1801721c39ca7e33850c3fec0cf9835cd7cf32523
+  note: MUR235 wall heat-transfer coefficient against the signed surface distance (TN 174 Appendix 2)
+arms:
+- id: supplied-cad
+  design: ls-89
+  mode: analysis
+  inputs:
+  - inputs/ls89-packet.md
+  - inputs/ls89-vane.step
+  - inputs/ls89-profile.csv
+  images: []
+  notes: 'Analysis mode: the reference CAD is among the inputs; the scored work is the placement, the
+    passage domain, the boundaries and the simulations.'
+observables:
+- id: vane
+  kind: solid
+  point:
+  - 15.0
+  - -5.0
+  - 50.0
+  from:
+    file: truth/ls89-vane.step
+    measure: volume
+  tolerance_rel: 0.002
+  note: the vane body as supplied (point inside the profile at mid-span)
+- id: midspan_profile
+  kind: profile2d
+  plane: z
+  at: 50.0
+  solid: vane
+  reference: truth/ls89-profile-loop.csv
+  reference_units: mm
+  p95_max: 0.05
+  tolerance_rel: 0.002
+  chord_tolerance: 0.05
+  stagger_tolerance_deg: 0.1
+  note: 'the vane section at mid-span against the Table 1 profile in place: p95 distance, area, chord
+    and its angle'
+performance:
+- id: isentropicMachMUR43
+  quantity: isentropic_mach
+  unit: '-'
+  case: MUR43
+  evidence: A
+  series: truth/mur43-isentropic-mach.csv
+  x_column: 0
+  y_column: 1
+  skip: 1
+  uncertainty: 0.005
+  z_max: 2.0
+  split: development
+  source: TN 174 Appendix 1, test MUR43 (27 tappings); 1 sigma from the stated +-0.5 % (20:1) pressure
+    uncertainty
+  note: scored as the RMS of the pointwise z over the tappings (the prediction interpolated at each tapping)
+  where: on the vane surface at mid-span, against the signed surface distance from the leading edge (mm,
+    + suction side)
+- id: isentropicMachMUR47
+  quantity: isentropic_mach
+  unit: '-'
+  case: MUR47
+  evidence: A
+  series: truth/mur47-isentropic-mach.csv
+  x_column: 0
+  y_column: 1
+  skip: 1
+  uncertainty: 0.005
+  z_max: 2.0
+  split: held_out
+  source: TN 174 Appendix 1, test MUR47 (27 tappings); 1 sigma from the stated +-0.5 % (20:1) pressure
+    uncertainty
+  note: transonic exit; scored as the RMS of the pointwise z over the tappings
+  where: on the vane surface at mid-span, against the signed surface distance from the leading edge (mm,
+    + suction side)
+- id: heatTransferMUR235
+  quantity: heat_transfer_coefficient
+  unit: W/m2/K
+  case: MUR235
+  evidence: A
+  series: truth/mur235-heat-transfer.csv
+  x_column: 0
+  y_column: 1
+  skip: 1
+  uncertainty: 12.0
+  z_max: 2.0
+  split: held_out
+  required: false
+  source: TN 174 Appendix 2, test MUR235 (43 working thin films); 1 sigma from the stated +-5 % (20:1)
+  note: 'reported, not required: fully turbulent RANS has no transition model, and the suction side of
+    LS89 stays laminar well past mid-chord at these conditions'
+  where: on the vane surface at mid-span, h = q_w / (T01 - T_w), against the signed surface distance from
+    the leading edge
+notes:
+- Development case MUR43 (subsonic exit, M2,is 0.84); MUR47 (transonic exit, M2,is 1.02) is held out;
+  MUR235 is reported.
+- The inlet total pressures are TN 174's 1.435 and 1.596 bar (the community transcription's "1.435e6 Pa"
+  is dyn/cm2).

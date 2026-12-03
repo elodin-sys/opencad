@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import json
 import os
-import time
 import shutil
+import time
 from pathlib import Path
 
 import pytest
@@ -50,6 +50,27 @@ def _finish_order(
         "\n".join(json.dumps({"cmd": "zoo kcl analyze x.kcl", "seconds": 2.5, "ok": True}) for _ in range(3)) + "\n"
     )
     order.done_path.touch()
+
+
+def test_dispatch_many_preserves_spec_order_when_keys_repeat_across_parts(tmp_path: Path, monkeypatch):
+    def fake_dispatch(**spec):
+        return WorkerResult(
+            thread_id=spec["part"],
+            exit_code=0,
+            seconds=1,
+            commands=1,
+            usage={},
+            run_dir=tmp_path / spec["part"],
+            result_md="ok",
+        )
+
+    monkeypatch.setattr(backends, "dispatch", fake_dispatch)
+    specs = [
+        {"key": "draft-1", "part": "part-a"},
+        {"key": "draft-1", "part": "part-b"},
+        {"key": "draft-1", "part": "part-c"},
+    ]
+    assert [result.thread_id for result in backends.dispatch_many(specs)] == ["part-a", "part-b", "part-c"]
 
 
 def test_issue_pending_next_line_and_complete(tmp_path: Path):
@@ -104,6 +125,19 @@ def test_issue_pending_next_line_and_complete(tmp_path: Path):
     s = r.summary()
     assert s["backend"] == "cursor" and s["order_id"] == "001-model" and s["timeline"] == {}
     assert r.metrics.get("visual_check") is None
+
+
+def test_an_order_copied_from_another_checkout_names_this_one(tmp_path: Path):
+    """Results moved between machines keep the old checkout's absolute paths in order.json; loading maps them onto this checkout,
+    so superseding an old order writes here and not into the other machine's home directory."""
+    here = tmp_path / "new" / "opencad"
+    o = orders.issue(here / "results" / "demo", key="model", role="model", part="demo", brief="Build.", cwd=here / "parts" / "demo", model="m", budget_s=60)
+    raw = json.loads((o.dir / orders.ORDER_FILE).read_text().replace(str(here), "/Users/someone/old/opencad"))
+    (o.dir / orders.ORDER_FILE).write_text(json.dumps(raw))
+    back = orders.load(o.dir)
+    assert back.dir == o.dir.absolute() and back.cwd == here / "parts" / "demo"
+    assert orders.supersede(here / "results" / "demo", "model") == 1 and orders.load(o.dir).status == "superseded"
+    assert not Path("/Users/someone").exists()
 
 
 def test_turn_row_carries_lifecycle_and_ledger_fields(tmp_path: Path, capsys):
@@ -372,8 +406,11 @@ def test_dispatch_record_and_idle_seconds(tmp_path: Path):
     assert orders.idle_seconds(o) < 60
     from opencad.cli import main as cli_main
 
+    assert cli_main(["dispatch", str(o.dir), "--agent-id", "agent-43", "--model", "example-coordinator"]) == 0
     assert cli_main(["dispatch", str(o.dir), "--agent-id", "agent-43", "--finished"]) == 0
-    assert json.loads(p.read_text())["agent_id"] == "agent-43"
+    assert json.loads(p.read_text())["model"] == "example-coordinator"
+    assert cli_main(["dispatch", str(o.dir), "--agent-id", "another-worker"]) == 0
+    assert json.loads(p.read_text())["model"] == "inherit"
 
 
 def test_complete_records_visual_check_as_bullet(tmp_path: Path):
@@ -436,13 +473,14 @@ def test_dispatch_is_reentrant_and_supersede_starts_fresh(tmp_path: Path):
 
 def test_timeout_caps_the_role_budget_and_env_overrides(monkeypatch):
     for key in list(os.environ):
-        if key == "OPENCAD_MODEL" or key.startswith("OPENCAD_MODEL_"):
-            monkeypatch.delenv(key, raising=False)
-    assert profiles.profile("draft").model == profiles.profile("asm-draft").model == "claude-opus-5-5-max"
-    assert all(profiles.profile(role).model == profiles.WORK_MODEL == "grok-4.7-xhigh-fast" for role in profiles.ROLES if role not in ("draft", "asm-draft"))
-    monkeypatch.setenv("OPENCAD_MODEL", profiles.INHERIT)
-    assert profiles.profile("draft").model == profiles.INHERIT
-    monkeypatch.delenv("OPENCAD_MODEL")
+        if key in ("OPENCAD_MODEL", "OPENCAD_CODEX_EFFORT") or key.startswith(("OPENCAD_MODEL_", "OPENCAD_CODEX_EFFORT_")):
+            monkeypatch.delenv(key)
+    for role in (*profiles.ROLES, "new-role"):
+        prof = profiles.profile(role)
+        assert prof.model == profiles.INHERIT and prof.codex_effort is None
+        assert prof.codex_idle_s == 900.0
+    monkeypatch.setenv("OPENCAD_MODEL", "coordinator-override")
+    assert profiles.profile("draft").model == "coordinator-override"
     assert profiles.budget_for("model", None) == profiles.profile("model").budget_s
     assert profiles.budget_for("model", 600) == 600
     assert profiles.budget_for("model", 99999) == profiles.profile("model").budget_s
@@ -453,6 +491,8 @@ def test_timeout_caps_the_role_budget_and_env_overrides(monkeypatch):
     assert p.model == "some-model" and p.budget_s == 42 and p.codex_effort == "xhigh" and p.codex_idle_s == 300.0
     monkeypatch.setenv("OPENCAD_CODEX_EFFORT", "max")
     assert profiles.profile("model").codex_effort == "max" and profiles.profile("model").codex_idle_s == 900.0
+    monkeypatch.setenv("OPENCAD_CODEX_EFFORT", "ultra")
+    assert profiles.profile("model").codex_effort == "ultra" and profiles.profile("model").codex_idle_s == 900.0
     assert profiles.profile("blockout").codex_effort == "xhigh", "a per-role effort wins over OPENCAD_CODEX_EFFORT"
     assert profiles.profile("unknown-role").role == "unknown-role"
 
@@ -537,11 +577,13 @@ def test_result_exhausted_classification(tmp_path: Path):
 
 def test_codex_opt_in_falls_back_to_cursor_when_exhausted(monkeypatch, tmp_path: Path):
     monkeypatch.setenv("OPENCAD_WORKER", "codex")
+    for key in ("OPENCAD_MODEL", "OPENCAD_MODEL_MODEL", "OPENCAD_CODEX_EFFORT", "OPENCAD_CODEX_EFFORT_MODEL", "OPENCAD_CODEX_NO_FALLBACK"):
+        monkeypatch.delenv(key, raising=False)
     results = tmp_path / "results" / "demo"
     calls: list[dict] = []
 
     def fake_codex(brief, *, cd, run_dir, timeout, effort, idle_timeout, **kw):
-        calls.append({"effort": effort, "timeout": timeout, "idle": idle_timeout})
+        calls.append({"model": kw["model"], "effort": effort, "timeout": timeout, "idle": idle_timeout})
         Path(run_dir).mkdir(parents=True, exist_ok=True)
         return WorkerResult(
             "thr",
@@ -574,7 +616,7 @@ def test_codex_opt_in_falls_back_to_cursor_when_exhausted(monkeypatch, tmp_path:
     with pytest.raises(worker.WorkerPending) as ei:
         worker.dispatch("build", **kw)
     o = ei.value.order
-    assert calls == [{"effort": "high", "timeout": profiles.profile("model").budget_s, "idle": 300.0}]
+    assert calls == [{"model": None, "effort": None, "timeout": profiles.profile("model").budget_s, "idle": 900.0}]
     assert o.context["fallback_from"] == "codex" and o.context["codex_partial"] == str(tmp_path / "w" / "codex")
     assert "Codex worker started this turn" in o.brief_path.read_text()
     exhausted, info = state.codex_exhausted()

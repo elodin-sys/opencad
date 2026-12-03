@@ -1,0 +1,107 @@
+diff --git a/Common/include/linear_algebra/CSysSolve.hpp b/Common/include/linear_algebra/CSysSolve.hpp
+index 91e9b11..8db8fee 100644
+--- a/Common/include/linear_algebra/CSysSolve.hpp
++++ b/Common/include/linear_algebra/CSysSolve.hpp
+@@ -304,6 +304,10 @@ class CSysSolve {
+                                       ScalarType& residual, bool monitoring, const CConfig* config, FgcrodrMode mode,
+                                       unsigned long custom_m) const;
+ 
++  unsigned long FGMRES_LinSolverImpl(const VectorType& b, VectorType& x, const ProductType& mat_vec,
++                                     const PrecondType& precond, ScalarType tol, unsigned long m, ScalarType& residual,
++                                     bool monitoring, const CConfig* config, bool direct) const;
++
+   /*!
+    * \brief Creates the inner solver for nested preconditioning if the settings allow it.
+    * \returns True if the inner solver can be used.
+diff --git a/Common/src/linear_algebra/CSysSolve.cpp b/Common/src/linear_algebra/CSysSolve.cpp
+index 953bed0..33bfcc0 100644
+--- a/Common/src/linear_algebra/CSysSolve.cpp
++++ b/Common/src/linear_algebra/CSysSolve.cpp
+@@ -419,6 +419,15 @@ unsigned long CSysSolve<ScalarType>::FGMRES_LinSolver(const CSysVector<ScalarTyp
+                                                       const CPreconditioner<ScalarType>& precond, ScalarType tol,
+                                                       unsigned long m, ScalarType& residual, bool monitoring,
+                                                       const CConfig* config) const {
++  return FGMRES_LinSolverImpl(b, x, mat_vec, precond, tol, m, residual, monitoring, config, false);
++}
++
++template <class ScalarType>
++unsigned long CSysSolve<ScalarType>::FGMRES_LinSolverImpl(const CSysVector<ScalarType>& b, CSysVector<ScalarType>& x,
++                                                      const CMatrixVectorProduct<ScalarType>& mat_vec,
++                                                      const CPreconditioner<ScalarType>& precond, ScalarType tol,
++                                                      unsigned long m, ScalarType& residual, bool monitoring,
++                                                      const CConfig* config, [[maybe_unused]] bool direct) const {
+   SU2_ZONE_SCOPED
+ 
+   const bool masterRank = (SU2_MPI::GetRank() == MASTER_NODE);
+@@ -433,13 +442,37 @@ unsigned long CSysSolve<ScalarType>::FGMRES_LinSolver(const CSysVector<ScalarTyp
+     SU2_MPI::Error("Number of linear solver iterations must be greater than 0.", CURRENT_FUNCTION);
+   }
+ 
+-  if (m > 1000) {
++  constexpr unsigned long maxDirections = 1000;
++  if (m > maxDirections) {
+     SU2_MPI::Error("FGMRES subspace is too large (>1000).", CURRENT_FUNCTION);
+   }
+ 
+   /*--- Allocate if not allocated yet ---*/
+ 
+-  if (V.size() <= m || (flexible && Z.size() <= m)) {
++#if defined(CODI_FORWARD_TYPE) || defined(CODI_REVERSE_TYPE) || defined(HAVE_CUDA) || defined(USE_MIXED_PRECISION)
++  constexpr bool onDemand = false;
++#else
++  const bool onDemand = direct && lin_sol_mode == LINEAR_SOLVER_MODE::STANDARD &&
++                        !omp_in_parallel() && omp_get_max_threads() == 1;
++#endif
++  const auto appendVector = [&](std::vector<VectorType>& basis) {
++    basis.emplace_back().Initialize(x.GetNBlk(), x.GetNBlkDomain(), x.GetNVar(), nullptr);
++  };
++  if (onDemand) {
++    /* Keep size equal to the initialized prefix, including when switching to an eager solver.
++     * CSysVector is deep-copyable only: transfer live payloads with swap before growing descriptors. */
++    const auto reserveDescriptors = [&](std::vector<VectorType>& basis) {
++      if (basis.capacity() > m) return;
++      std::vector<VectorType> larger;
++      larger.reserve(maxDirections + 1);
++      larger.resize(basis.size());
++      for (size_t j = 0; j < basis.size(); ++j) larger[j].swap(basis[j]);
++      basis.swap(larger);
++    };
++    reserveDescriptors(V);
++    if (flexible) reserveDescriptors(Z);
++    if (V.empty()) appendVector(V);
++  } else if (V.size() <= m || (flexible && Z.size() <= m)) {
+     BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS {
+       V.resize(m + 1);
+       for (auto& w : V) w.Initialize(x.GetNBlk(), x.GetNBlkDomain(), x.GetNVar(), nullptr);
+@@ -528,6 +561,11 @@ unsigned long CSysSolve<ScalarType>::FGMRES_LinSolver(const CSysVector<ScalarTyp
+ 
+     if (beta < tol * norm0) break;
+ 
++    if (onDemand) {
++      if (V.size() == i + 1) appendVector(V);
++      if (flexible && Z.size() == i) appendVector(Z);
++    }
++
+     if (flexible) {
+       /*---  Precondition the CSysVector v[i] and store result in z[i] ---*/
+ 
+@@ -675,7 +713,7 @@ unsigned long CSysSolve<ScalarType>::FGCRODR_LinSolverImpl(const CSysVector<Scal
+ 
+   /*--- Allocate if not allocated yet. ---*/
+ 
+-  if (V.size() < m + 1 || W.size() < deflation + 1) {
++  if (V.size() < m + 1 || (flexible && Z.size() < m) || W.size() < deflation + 1) {
+     BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS {
+       const auto nVar = b.GetNVar();
+       const auto nBlk = b.GetNBlk();
+@@ -1501,8 +1539,8 @@ unsigned long CSysSolve<ScalarType>::Solve(CSysMatrix<ScalarType>& Jacobian, con
+                                        ScreenOutput, config);
+         break;
+       case FGMRES:
+-        IterLinSol = FGMRES_LinSolver(*LinSysRes_ptr, *LinSysSol_ptr, mat_vec, *precond, SolverTol, MaxIter, residual,
+-                                      ScreenOutput, config);
++        IterLinSol = FGMRES_LinSolverImpl(*LinSysRes_ptr, *LinSysSol_ptr, mat_vec, *precond, SolverTol, MaxIter,
++                                          residual, ScreenOutput, config, true);
+         break;
+       case FGCRODR:
+         IterLinSol = FGCRODR_LinSolver(*LinSysRes_ptr, *LinSysSol_ptr, mat_vec, *precond, SolverTol, MaxIter, residual,

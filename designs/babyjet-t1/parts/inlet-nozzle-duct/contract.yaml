@@ -1,0 +1,1602 @@
+schema_version: 1
+name: babyjet-t1-inlet-nozzle-duct
+intent: |-
+  Own frame equals assembly frame: origin on axis at rotor-envelope front z=0; +z downstream, +x the zero-clock radial datum, +y completes the right-handed frame. One connected stationary custom solid. Duct bore diameter 106, OD 114 (4 radial wall), z=-64..46; open IN rim at z=-64 provides the diameter-106 bore/diameter-114 outside interface to a separately guarded external plenum. No physical inlet cap. Upstream half of paired flange: OD 130, bore 106, z=42..46 (4 thick), mating plane z=46. Downstream flange half belongs to exit_support_duct; no overlap across the split. Flange fastener pattern/retention remains unresolved.
+  Nine cambered nozzle vanes at 40 deg pitch, first meanline LE on +x at rest. Row axial envelope z=-48..-16; meanline LE=-47, TE=-17; axial chord 30. Core span r=20..50; extend the r=50 section parameters unchanged to the bore r=53, as allowed by the source. No nozzle tip clearance is substituted for the rotor gap. tmax 1.8, rLE 0.9, finite tTE 0.7. Do not replace these with straight plates. For connected blockouts only, use a local stationary diameter-40 hub z=-48..-16 and extend vane roots to r=19.5 and outer attachments to r=53.5 for 0.5 positive radial overlaps, preserving sections in r=20..53. The local hub and overlaps are provisional structural choices, not the source's full-length analytical centerbody or a qualified seal. Leave the upstream and inter-row central cavities real and open wherever no solid is specified. Maintain at least the frozen 16 mm row-envelope gap to the rotor at z=0. No generator or rotor is fused to this solid.
+  Candidate A section family, never the velocity-triangle flow angles: at each radius let xi=(z-zLE)/30, 0<=xi<=1, and s_theta/30=m0*xi+0.5*(m1-m0)*xi^2. In the local unwrapped (z,s_theta) plane, offset both sides normally to this camber. Let s be camber arclength and L its full length. Full thickness is 2*sqrt(rLE^2-(s-rLE)^2) for 0<=s<=rLE, then tmax+(tTE-tmax)*(s-rLE)/(L-rLE); tmax=2*rLE. Close the finite trailing edge flat. Preserve the provisional nose/taper slope break; blending needs review. Between r=20,35,50 interpolate m0,m1,chord,tmax,rLE,tTE linearly in radius and regenerate this family, without freeform optimization or independent stagger rotation. For the blockout use a common radial LE at theta=0 and wrap the unwrapped section at its radius, thetaDeg=(180/pi)*s_theta/r (convert the arc-length/radius ratio from radians to degrees), then repeat about +z. This zero-lean/zero-clock placement is a declared provisional choice. Exact coefficients and sample coordinates are in sources/trade-calculations.json provisional_sections; formula governs between samples. All lengths here are mm; angles are deg.
+  r=20: (m0,m1)=(0,0.42887292035353897); metal inlet/exit/stagger=(0.000000000000,23.213182646771,12.103014735355); true chord=30.681993023724.
+  r=35: (m0,m1)=(0,0.82173959203874347); metal inlet/exit/stagger=(0.000000000000,39.411299567399,22.336279978769); true chord=32.433510299579.
+  r=50: (m0,m1)=(0,1.5883802197614756); metal inlet/exit/stagger=(0.000000000000,57.806623227972,38.456255279020); true chord=38.310104901568.
+  Quoted metal angles and true chords are developed-section metrics. Verify them on the unwrapped cylindrical sections; a Cartesian chord across the wrapped curve is a different distance.
+units:
+  length: mm
+  angle: deg
+release_status: prototype
+frame:
+  origin: 'Own frame equals assembly frame: [0,0,0] is on the duct/rotor axis at the front of the separate rotor
+    envelope, z=0. No recentering or assembly placement offset is applied.'
+  axes:
+    x: Radially outward on the first nozzle meanline leading edge at zero clock; theta=0.
+    y: Radial direction reached by positive 90 degree rotation from +x about +z; completes the right-handed frame.
+    z: Downstream from external plenum through nozzle toward rotor and exit support; duct axis.
+  datums:
+  - name: axisZ
+    description: Common duct-bore and local-hub axis x=y=0, oriented downstream along +z.
+  - name: rotorEnvelopeFront
+    description: Virtual transverse datum z=0 at separate rotor-envelope front; not a cap or face on this part.
+  - name: zeroClock
+    description: Half-plane y=0, x>=0 containing the first meanline LE at z=-47 for every radius; positive theta
+      is +x toward +y.
+  - name: inletIn
+    description: Open upstream annular rim at z=-64, outward solid normal -z, bore106/OD114.
+  - name: ductSplit
+    description: Upstream flange mating face at z=46, outward normal +z. Assembly joint ductSplit uses own-frame
+      point [0,0,46], axis [0,0,1].
+  - name: airFixed
+    description: Assembly joint airFixed uses own-frame point [0,0,0], axis [0,0,1]; air domain is separate, not
+      fused geometry.
+envelope:
+  min:
+  - -65
+  - -65
+  - -64
+  max:
+  - 65
+  - 65
+  - 46
+  tolerance: 0.05
+parameters:
+- name: ductBoreDiameter
+  value: 106
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  source: User part work order (2026-11-05); sources/system-definition.md, T1-PRE-1, Frame, interfaces and dimensions
+  description: Open cylindrical bore; unchanged through this upstream body.
+- name: ductOuterDiameter
+  value: 114
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  source: User part work order (2026-11-05); sources/system-definition.md, T1-PRE-1, Frame, interfaces and dimensions
+  description: Nominal duct OD outside the flange.
+- name: ductInletZ
+  value: -64
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  source: User part work order (2026-11-05); sources/system-definition.md, T1-PRE-1, Frame, interfaces and dimensions
+  description: Open IN rim; no physical cap.
+- name: ductSplitZ
+  value: 46
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  source: User part work order (2026-11-05); sources/system-definition.md, T1-PRE-1, Frame, interfaces and dimensions
+  description: Downstream mating plane; no material beyond this plane.
+- name: ductWall
+  value: 4
+  unit: mm
+  provenance: derived
+  tolerance: 0.01
+  source: User part work order (2026-11-05); sources/system-definition.md, T1-PRE-1, Frame, interfaces and dimensions
+  formula: (ductOuterDiameter - ductBoreDiameter) / 2
+- name: ductLength
+  value: 110
+  unit: mm
+  provenance: derived
+  tolerance: 0.01
+  source: User part work order (2026-11-05); sources/system-definition.md, T1-PRE-1, Frame, interfaces and dimensions
+  formula: ductSplitZ - ductInletZ
+- name: boreRadius
+  value: 53
+  unit: mm
+  provenance: derived
+  tolerance: 0.01
+  source: User part work order (2026-11-05); sources/system-definition.md, T1-PRE-1, Frame, interfaces and dimensions
+  formula: ductBoreDiameter / 2
+- name: flangeOuterDiameter
+  value: 130
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  source: User part work order (2026-11-05); sources/system-definition.md, T1-PRE-1, Frame, interfaces and dimensions
+- name: flangeStartZ
+  value: 42
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  source: User part work order (2026-11-05); sources/system-definition.md, T1-PRE-1, Frame, interfaces and dimensions
+  description: Upstream shoulder of this flange half; edit changes only added outer annulus length.
+  edit_test:
+    delta: -1
+    expect:
+      volume_delta: 3066.194429903638
+      direction: increase
+      bbox_delta:
+      - 0
+      - 0
+      - 0
+      tolerance_rel: 0.005
+    sweep:
+      values:
+      - 41
+      - 42
+      - 43
+    infeasible_deltas:
+    - 5
+- name: flangeThickness
+  value: 4
+  unit: mm
+  provenance: derived
+  tolerance: 0.01
+  source: User part work order (2026-11-05); sources/system-definition.md, T1-PRE-1, Frame, interfaces and dimensions
+  formula: ductSplitZ - flangeStartZ
+- name: nozzleCount
+  value: 9
+  unit: ''
+  provenance: stated
+  tolerance: 1.0e-06
+  source: User part work order (2026-11-05); sources/system-definition.md, T1-PRE-1, Frame, interfaces and dimensions
+- name: nozzlePitch
+  value: 40
+  unit: deg
+  provenance: derived
+  tolerance: 0.001
+  source: User part work order (2026-11-05); sources/system-definition.md, T1-PRE-1, Frame, interfaces and dimensions
+  formula: 360 / nozzleCount
+- name: rowFrontZ
+  value: -48
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  source: User part work order (2026-11-05); sources/system-definition.md, T1-PRE-1, Frame, interfaces and dimensions
+  description: Front of nozzle-row envelope and provisional local hub.
+- name: rowBackZ
+  value: -16
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  source: User part work order (2026-11-05); sources/system-definition.md, T1-PRE-1, Frame, interfaces and dimensions
+  description: Rear of nozzle-row envelope and provisional local hub.
+- name: rowLength
+  value: 32
+  unit: mm
+  provenance: derived
+  tolerance: 0.01
+  source: User part work order (2026-11-05); sources/system-definition.md, T1-PRE-1, Frame, interfaces and dimensions
+  formula: rowBackZ - rowFrontZ
+- name: nozzleLeZ
+  value: -47
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  source: User part work order (2026-11-05); sources/system-definition.md, T1-PRE-1, Frame, interfaces and dimensions
+  description: Meanline leading edge, common radial LE at every span station.
+- name: axialChord
+  value: 30
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  source: sources/trade-calculations.json, T1-PRE-1, provisional_sections.nozzle; user Candidate A section-family
+    prescription
+  description: Shared axial chord at all three anchors; never edit the tabulated true chord independently.
+- name: nozzleTeZ
+  value: -17
+  unit: mm
+  provenance: derived
+  tolerance: 0.01
+  source: sources/trade-calculations.json, T1-PRE-1, provisional_sections.nozzle; user Candidate A section-family
+    prescription
+  formula: nozzleLeZ + axialChord
+- name: sectionRootRadius
+  value: 20
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  source: sources/trade-calculations.json, T1-PRE-1, provisional_sections.nozzle; user Candidate A section-family
+    prescription
+- name: sectionMidRadius
+  value: 35
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  source: sources/trade-calculations.json, T1-PRE-1, provisional_sections.nozzle; user Candidate A section-family
+    prescription
+- name: sectionTipRadius
+  value: 50
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  source: sources/trade-calculations.json, T1-PRE-1, provisional_sections.nozzle; user Candidate A section-family
+    prescription
+  description: Last aerodynamic anchor; keep its parameters unchanged from here through boreRadius.
+- name: localHubDiameter
+  value: 40
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  source: User part work order (2026-11-05), explicit provisional connected-blockout construction; not a qualified
+    structural design
+  description: Solid local hub only between rowFrontZ and rowBackZ; no full-length centerbody and no shaft hole.
+- name: rootOverlap
+  value: 0.5
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  source: User part work order (2026-11-05), explicit provisional connected-blockout construction; not a qualified
+    structural design
+  description: Positive radial overlap below the core root; not tangent-only contact.
+- name: outerOverlap
+  value: 0.5
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  source: User part work order (2026-11-05), explicit provisional connected-blockout construction; not a qualified
+    structural design
+  description: Positive radial overlap into the casing; no nozzle tip gap.
+- name: rootAttachmentRadius
+  value: 19.5
+  unit: mm
+  provenance: derived
+  tolerance: 0.01
+  source: User part work order (2026-11-05), explicit provisional connected-blockout construction; not a qualified
+    structural design
+  formula: sectionRootRadius - rootOverlap
+- name: outerAttachmentRadius
+  value: 53.5
+  unit: mm
+  provenance: derived
+  tolerance: 0.01
+  source: User part work order (2026-11-05), explicit provisional connected-blockout construction; not a qualified
+    structural design
+  formula: boreRadius + outerOverlap
+- name: maximumThickness
+  value: 1.8
+  unit: mm
+  provenance: stated
+  tolerance: 0.005
+  source: sources/trade-calculations.json, T1-PRE-1, provisional_sections.nozzle; user Candidate A section-family
+    prescription
+  description: Shared full normal thickness; leadingRadius follows half this value in edit tests.
+  edit_test:
+    delta: 0.1
+    expect:
+      volume_delta: 524.5696294888174
+      direction: increase
+      bbox_delta:
+      - 0
+      - 0
+      - 0
+      tolerance_rel: 0.3
+    sweep:
+      values:
+      - 1.7
+      - 1.8
+      - 1.9
+    infeasible_deltas:
+    - -1.8
+- name: leadingRadius
+  value: 0.9
+  unit: mm
+  provenance: derived
+  tolerance: 0.005
+  source: sources/trade-calculations.json, T1-PRE-1, provisional_sections.nozzle; user Candidate A section-family
+    prescription
+  formula: maximumThickness / 2
+- name: trailingThickness
+  value: 0.7
+  unit: mm
+  provenance: stated
+  tolerance: 0.005
+  source: sources/trade-calculations.json, T1-PRE-1, provisional_sections.nozzle; user Candidate A section-family
+    prescription
+  description: Finite full thickness, closed by a flat segment in the developed section.
+- name: nozzleClock
+  value: 0
+  unit: deg
+  provenance: stated
+  tolerance: 0.001
+  source: User part work order (2026-11-05), explicit provisional connected-blockout construction; not a qualified
+    structural design
+  description: First meanline LE lies on +x; positive pitch rotates +x toward +y.
+- name: nozzleLean
+  value: 0
+  unit: deg
+  provenance: stated
+  tolerance: 0.001
+  source: User part work order (2026-11-05), explicit provisional connected-blockout construction; not a qualified
+    structural design
+  description: All radii use the same LE clock; zero lean only, without an independent stagger rotation.
+- name: rotorFrontZ
+  value: 0
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  source: User part work order (2026-11-05); sources/system-definition.md, T1-PRE-1, Frame, interfaces and dimensions
+  description: Assembly rotor-envelope front; frame datum, not a rotor solid in this part.
+- name: minimumRowGap
+  value: 16
+  unit: mm
+  provenance: stated
+  tolerance: 0.01
+  source: User part work order (2026-11-05); sources/system-definition.md, T1-PRE-1, Frame, interfaces and dimensions
+  description: Frozen minimum row-envelope gap. Assert rotorFrontZ-rowBackZ >= minimumRowGap.
+- name: m0Hub
+  value: 0
+  unit: ''
+  provenance: stated
+  tolerance: 1.0e-10
+  source: sources/trade-calculations.json, T1-PRE-1, provisional_sections.nozzle; user Candidate A section-family
+    prescription
+- name: m1Hub
+  value: 0.42887292035353897
+  unit: ''
+  provenance: stated
+  tolerance: 1.0e-10
+  source: sources/trade-calculations.json, T1-PRE-1, provisional_sections.nozzle; user Candidate A section-family
+    prescription
+- name: m0Mid
+  value: 0
+  unit: ''
+  provenance: stated
+  tolerance: 1.0e-10
+  source: sources/trade-calculations.json, T1-PRE-1, provisional_sections.nozzle; user Candidate A section-family
+    prescription
+- name: m1Mid
+  value: 0.8217395920387435
+  unit: ''
+  provenance: stated
+  tolerance: 1.0e-10
+  source: sources/trade-calculations.json, T1-PRE-1, provisional_sections.nozzle; user Candidate A section-family
+    prescription
+- name: m0Tip
+  value: 0
+  unit: ''
+  provenance: stated
+  tolerance: 1.0e-10
+  source: sources/trade-calculations.json, T1-PRE-1, provisional_sections.nozzle; user Candidate A section-family
+    prescription
+- name: m1Tip
+  value: 1.5883802197614756
+  unit: ''
+  provenance: stated
+  tolerance: 1.0e-10
+  source: sources/trade-calculations.json, T1-PRE-1, provisional_sections.nozzle; user Candidate A section-family
+    prescription
+- name: metalInletHub
+  value: 0
+  unit: deg
+  provenance: derived
+  tolerance: 0.001
+  source: sources/trade-calculations.json, T1-PRE-1, provisional_sections.nozzle; user Candidate A section-family
+    prescription
+  description: Developed cylindrical-section metric; not a flow angle or an additional rotation.
+  formula: atan(m0Hub) * 180 / pi
+- name: metalExitHub
+  value: 23.213182646770502
+  unit: deg
+  provenance: derived
+  tolerance: 0.001
+  source: sources/trade-calculations.json, T1-PRE-1, provisional_sections.nozzle; user Candidate A section-family
+    prescription
+  formula: atan(m1Hub) * 180 / pi
+- name: staggerHub
+  value: 12.103014735354906
+  unit: deg
+  provenance: derived
+  tolerance: 0.001
+  source: sources/trade-calculations.json, T1-PRE-1, provisional_sections.nozzle; user Candidate A section-family
+    prescription
+  description: Developed chord angle only; already produced by the camber formula.
+  formula: atan((m0Hub + m1Hub) / 2) * 180 / pi
+- name: trueChordHub
+  value: 30.681993023723688
+  unit: mm
+  provenance: derived
+  tolerance: 0.001
+  source: sources/trade-calculations.json, T1-PRE-1, provisional_sections.nozzle; user Candidate A section-family
+    prescription
+  description: Developed LE-to-TE distance; not Cartesian distance across the wrapped curve.
+  formula: axialChord * sqrt(1 + ((m0Hub + m1Hub) / 2)^2)
+- name: metalInletMid
+  value: 0
+  unit: deg
+  provenance: derived
+  tolerance: 0.001
+  source: sources/trade-calculations.json, T1-PRE-1, provisional_sections.nozzle; user Candidate A section-family
+    prescription
+  description: Developed cylindrical-section metric; not a flow angle or an additional rotation.
+  formula: atan(m0Mid) * 180 / pi
+- name: metalExitMid
+  value: 39.41129956739921
+  unit: deg
+  provenance: derived
+  tolerance: 0.001
+  source: sources/trade-calculations.json, T1-PRE-1, provisional_sections.nozzle; user Candidate A section-family
+    prescription
+  formula: atan(m1Mid) * 180 / pi
+- name: staggerMid
+  value: 22.336279978769497
+  unit: deg
+  provenance: derived
+  tolerance: 0.001
+  source: sources/trade-calculations.json, T1-PRE-1, provisional_sections.nozzle; user Candidate A section-family
+    prescription
+  description: Developed chord angle only; already produced by the camber formula.
+  formula: atan((m0Mid + m1Mid) / 2) * 180 / pi
+- name: trueChordMid
+  value: 32.43351029957905
+  unit: mm
+  provenance: derived
+  tolerance: 0.001
+  source: sources/trade-calculations.json, T1-PRE-1, provisional_sections.nozzle; user Candidate A section-family
+    prescription
+  description: Developed LE-to-TE distance; not Cartesian distance across the wrapped curve.
+  formula: axialChord * sqrt(1 + ((m0Mid + m1Mid) / 2)^2)
+- name: metalInletTip
+  value: 0
+  unit: deg
+  provenance: derived
+  tolerance: 0.001
+  source: sources/trade-calculations.json, T1-PRE-1, provisional_sections.nozzle; user Candidate A section-family
+    prescription
+  description: Developed cylindrical-section metric; not a flow angle or an additional rotation.
+  formula: atan(m0Tip) * 180 / pi
+- name: metalExitTip
+  value: 57.806623227971855
+  unit: deg
+  provenance: derived
+  tolerance: 0.001
+  source: sources/trade-calculations.json, T1-PRE-1, provisional_sections.nozzle; user Candidate A section-family
+    prescription
+  formula: atan(m1Tip) * 180 / pi
+- name: staggerTip
+  value: 38.45625527901957
+  unit: deg
+  provenance: derived
+  tolerance: 0.001
+  source: sources/trade-calculations.json, T1-PRE-1, provisional_sections.nozzle; user Candidate A section-family
+    prescription
+  description: Developed chord angle only; already produced by the camber formula.
+  formula: atan((m0Tip + m1Tip) / 2) * 180 / pi
+- name: trueChordTip
+  value: 38.31010490156795
+  unit: mm
+  provenance: derived
+  tolerance: 0.001
+  source: sources/trade-calculations.json, T1-PRE-1, provisional_sections.nozzle; user Candidate A section-family
+    prescription
+  description: Developed LE-to-TE distance; not Cartesian distance across the wrapped curve.
+  formula: axialChord * sqrt(1 + ((m0Tip + m1Tip) / 2)^2)
+features:
+- id: ductShell
+  kind: revolve
+  description: One open annular duct, bore 106 and OD 114, z=-64..46; radial wall 4. No physical inlet or downstream
+    cap.
+  parameters:
+  - ductBoreDiameter
+  - ductOuterDiameter
+  - ductInletZ
+  - ductSplitZ
+  - ductWall
+  - ductLength
+  - boreRadius
+  verify:
+  - method: bbox
+  - method: cylinder
+    cylinder: ductBore
+  - method: cylinder
+    cylinder: ductOutside
+  - method: face
+    face: inletRim
+  - method: section
+    section: upstreamS1
+  - method: solid
+    points:
+    - - 55
+      - 0
+      - -56
+- id: upstreamFlange
+  kind: extrude
+  description: OD130/bore106 annular upstream flange half z42..46, fused to the duct; downstream half belongs only
+    to exit_support_duct. No unselected fastener holes.
+  parameters:
+  - flangeOuterDiameter
+  - flangeStartZ
+  - ductSplitZ
+  - flangeThickness
+  verify:
+  - method: cylinder
+    cylinder: flangeOutside
+  - method: face
+    face: flangeShoulder
+  - method: face
+    face: splitMatingFace
+  - method: dimension
+    dimension: upstreamFlangeThickness
+  - method: section
+    section: splitCollar
+- id: provisionalLocalHub
+  kind: extrude
+  description: Only the local solid diameter-40 stationary hub z=-48..-16 is authorized for this connected blockout.
+    It is not the source full-length analytical centerbody, a qualified root structure, or a seal.
+  parameters:
+  - localHubDiameter
+  - rowFrontZ
+  - rowBackZ
+  - rowLength
+  verify:
+  - method: cylinder
+    cylinder: localHubOutside
+  - method: face
+    face: hubFrontFace
+  - method: face
+    face: hubBackFace
+  - method: dimension
+    dimension: localHubRowSpan
+  - method: section
+    section: hubFrontCollar
+  - method: section
+    section: hubBackCollar
+  - method: solid
+    points:
+    - - 0
+      - 0
+      - -32
+- id: candidateASectionFamily
+  kind: profile
+  count: 3
+  description: At r=20,35,50 use the exact m0,m1 anchors. xi=(z-nozzleLeZ)/axialChord; s_theta=axialChord*(m0*xi+0.5*(m1-m0)*xi^2).
+    Normal=(-m,1)/sqrt(1+m^2), m=m0+(m1-m0)*xi. With camber arclength s and total L, full t(s)=2*sqrt(leadingRadius^2-(s-leadingRadius)^2)
+    up to s=leadingRadius, then maximumThickness+(trailingThickness-maximumThickness)*(s-leadingRadius)/(L-leadingRadius).
+    Offset by +/-t/2 along that normal and close the TE flat in the developed plane. Preserve the nose/taper slope
+    break. Use metal metrics, never velocity-triangle flow angles.
+  parameters:
+  - axialChord
+  - nozzleLeZ
+  - nozzleTeZ
+  - maximumThickness
+  - leadingRadius
+  - trailingThickness
+  - m0Hub
+  - m1Hub
+  - m0Mid
+  - m1Mid
+  - m0Tip
+  - m1Tip
+  - metalInletHub
+  - metalExitHub
+  - staggerHub
+  - trueChordHub
+  - metalInletMid
+  - metalExitMid
+  - staggerMid
+  - trueChordMid
+  - metalInletTip
+  - metalExitTip
+  - staggerTip
+  - trueChordTip
+  verify:
+  - method: section
+    section: nozzleEarly
+  - method: section
+    section: nozzleMid
+  - method: section
+    section: nozzleLate
+  - method: solid
+    points:
+    - - 27.49984004
+      - 0.09379576
+      - -44.0
+    - - 27.40008695
+      - 2.34205794
+      - -32.0
+    - - 26.45717527
+      - 7.5011917
+      - -20.0
+    - - 34.99978295
+      - 0.12326068
+      - -44.0
+    - - 34.86443351
+      - 3.07754386
+      - -32.0
+    - - 33.58558803
+      - 9.84927797
+      - -20.0
+    - - 42.4996156
+      - 0.18075844
+      - -44.0
+    - - 42.25997766
+      - 4.51046434
+      - -32.0
+    - - 40.00281146
+      - 14.3535736
+      - -20.0
+    - - 51.49944887
+      - 0.23825618
+      - -44.0
+    - - 51.15592742
+      - 5.9431549
+      - -32.0
+    - - 47.92615157
+      - 18.85030493
+      - -20.0
+  - method: void
+    points:
+    - - 34.45878422
+      - 6.13124704
+      - -32
+    - - 22.45587054
+      - 26.84648726
+      - -32
+    - - -0.05439454
+      - 34.99995773
+      - -32
+    - - -22.5392078
+      - 26.776559
+      - -32
+    - - -34.47767524
+      - 6.02411072
+      - -32
+    - - -30.28365526
+      - -17.54708592
+      - -32
+    - - -11.91957642
+      - -32.90780604
+      - -32
+    - - 12.0218047
+      - -32.87059798
+      - -32
+    - - 30.3380498
+      - -17.45287182
+      - -32
+- id: radiallyRegeneratedVanes
+  kind: loft
+  description: Interpolate m0,m1,chord,tmax,rLE,tTE linearly in radius between 20,35,50 and regenerate the section,
+    without freeform optimization or independent stagger. Hold r=50 parameters unchanged to bore r=53 and through
+    hidden outer overlap to 53.5. Extend roots to 19.5 with the r=20 parameters held over the hidden 0.5 mm overlap.
+    Preserve all exposed r=20..53 sections. Wrap each OFFSET point using thetaDeg=(180/pi)*s_theta/r, then x=r*cos(thetaDeg),
+    y=r*sin(thetaDeg), retaining its offset z. Construct one union with 0.5 mm positive overlaps; do not substitute
+    the rotor gap for a nozzle tip clearance.
+  parameters:
+  - sectionRootRadius
+  - sectionMidRadius
+  - sectionTipRadius
+  - boreRadius
+  - rootOverlap
+  - outerOverlap
+  - rootAttachmentRadius
+  - outerAttachmentRadius
+  verify:
+  - method: section
+    section: nozzleMid
+  - method: solid
+    points:
+    - - 27.49984004
+      - 0.09379576
+      - -44.0
+    - - 27.40008695
+      - 2.34205794
+      - -32.0
+    - - 26.45717527
+      - 7.5011917
+      - -20.0
+    - - 34.99978295
+      - 0.12326068
+      - -44.0
+    - - 34.86443351
+      - 3.07754386
+      - -32.0
+    - - 33.58558803
+      - 9.84927797
+      - -20.0
+    - - 42.4996156
+      - 0.18075844
+      - -44.0
+    - - 42.25997766
+      - 4.51046434
+      - -32.0
+    - - 40.00281146
+      - 14.3535736
+      - -20.0
+    - - 51.49944887
+      - 0.23825618
+      - -44.0
+    - - 51.15592742
+      - 5.9431549
+      - -32.0
+    - - 47.92615157
+      - 18.85030493
+      - -20.0
+  - method: count
+    section: nozzleMid
+    count: 1
+    note: One exterior loop with nine holes, as specified by SectionExpect; nine vanes are not nine exterior loops.
+- id: ninefoldNozzlePattern
+  kind: pattern
+  count: 9
+  description: Nine identical regenerated cambered vanes, 40 degree pitch about +z. First meanline LE is on +x at
+    all radii, with zero lean and zero clock. Positive pitch is +x toward +y. No mirror symmetry is asserted.
+  parameters:
+  - nozzleCount
+  - nozzlePitch
+  - nozzleClock
+  - nozzleLean
+  verify:
+  - method: section
+    section: nozzleMid
+  - method: solid
+    points:
+    - - 34.86443351
+      - 3.07754386
+      - -32.0
+    - - 24.72949849
+      - 24.76796125
+      - -32.0
+    - - 3.02335629
+      - 34.86917431
+      - -32.0
+    - - -20.09744792
+      - 28.65471318
+      - -32.0
+    - - -33.81443289
+      - 9.03239329
+      - -32.0
+    - - -31.7092689
+      - -14.8162838
+      - -32.0
+    - - -14.76698559
+      - -31.73225703
+      - -32.0
+    - - 9.0849344
+      - -33.80035454
+      - -32.0
+    - - 28.68591261
+      - -20.05289051
+      - -32.0
+  - method: void
+    points:
+    - - 31.72077255
+      - 14.79163916
+      - -32
+    - - 14.79163916
+      - 31.72077255
+      - -32
+    - - -9.05866658
+      - 33.80740392
+      - -32
+    - - -28.67032155
+      - 20.07517527
+      - -32
+    - - -34.86681443
+      - -3.050451
+      - -32
+    - - -24.74873734
+      - -24.74873734
+      - -32
+    - - -3.050451
+      - -34.86681443
+      - -32
+    - - 20.07517527
+      - -28.67032155
+      - -32
+    - - 33.80740392
+      - -9.05866658
+      - -32
+- id: openCavitiesAndRowGap
+  kind: cavity
+  description: Upstream central cavity and inter-row/downstream bore remain real air space. Preserve at least 16
+    mm between rowBackZ and rotor envelope front z=0. No rotor, generator, shaft or exit support is fused to this
+    part. Evaluator keep-outs and passage plugs are never manufactured geometry.
+  parameters:
+  - rowFrontZ
+  - rowBackZ
+  - rotorFrontZ
+  - minimumRowGap
+  - ductInletZ
+  - ductSplitZ
+  verify:
+  - method: void
+    points:
+    - - 0
+      - 0
+      - -62
+    - - 0
+      - 0
+      - -54
+    - - 0
+      - 0
+      - -50
+    - - 0
+      - 0
+      - -14
+    - - 0
+      - 0
+      - -8
+    - - 0
+      - 0
+      - 0
+    - - 0
+      - 0
+      - 32
+    - - 0
+      - 0
+      - 44
+  - method: section
+    section: interRowS2
+  - method: section
+    section: rotorFront
+  - method: section
+    section: rotorExitS3
+  - method: dimension
+    dimension: overallZ
+interfaces:
+- name: externalPlenumIn
+  description: Open IN rim at z=-64, bore106/OD114; separate guarded plenum attaches here. Checks stay fixed during
+    both edit tests.
+  must_not_change: true
+  checks:
+  - inletRim
+  - ductBore
+  - upstreamS1
+- name: ductSplit
+  description: 'Rigid exit_support_duct joint: point [0,0,46], axis [0,0,1]; OD130/bore106 mating annulus. Flange
+    shoulder and cylinder lengths may move in the declared edit, so they are not pinned.'
+  must_not_change: true
+  checks:
+  - splitMatingFace
+  - ductBore
+  - splitCollar
+- name: airFixed
+  description: Rigid air-domain joint at [0,0,0], axis [0,0,1], in the shared assembly frame. Coaxial bore and fixed
+    upstream/downstream datum faces locate this frame; fluid remains separate.
+  must_not_change: true
+  checks:
+  - ductBore
+  - inletRim
+  - splitMatingFace
+  - inletToSplit
+  - hubFrontFace
+  - hubBackFace
+acceptance:
+  bbox_tolerance: 0.05
+  volume:
+    expected: 217426.15777667068
+    tolerance_rel: 0.005
+    provenance: derived
+    note: V=pi*(57^2-53^2)*110 + pi*(65^2-57^2)*4 + pi*20^2*32 + 9*integral_20^53 A(r)dr. A=pi*rLE^2/2+(tmax+tTE)*(L(r)-rLE)/2.
+      Wrapping has unit volume Jacobian; hidden root/casing overlaps add no union volume. Derived from the exact
+      prescribed family, not measured CAD.
+  surface_area:
+    expected: 112039.386561275
+    tolerance_rel: 0.01
+    provenance: derived
+    note: Exposed stepped-shell and hub areas minus 9*(A(20)+A(53)) attachment footprints, plus nine wrapped upper/lower
+      surfaces and finite TE closures. Piecewise-radial numerical surface integration converged 112039.41188 ->
+      112039.39132 -> 112039.38656 mm^2; formula and sampling recorded in brief. Not a STEP measurement.
+  center_of_mass:
+    expected:
+    - 0
+    - 0
+    - -11.697662351079527
+    tolerance: 0.15
+    provenance: derived
+    note: Uniform-density geometric centroid; x=y=0 by ninefold rotation. z=(Vduct*(-9)+VflangeExtra*44+Vhub*(-32)+9*integral
+      Qz(r)dr)/V. Qz=integral[z_c*t-kappa*n_z*t^3/12]ds; see brief. No density or mass assumed.
+  solid_count: 1
+  sections:
+  - id: upstreamS1
+    plane: z
+    at: -54
+    expect:
+      area: 1382.300767579509
+      area_tolerance_rel: 0.002
+      loops: 1
+      holes: 1
+    description: Open full bore upstream of local hub; source station S1.
+  - id: hubFrontCollar
+    plane: z
+    at: -47.5
+    expect:
+      area: 2638.9378290154264
+      area_tolerance_rel: 0.002
+      loops: 2
+      holes: 1
+    description: Local hub disk plus casing ring before the vane nose. Two section islands do not imply two 3D solids.
+  - id: nozzleEarly
+    plane: z
+    at: -44
+    expect:
+      area: 3155.773330616806
+      area_tolerance_rel: 0.01
+      loops: 1
+      holes: 9
+    description: One connected casing/hub/vane section with nine separate fluid holes. Count outer loops as one,
+      holes as nine. Area integrates the exact normally offset, radially interpolated and wrapped family.
+  - id: nozzleMid
+    plane: z
+    at: -32
+    expect:
+      area: 3079.601127123904
+      area_tolerance_rel: 0.01
+      loops: 1
+      holes: 9
+    description: One connected casing/hub/vane section with nine separate fluid holes. Count outer loops as one,
+      holes as nine. Area integrates the exact normally offset, radially interpolated and wrapped family.
+  - id: nozzleLate
+    plane: z
+    at: -20
+    expect:
+      area: 2975.7526250049723
+      area_tolerance_rel: 0.01
+      loops: 1
+      holes: 9
+    description: One connected casing/hub/vane section with nine separate fluid holes. Count outer loops as one,
+      holes as nine. Area integrates the exact normally offset, radially interpolated and wrapped family.
+  - id: hubBackCollar
+    plane: z
+    at: -16.5
+    expect:
+      area: 2638.9378290154264
+      area_tolerance_rel: 0.002
+      loops: 2
+      holes: 1
+    description: Local hub disk and casing after the finite vane TE, before the hub rear face.
+  - id: interRowS2
+    plane: z
+    at: -8
+    expect:
+      area: 1382.300767579509
+      area_tolerance_rel: 0.002
+      loops: 1
+      holes: 1
+    description: Source station S2; central cavity stays real and open.
+  - id: rotorFront
+    plane: z
+    at: 0
+    expect:
+      area: 1382.300767579509
+      area_tolerance_rel: 0.002
+      loops: 1
+      holes: 1
+    description: Origin plane is open bore plus casing only; no rotor belongs to this solid.
+  - id: rotorExitS3
+    plane: z
+    at: 40
+    expect:
+      area: 1382.300767579509
+      area_tolerance_rel: 0.002
+      loops: 1
+      holes: 1
+    description: Source station S3; no generator, rotor, shaft or exit supports fused here.
+  - id: splitCollar
+    plane: z
+    at: 44
+    expect:
+      area: 4448.495197483147
+      area_tolerance_rel: 0.002
+      loops: 1
+      holes: 1
+    description: Only upstream flange half, with unchanged diameter-106 open bore and no invented fastener holes.
+  faces:
+  - name: inletRim
+    plane: z
+    at: -64
+    normal: '-'
+    area: 1382.300767579509
+    area_tolerance_rel: 0.002
+    tolerance: 0.05
+    center:
+    - 0
+    - 0
+    mode: one
+  - name: flangeShoulder
+    plane: z
+    at: 42
+    normal: '-'
+    area: 3066.194429903638
+    area_tolerance_rel: 0.002
+    tolerance: 0.05
+    center:
+    - 0
+    - 0
+    mode: one
+  - name: splitMatingFace
+    plane: z
+    at: 46
+    normal: +
+    area: 4448.495197483147
+    area_tolerance_rel: 0.002
+    tolerance: 0.05
+    center:
+    - 0
+    - 0
+    mode: one
+  - name: hubFrontFace
+    plane: z
+    at: -48
+    normal: '-'
+    area: 1256.6370614359173
+    area_tolerance_rel: 0.002
+    tolerance: 0.05
+    center:
+    - 0
+    - 0
+    mode: one
+  - name: hubBackFace
+    plane: z
+    at: -16
+    normal: +
+    area: 1256.6370614359173
+    area_tolerance_rel: 0.002
+    tolerance: 0.05
+    center:
+    - 0
+    - 0
+    mode: one
+  cylinders:
+  - name: ductBore
+    point:
+    - 0
+    - 0
+    - 0
+    direction:
+    - 0
+    - 0
+    - 1
+    kind: any
+    diameter: 106
+    radius_tolerance: 0.025
+    axis_tolerance: 0.02
+    length: 110
+    length_tolerance: 0.05
+    t_range:
+    - -64
+    - 46
+    description: 'Diameter-106 concave cylindrical support surface, interrupted by fused nozzle attachments. kind=any
+      checks this actual cylinder without falsely declaring the entire radius-53, 110-mm-long interior empty: hub
+      and vanes intentionally occupy the row. Empty upstream/downstream bore spans are enforced by sections, probes,
+      hardware keep-outs and the passage.'
+  - name: ductOutside
+    point:
+    - 0
+    - 0
+    - 0
+    direction:
+    - 0
+    - 0
+    - 1
+    kind: pin
+    diameter: 114
+    radius_tolerance: 0.025
+    axis_tolerance: 0.02
+    length: 106
+    length_tolerance: 0.05
+    t_range:
+    - -64
+    - 42
+    description: Duct outside up to flange shoulder; exposed length changes in flangeStartZ edit.
+  - name: flangeOutside
+    point:
+    - 0
+    - 0
+    - 0
+    direction:
+    - 0
+    - 0
+    - 1
+    kind: pin
+    diameter: 130
+    radius_tolerance: 0.025
+    axis_tolerance: 0.02
+    length: 4
+    length_tolerance: 0.05
+    t_range:
+    - 42
+    - 46
+    description: Upstream flange outer cylinder; only its exposed length changes in flangeStartZ edit.
+  - name: localHubOutside
+    point:
+    - 0
+    - 0
+    - 0
+    direction:
+    - 0
+    - 0
+    - 1
+    kind: pin
+    diameter: 40
+    radius_tolerance: 0.025
+    axis_tolerance: 0.02
+    length: 32
+    length_tolerance: 0.05
+    t_range:
+    - -48
+    - -16
+    description: Local hub cylinder, interrupted by fused vane roots; no hub continuation outside this interval.
+  planes: []
+  dimensions:
+  - name: overallX
+    axis: x
+    expected: 130
+    tolerance: 0.05
+    description: Flange controls radial x extent.
+  - name: overallY
+    axis: y
+    expected: 130
+    tolerance: 0.05
+    description: Flange controls radial y extent.
+  - name: overallZ
+    axis: z
+    expected: 110
+    tolerance: 0.05
+    description: No extension beyond IN or split.
+  - name: inletToSplit
+    axis: z
+    expected: 110
+    tolerance: 0.05
+    between:
+    - inletRim
+    - splitMatingFace
+    description: Own-frame z=-64 to z=46.
+  - name: upstreamFlangeThickness
+    axis: z
+    expected: 4
+    tolerance: 0.05
+    between:
+    - flangeShoulder
+    - splitMatingFace
+    description: Upstream half of the paired flange only.
+  - name: localHubRowSpan
+    axis: z
+    expected: 32
+    tolerance: 0.05
+    between:
+    - hubFrontFace
+    - hubBackFace
+    description: Local hub and row envelope z=-48..-16.
+  solids:
+  - name: stationaryDuct
+    contains_point:
+    - 55
+    - 0
+    - -56
+    description: Exactly one connected stationary custom solid containing shell, upstream flange, local hub and
+      all nine nozzles.
+  hardware:
+  - name: upstreamOpenBore
+    kind: cylinder
+    point:
+    - 0
+    - 0
+    - -64
+    direction:
+    - 0
+    - 0
+    - 1
+    radius: 53
+    length: 16
+    description: Evaluator-only complete bore keep-out upstream of rowFrontZ; rules out caps and a full-length centerbody.
+  - name: frozenRowGap
+    kind: cylinder
+    point:
+    - 0
+    - 0
+    - -16
+    direction:
+    - 0
+    - 0
+    - 1
+    radius: 53
+    length: 16
+    description: Evaluator-only bore keep-out from rowBackZ to rotorFrontZ; enforces the full 16 mm row-envelope
+      gap while casing remains at r=53.
+  - name: downstreamOpenBore
+    kind: cylinder
+    point:
+    - 0
+    - 0
+    - 0
+    direction:
+    - 0
+    - 0
+    - 1
+    radius: 53
+    length: 46
+    description: Evaluator-only full bore after origin through the split; other bodies remain separate designs.
+  clearances:
+  - name: upstreamOpenBoreClear
+    a: all
+    b: upstreamOpenBore
+    min_gap: 0
+    interference_tolerance: 0.001
+    description: Boundary contact with casing or local hub end is permitted; positive-volume encroachment into this
+      prescribed open bore is forbidden. This is not a nozzle tip clearance.
+  - name: frozenRowGapClear
+    a: all
+    b: frozenRowGap
+    min_gap: 0
+    interference_tolerance: 0.001
+    description: Boundary contact with casing or local hub end is permitted; positive-volume encroachment into this
+      prescribed open bore is forbidden. This is not a nozzle tip clearance.
+  - name: downstreamOpenBoreClear
+    a: all
+    b: downstreamOpenBore
+    min_gap: 0
+    interference_tolerance: 0.001
+    description: Boundary contact with casing or local hub end is permitted; positive-volume encroachment into this
+      prescribed open bore is forbidden. This is not a nozzle tip clearance.
+  passages:
+  - name: inletThroughNozzleToSplit
+    point_a:
+    - 0
+    - 0
+    - -60
+    point_b:
+    - 0
+    - 0
+    - 40
+    pitch: 1
+    plugs:
+    - - - -66
+        - -66
+        - -66
+      - - 66
+        - 66
+        - -64
+    - - - -66
+        - -66
+        - 46
+      - - 66
+        - 66
+        - 48
+    expect_connected: true
+    volume_min: 871731.7974889299
+    volume_max: 963493.0393298701
+    description: Evaluator-only boxes close both open mouths for bounded flood fill. These plugs never become physical
+      caps. The upstream central cavity must connect around the local hub through the nine passages to the downstream
+      central cavity. Volume band is +/-5% of analytically derived internal free volume for a 1 mm voxel pitch;
+      no seal_radius is used.
+  thickness:
+  - name: ductWallThickness
+    min: 3.95
+    max_thickness: 4.05
+    stat: min
+    samples: 512
+    region:
+    - - -58
+      - -58
+      - -62
+    - - 58
+      - 58
+      - -50
+    description: Nominal 4 mm wall with +/-0.05 mm digital ray-check allowance; region avoids rims, hub and vanes.
+  - name: vaneBodyThickness
+    min: 0.65
+    stat: min
+    samples: 4096
+    region:
+    - - 25
+      - -3
+      - -44
+    - - 45
+      - 16
+      - -20
+    description: Minimum finite body thickness tTE-0.05 mm; deliberately excludes the zero-thickness nose apex and
+      the root/tip attachment seams. Exact normal t(s), tmax, rLE and flat finite TE require developed-section inspection.
+  probes:
+  - name: shellMaterial
+    state: solid
+    points:
+    - - 55
+      - 0
+      - -56
+    - - -55
+      - 0
+      - -56
+    - - 0
+      - 55
+      - 16
+    - - 0
+      - -55
+      - 16
+    description: Four-mm wall at angular and axial locations clear of attachments.
+  - name: flangeMaterial
+    state: solid
+    points:
+    - - 61
+      - 0
+      - 44
+    - - -61
+      - 0
+      - 44
+    - - 0
+      - 61
+      - 44
+    - - 0
+      - -61
+      - 44
+    description: Unperforated upstream flange annulus pending fastener/retention definition.
+  - name: localHubMaterial
+    state: solid
+    points:
+    - - 0
+      - 0
+      - -47
+    - - 0
+      - 0
+      - -32
+    - - 0
+      - 0
+      - -17
+    description: Provisional diameter-40 local hub is solid, not a shaft bore.
+  - name: nineCamberedVanes
+    state: solid
+    points:
+    - - 34.86443351
+      - 3.07754386
+      - -32.0
+    - - 24.72949849
+      - 24.76796125
+      - -32.0
+    - - 3.02335629
+      - 34.86917431
+      - -32.0
+    - - -20.09744792
+      - 28.65471318
+      - -32.0
+    - - -33.81443289
+      - 9.03239329
+      - -32.0
+    - - -31.7092689
+      - -14.8162838
+      - -32.0
+    - - -14.76698559
+      - -31.73225703
+      - -32.0
+    - - 9.0849344
+      - -33.80035454
+      - -32.0
+    - - 28.68591261
+      - -20.05289051
+      - -32.0
+    description: Nine exact r=35, xi=0.5 meanline locations at 40-degree pitch; preserves positive handedness and
+      first LE clock. Cylindrical extraction must additionally verify the developed metal angles and true chords
+      listed in parameters.
+  - name: interpolatedFamily
+    state: solid
+    points:
+    - - 27.49984004
+      - 0.09379576
+      - -44.0
+    - - 27.40008695
+      - 2.34205794
+      - -32.0
+    - - 26.45717527
+      - 7.5011917
+      - -20.0
+    - - 34.99978295
+      - 0.12326068
+      - -44.0
+    - - 34.86443351
+      - 3.07754386
+      - -32.0
+    - - 33.58558803
+      - 9.84927797
+      - -20.0
+    - - 42.4996156
+      - 0.18075844
+      - -44.0
+    - - 42.25997766
+      - 4.51046434
+      - -32.0
+    - - 40.00281146
+      - 14.3535736
+      - -20.0
+    - - 51.49944887
+      - 0.23825618
+      - -44.0
+    - - 51.15592742
+      - 5.9431549
+      - -32.0
+    - - 47.92615157
+      - 18.85030493
+      - -20.0
+    description: First vane at r=27.5,35,42.5,51.5 and xi=0.1,0.5,0.9. Includes interpolated slopes and unchanged
+      r=50 family beyond the core. Finite probes are partial checks; exact developed-section comparison remains
+      required.
+  - name: nineNozzleChannels
+    state: void
+    points:
+    - - 31.72077255
+      - 14.79163916
+      - -32
+    - - 14.79163916
+      - 31.72077255
+      - -32
+    - - -9.05866658
+      - 33.80740392
+      - -32
+    - - -28.67032155
+      - 20.07517527
+      - -32
+    - - -34.86681443
+      - -3.050451
+      - -32
+    - - -24.74873734
+      - -24.74873734
+      - -32
+    - - -3.050451
+      - -34.86681443
+      - -32
+    - - 20.07517527
+      - -28.67032155
+      - -32
+    - - 33.80740392
+      - -9.05866658
+      - -32
+    description: Mid-passage points at r=35, theta=25+40k, z=-32, well beyond one mm from all material.
+  - name: rejectStraightChordPlates
+    state: void
+    points:
+    - - 34.45878422
+      - 6.13124704
+      - -32
+    - - 22.45587054
+      - 26.84648726
+      - -32
+    - - -0.05439454
+      - 34.99995773
+      - -32
+    - - -22.5392078
+      - 26.776559
+      - -32
+    - - -34.47767524
+      - 6.02411072
+      - -32
+    - - -30.28365526
+      - -17.54708592
+      - -32
+    - - -11.91957642
+      - -32.90780604
+      - -32
+    - - 12.0218047
+      - -32.87059798
+      - -32
+    - - 30.3380498
+      - -17.45287182
+      - -32
+    description: Locations on straight LE-to-TE chord midpoints at r=35, z=-32 must be void; the required quadratic
+      camber is separated by more than two mm from these points.
+  - name: centralCavitiesOpen
+    state: void
+    points:
+    - - 0
+      - 0
+      - -62
+    - - 0
+      - 0
+      - -54
+    - - 0
+      - 0
+      - -50
+    - - 0
+      - 0
+      - -14
+    - - 0
+      - 0
+      - -8
+    - - 0
+      - 0
+      - 0
+    - - 0
+      - 0
+      - 32
+    - - 0
+      - 0
+      - 44
+    description: No inlet cap, upstream centerbody, inter-row plug, rotor, shaft or generator. All points are at
+      least two mm from end/hub planes and far from the bore wall.
+  symmetry: []
+  blockout:
+    volume_min: 195000
+    volume_max: 240000
+  export_volume_tolerance_rel: 0.002
+references:
+- path: sources/babyjet-t1-impulse-meridional.svg
+  kind: drawing
+  role: authoritative
+  sha256: e77bf9a89c5728e52392ba8bd197e3415de8344a00f75f1acbeb9b122d162a26
+  units: mm; 4 SVG units/mm
+  revision: T1-PRE-1
+  note: Dimensioned assembly envelopes; part work order limits this body to z=-64..46 and the local hub. The dashed
+    full-length centerbody is not a physical solid.
+- path: sources/babyjet-t1-impulse-velocity-triangles.svg
+  kind: drawing
+  role: illustrative
+  sha256: 388bafbb6633a83e523221f449da4c169553c3c679c3cd31a582f2b556bf45dd
+  units: m/s; mm labels; deg; 10 SVG units/(m/s)
+  revision: T1-PRE-1
+  note: Flow vectors and sign convention only. Never substitute flow angles for nozzle metal angles.
+- path: sources/babyjet-t1-system-and-test-requirements.md
+  kind: text
+  role: authoritative
+  sha256: 968cc7ab31668c70e4e8d65de358e277da72cc482ea6f5d96e5e4977c1986621
+  units: mm, SI operating quantities
+  revision: T1-PRE-1
+  note: Open guarded flow path, fixed nozzle, separate load/rotor, no hardware authorization.
+- path: sources/babyjet_t1_evolution_plan.md
+  kind: text
+  role: authoritative
+  sha256: 666332a3e758526073630655cedb469ede28e0e1b2b9b9a687c76af9d2f2e914
+  units: mm and SI
+  revision: 2026-11-05 review draft
+  note: 'Phase boundaries; build123d primary; assembly initially carries simulations: []. Later qualification decision
+    permits drafting/blockouts only.'
+- path: sources/common-fidelity-trade.md
+  kind: text
+  role: authoritative
+  sha256: 9d5f160ffc0ff409146f0dbfae288b298e27314e23c140b11b17ec7438009f43
+  units: mm, deg; SI flow quantities
+  revision: T1-PRE-1
+  note: Candidate A selection and provisional quadratic/normal-offset family. Analytical results are not CAD or
+    performance qualification.
+- path: sources/operators-v1.json
+  kind: table
+  role: authoritative
+  sha256: eb93f12affa654f2e112015fdf61f16081f6aa2e90399c6f58d7799a03ef7367
+  units: SI; coordinates m, angles rad
+  revision: 1.0.0 / T1-PRE-1
+  note: Frame and IN/S1/S2/S3 station coordinates; future field operators, not geometric blade angles.
+- path: sources/phase3-qualification-decision.md
+  kind: text
+  role: authoritative
+  sha256: 8b80b5902a7e3694ef297b31ea038670ce603f89e993b0c939492ab67b16c002
+  units: SI time; qualitative decision
+  revision: unversioned supplied Phase 3 decision
+  note: Latest conditional GO for drafting and dimensional blockouts; aerodynamic HOLD supersedes earlier progression
+    statements.
+- path: sources/system-definition.md
+  kind: text
+  role: authoritative
+  sha256: 4a5e52dbbfa7a28554dcccb0709040cea58bf2d1d896872c889c09e6206b8c7e
+  units: mm and deg in tables; SI elsewhere
+  revision: T1-PRE-1
+  note: Exact assembly frame, diameters, row stations and paired-flange split; source centerbody is analytical only.
+- path: sources/tooling-qualification.md
+  kind: text
+  role: authoritative
+  sha256: c67de911a1fccc39ae6bf9d1893c76624a14070d968454c90bf309fc11c1d837
+  units: SI; software evidence
+  revision: 2026-11-05 development status
+  note: Software fixtures do not qualify T1 design; no production simulation enabled.
+- path: sources/trade-calculations.json
+  kind: table
+  role: authoritative
+  sha256: 906848250935e11593f1fa2f641aa64a3f298b77718f7012c36f9061d47ee956
+  units: SI; coordinates m, angles rad
+  revision: T1-PRE-1
+  note: Exact Candidate A geometry and provisional_sections.nozzle coefficients, 20 paired samples per anchor and
+    formulas. Multiply lengths by 1000 and angles by 180/pi.
+open_questions:
+- Which flange fastener pattern, retention method, fit and sealing arrangement will be selected? The current flange
+  is unperforated; no qualified seal or downstream-half overlap is implied.
+- Which material, density and manufacturing process will qualify the 1.8 mm nozzle body, 0.9 mm nose, 0.7 mm finite
+  trailing edge and fused roots? No mass, strength, containment or hardware-release claim is available.
+- Will the provisional local diameter-40 hub and 0.5 mm root/casing overlaps survive structural and assembly-interface
+  review, and what actual hub noses, shaft openings or attachment details will replace them if required? Upstream
+  and inter-row cavities remain open until an explicit amendment.
+- Will the provisional common radial LE, zero lean and zero first-vane clock be retained after assembly and aerodynamic
+  review? No independent stagger rotation is permitted in the current blockout.
+- Should the specified nose-to-taper slope break be retained in detailed CAD or replaced by a reviewed blend? The
+  current contract preserves it exactly; smoothing is not silently authorized.
+- The schema cannot directly score cylindrical developed-section curves, angular pitch, normal-thickness law, nose
+  radius, flat developed TE closure, or pre-union overlap depth. These require independent STEP cylindrical extraction
+  plus source/construction inspection; the listed sections and probes are partial checks, and no CAD has yet been
+  supplied.
+- Which reviewed steady low-Mach qualification and bounded transient pilot will replace the infeasible Phase 3N
+  screen using CAD-derived sections? Aerodynamic qualification remains HOLD; assembly simulations must remain empty
+  until the later reviewed amendment and tooling/operator qualification.
+- Which separately guarded external plenum connection and retention/guard arrangement will mate to the open diameter-106/114
+  IN rim? Only the rim interface is frozen here; the plenum and guarding are separate work.

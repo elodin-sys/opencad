@@ -1,0 +1,111 @@
+"""Collect the first selected primary final immediately before ordinary MPI process creation."""
+import hashlib
+import json
+import os
+import re
+import shutil
+import stat
+import struct
+import tempfile
+import time
+from pathlib import Path
+
+
+def require(ok, why):
+    if not ok:
+        raise ValueError(why)
+
+
+def digest(p):
+    h = hashlib.sha256()
+    with p.open("rb") as stream:
+        for block in iter(lambda: stream.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def one(text, key):
+    values = re.findall(r"^\s*" + key + r"\s*=\s*([^%\r\n]+)", text, re.M)
+    require(len(values) == 1, "missing or ambiguous setting " + key)
+    return values[0].strip()
+
+
+def identity(path):
+    s = path.stat(follow_symlinks=False)
+    require(stat.S_ISREG(s.st_mode), "irregular native input " + str(path))
+    return (s.st_dev, s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns)
+
+
+def profile_digest(plan):
+    return hashlib.sha256(json.dumps(plan, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()).hexdigest()
+
+
+def envelope(fields, points):
+    return 20 + 33 * len(fields) + 8 * len(fields) * points
+
+
+def check_header(p, item):
+    fields, points = item["fields"], item["points"]
+    require(p.stat().st_size == envelope(fields, points), "partial or substituted native shape")
+    with p.open("rb") as f:
+        head = struct.unpack("<5i", f.read(20))
+        labels = [f.read(33).split(b"\x00")[0].decode("ascii") for _ in fields]
+    require(head[:3] == (535532, len(fields), points) and labels == fields, "wrong native zone schema")
+
+
+def capture(plan, pin, case, common, argv, destination):
+    require(profile_digest(plan)==pin and len(plan["zones"])==2,"unregistered profile or missing zone")
+    require((common["slot"], common["issue_id"], case.name) == (plan["slot"], plan["issue_id"], plan["case"]), "wrong enrolled occurrence")
+    require(argv == ["mpirun","-np", str(plan["ranks"]), "SU2_CFD","run.cfg"], "unexpected MPI command")
+    require(common["boot_id"] == Path("/proc/sys/kernel/random/boot_id").read_text().strip(), "wrong guest boot")
+    require(json.loads((case/"started.json").read_bytes())["hash"] == plan["solve_key"], "wrong case")
+    require(digest(case.parent/"drive.py") == plan["driver_sha256"], "wrong driver")
+    native = shutil.which("SU2_CFD")
+    require(native and digest(Path(native)) == plan["elf_sha256"], "wrong native ELF")
+    text=(case/"run.cfg").read_text()
+    zones=[v.strip() for v in one(text, "CONFIG_LIST").strip("()").split(",")]
+    require(len(zones)==2 and len(set(zones))==2 and all(re.fullmatch(r"zone_[12](?:_warm)?\.cfg", n) for n in zones), "unexpected two-zone decks")
+    require(one(text,"MULTIZONE")=="YES" and one(text,"RESTART_SOL")=="YES" and one(text,"SOLUTION_FILENAME") in ("initial", "initial.dat"),"not a registered two-zone warm start")
+    mesh=(case/one(text,"MESH_FILENAME")).resolve()
+    require(mesh.is_relative_to(case.parent) and digest(mesh)==plan["mesh_sha256"],"wrong source mesh")
+    members = {"run.cfg":case/"run.cfg", **{n:case/n for n in zones}, **{f"zone{i}.bin":case/f"initial_{i}.dat" for i in range(2)}}
+    stamps={k:identity(v) for k,v in members.items()}
+    for i,q in enumerate(plan["zones"]):check_header(members[f"zone{i}.bin"],q)
+    total=sum(v[2] for v in stamps.values())
+    require(total+4096<=plan["max_bytes"] and shutil.disk_usage(destination.parent).free>=total+plan["reserve_bytes"]+4096, "capture size or free-space boundary")
+    require(not destination.exists() and not destination.is_symlink(), "occupied entrance destination")
+    scratch=Path(tempfile.mkdtemp(prefix=".pending-entrance-",dir=case.parent))
+    try:
+        records={}
+        for name,src in members.items():
+            h=hashlib.sha256()
+            with src.open("rb") as rd,(scratch/name).open("xb") as wr:
+                for block in iter(lambda:rd.read(1<<20),b""):
+                    wr.write(block);h.update(block)
+            records[name]={"sha256":h.hexdigest(),"bytes":stamps[name][2]}
+        require(all(identity(p)==stamps[k] for k,p in members.items()),"entering files changed during copy")
+        require({k:v["sha256"] for k,v in records.items() if k.endswith(".cfg")}==plan["decks"],"changed registered final decks")
+        meta={"schema":"opencad.public-final-entrance/1","profile_sha256":pin,"utc_ns_before_exec":time.time_ns(), "identity":common,"command":argv,"files":records,"mesh_sha256":plan["mesh_sha256"],"solver_sha256":plan["elf_sha256"],"driver_sha256":plan["driver_sha256"],"case":case.name,"solve_key":plan["solve_key"]}
+        (scratch/"manifest.json").write_text(json.dumps(meta,sort_keys=True)+"\n")
+        require(sum(p.stat().st_size for p in scratch.iterdir())<=plan["max_bytes"],"packet limit")
+        scratch.rename(destination)
+    finally:
+        if scratch.exists():shutil.rmtree(scratch)
+
+
+def verify(folder, plan, pin, common, anchor):
+    """Receive only the registered single-entrance packet after normal source and issue authentication."""
+    require(profile_digest(plan)==pin and len(plan["zones"])==2,"unregistered profile")
+    require(digest(folder/"manifest.json")==anchor,"returned manifest differs from externally bound capture")
+    data=json.loads((folder/"manifest.json").read_bytes())
+    members=set(plan["decks"])|{"zone0.bin","zone1.bin"}
+    require(set(x.name for x in folder.iterdir())==members|{"manifest.json"} and set(data["files"])==members,"incomplete or extra packet entries")
+    require(data["schema"]=="opencad.public-final-entrance/1" and data["profile_sha256"]==pin and data["identity"]==common and data["case"]==plan["case"] and data["solve_key"]==plan["solve_key"],"unbound handback")
+    require((common["slot"],common["issue_id"])==(plan["slot"],plan["issue_id"]) and data["command"]==["mpirun","-np",str(plan["ranks"]),"SU2_CFD","run.cfg"],"wrong native occurrence")
+    require(all(data[k]==plan[v] for k,v in [("mesh_sha256","mesh_sha256"),("solver_sha256","elf_sha256"),("driver_sha256","driver_sha256")]),"wrong scientific inputs")
+    require(sum(identity(p)[2] for p in folder.iterdir())<=plan["max_bytes"],"oversize return")
+    for k,m in data["files"].items():
+        p=folder/k
+        require(m=={"bytes":identity(p)[2],"sha256":digest(p)} and m["sha256"]==plan["decks"].get(k,m["sha256"]),"altered member "+k)
+    for i,q in enumerate(plan["zones"]):check_header(folder/f"zone{i}.bin",q)
+    return data
