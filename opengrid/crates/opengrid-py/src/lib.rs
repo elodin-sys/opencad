@@ -1149,7 +1149,7 @@ fn planar_loop_case(
     serde_json::to_string(&case).map_err(value_error)
 }
 
-/// A cascade mesh for the opencad adapter (DS-1): the section mesh with read-only zero-copy views
+/// A cascade mesh for the opencad adapter: the section mesh with read-only zero-copy views
 /// of its points (metres), quads and markers, the blade wall nodes of each side, the SU2 element
 /// counts `su2.run` gates on, the sealed manifest and the three writers.
 #[pyclass(name = "CascadeMesh", frozen, module = "opengrid._opengrid")]
@@ -1429,7 +1429,7 @@ impl PyCascadeMesh {
     }
 }
 
-/// The `OH` mesh of a cut cascade section for the opencad adapter (DS-1, IF-1, IF-4).
+/// The `OH` mesh of a cut cascade section for the opencad adapter (IF-1, IF-4).
 ///
 /// `points` `(n, 2)` (axial, pitchwise), `inlet`, `outlet` and `pitch` are in `unit` (`"mm"` or
 /// `"m"`). `spacing` is the legacy `Spacing` `(wall, hmax, growth, le, inlet)` in millimetres at
@@ -1584,7 +1584,7 @@ fn mesh_cascade(
     })
 }
 
-/// A stacked blade row (M5, M6): the stored record with read-only zero-copy views of its points
+/// A stacked blade row: the stored record with read-only zero-copy views of its points
 /// (metres), VTK hexahedra, patches and span fractions, its quality report, the sealed manifest and
 /// the three writers.
 #[pyclass(name = "RowMesh", frozen, module = "opengrid._opengrid")]
@@ -1838,7 +1838,7 @@ impl PyRowMesh {
     }
 }
 
-/// The endwall options of a row call (order 050 §4), each replacing the spec's own: rotating hub
+/// The endwall options of a row call (ARCHITECTURE.md §7.4), each replacing the spec's own: rotating hub
 /// and casing ranges `[(z0, z1), …]` and the hub-leak strip `(z_end, gap)`, in metres.
 #[derive(Default)]
 struct Endwalls {
@@ -2130,7 +2130,7 @@ fn check_row(mesh: PyRef<'_, PyRowMesh>, profile: Option<&str>) -> PyResult<Stri
     .map_err(value_error)
 }
 
-/// Mesh a machine (`MachineSpec` JSON, M7): every row built and audited, its passage replicated
+/// Mesh a machine (`MachineSpec` JSON): every row built and audited, its passage replicated
 /// into the sector or annulus, the station planes joined by patch pairs. With `output` the mesh
 /// is written there: one SU2 multizone file with its mixing-plane dry run, or one OpenFOAM region
 /// with `cyclicAMI noOrdering` interface pairs and a cell zone per rotating row. Case paths are

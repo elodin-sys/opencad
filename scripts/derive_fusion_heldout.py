@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Build the held-out Fusion 360 Gallery cases (Phase 6) from the frozen selection.
+"""Build the held-out Fusion 360 Gallery cases from the seeded selection.
 
 For each selected joint set two tasks are staged:
 - reconstruction: `fusion-<set>-recon` truth case: body one's STEP is truth; the agent gets renders,

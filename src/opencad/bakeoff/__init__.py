@@ -369,7 +369,7 @@ def write_report(path: Path | None = None) -> Path:
         "",
         "## Assemblies",
         "",
-        "Modelled cells (local backends import the two dataset STEPs and export a 2-solid STEP). Zoo is the frozen placement-only reference.",
+        "Modelled cells (local backends import the two dataset STEPs and export a 2-solid STEP). Zoo is the fixed placement-only reference.",
         "",
         "| case | " + " | ".join(backends) + " |",
         "|" + "---|" * (len(backends) + 1),

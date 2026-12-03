@@ -273,9 +273,9 @@ def _file_rows(files: list[dict[str, Any]]) -> str:
     return "".join(f'<tr><td><a href="{e(f["href"])}" download>{e(f["name"])}</a></td><td>{e(f["kind"])}</td><td class="num">{_mb(f["bytes"])}</td></tr>' for f in files)
 
 
-def _gates(r: Result) -> str:
+def _gates(feedback: dict[str, Any]) -> str:
     rows = []
-    for g in r.feedback.get("gates") or []:
+    for g in feedback.get("gates") or []:
         ok = g.get("ok")
         res = '<span class="pill pass">PASS</span>' if ok else ('<span class="pill fail">FAIL</span>' if ok is False else '<span class="pill na">n/a</span>')
         ev = g.get("evidence") or ""
@@ -372,7 +372,7 @@ def design_page(d: Design, r: Result, tabs: list[tuple[str, Result]], viewer: st
 <details><summary>Design intent</summary><p class="intent">{e(d.intent)}</p></details></div>
 </div><div>
 {fail_note}
-<div class="panel"><h2>Gates</h2>{_gates(r)}</div>
+<div class="panel"><h2>Gates</h2>{_gates(r.feedback)}</div>
 {_bom(d)}
 </div></div></div>"""
     return _page(f"{d.title} ({BACKEND_LABEL.get(r.backend, r.backend)}) · opencad", root, body, built, validation)
@@ -600,24 +600,6 @@ def _series_plot(row: dict[str, Any]) -> str:
 <figcaption>{e(' '.join(notes))}</figcaption></figure>"""
 
 
-def _shadow_panel(shadow: dict[str, Any] | None) -> str:
-    if not shadow:
-        return ""
-    policy = shadow.get("policy") or {}
-    rows = "".join(
-        f"<li><b>{e(row.get('id'))}</b>: {_status(row.get('decision') or 'HOLD')} — {e(row.get('reason') or '')}</li>"
-        for row in shadow.get("performance") or [] if row.get("required")
-    )
-    blockers = (shadow.get("confidence_release") or {}).get("blockers") or []
-    return (
-        '<section class="panel"><h2>Prospective policy shadow</h2>'
-        f'<p>{_status(shadow.get("shadow_decision") or "HOLD")} under {e(policy.get("id") or "unknown")} v{e(policy.get("version"))} '
-        f'({_status(policy.get("status") or "shadow")}); official legacy verdict remains {_status(shadow.get("legacy_verdict") or "not run")}.</p>'
-        f'<ul>{rows}</ul><p class="ev">Confidence-release blockers: {e(", ".join(blockers) or "none")}.</p>'
-        '<p class="ev">Shadow output is prospective and never overwrites the scorecard.</p></section>'
-    )
-
-
 def validation_case_page(case: dict[str, Any], designs: list[Design], built: str) -> str:
     gallery = {d.name: d for d in designs}
     sections = []
@@ -636,7 +618,7 @@ def validation_case_page(case: dict[str, Any], designs: list[Design], built: str
         sections.append(f'<section class="panel"><h2>{e(BACKEND_LABEL.get(run["backend"], run["backend"]))} · {e(run["arm"] or "")} '
                         f'{_status(run["verdict"])}</h2><p class="ev">Solver: {e(run["solver"])}. Scored: {e(run["scored_at"] or "not run")}.</p>'
                         f'{link}{_performance_table(run["rows"])}</section>' + (f'<section class="panel"><h2>Reference and prediction series</h2>{plots}</section>' if plots else "")
-                        + _shadow_panel(run.get("shadow")) + flow)
+                        + flow)
     source = case["source"]
     body = f"""<main class="wrap"><div class="crumbs"><a href="../index.html">← Validation</a></div>
 <div class="head"><h1>{e(case['title'])}</h1><p>{_citation(source)}</p></div>
@@ -648,19 +630,38 @@ An unresolved prediction neither passes nor fails. GCI is the fractional grid co
     return _page(f"{case['title']} · Validation · opencad", "../../", body, built, True)
 
 
-def part_viewer(title: str, glb: str) -> str:
-    return f"""<!doctype html><html><head><meta charset="utf-8"><title>{e(title)}</title>
-<script type="module" src="../../../../assets/model-viewer.min.js"></script>
-<style>html,body{{margin:0;height:100%;background:#eef1f3}}model-viewer{{width:100%;height:100%;--poster-color:#eef1f3}}</style></head>
-<body><model-viewer id="mv" src="{e(glb)}" alt="{e(title)}" camera-controls auto-rotate auto-rotate-delay="1500" rotation-per-second="18deg"
+def _part_scene(title: str, glb: str) -> str:
+    return f"""<model-viewer id="mv" src="{e(glb)}" alt="{e(title)}" camera-controls auto-rotate auto-rotate-delay="1500" rotation-per-second="18deg"
 shadow-intensity="0.7" exposure="1.0" environment-image="neutral" interaction-prompt="none"></model-viewer>
 <script>
 // part GLBs carry no colour; tint them so the solid reads against the background
 document.getElementById('mv').addEventListener('load', e => {{
   for (const m of e.target.model.materials) {{ m.pbrMetallicRoughness.setBaseColorFactor([0.55, 0.63, 0.72, 1]); m.pbrMetallicRoughness.setRoughnessFactor(0.6); }}
 }});
-</script></body></html>
+</script>"""
+
+
+def part_viewer(title: str, glb: str) -> str:
+    return f"""<!doctype html><html><head><meta charset="utf-8"><title>{e(title)}</title>
+<script type="module" src="../../../../assets/model-viewer.min.js"></script>
+<style>html,body{{margin:0;height:100%;background:#eef1f3}}model-viewer{{width:100%;height:100%;--poster-color:#eef1f3}}</style></head>
+<body>{_part_scene(title, glb)}</body></html>
 """
+
+
+def part_handoff(title: str, glb: str | None, feedback: dict[str, Any]) -> str:
+    """Portable review in the handoff folder, using the same scene and gate rows as the site."""
+    summary = feedback["summary"]
+    verdict = "PASS" if feedback["ok"] else "FAIL"
+    viewer_script = '<script type="module" src="model-viewer.min.js"></script>' if glb else ""
+    scene = _part_scene(title, glb) if glb else "<p>The export produced no GLB for this run.</p>"
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>{e(title)} · CAD handoff</title>
+{viewer_script}<style>{CSS}
+model-viewer{{width:100%;height:60vh;background:#eef1f3;border-radius:12px;--poster-color:#eef1f3}}
+</style></head><body><main class="wrap"><header class="head"><h1>{e(title)}</h1>
+<p><strong>{verdict}</strong> · {e(summary["pass"])} passed, {e(summary["fail"])} failed, {e(summary["not_applicable"])} not applicable</p>
+</header>{scene}<section class="panel"><h2>Gates</h2>{_gates(feedback)}</section></main></body></html>"""
 
 
 def redirect(url: str) -> str:

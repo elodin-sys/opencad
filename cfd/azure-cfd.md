@@ -8,11 +8,7 @@ failure diagnostics. An unavailable worker leaves the study on hold.
 Set `OPENCAD_REMOTE` to the approved 368-core Azure runner or pass `--hosts`. Select a worker image
 by immutable registry digest using `azure_worker_image` or `OPENCAD_AZURE_SU2_WORKER_IMAGE`,
 `OPENCAD_AZURE_OPENFOAM_WORKER_IMAGE`, or `OPENCAD_AZURE_OPENFOAM_SLIDING_WORKER_IMAGE`. Set
-`azure_diagnostic_seconds` to the registered limit (1–900 seconds). A longer standalone study
-sets `azure_run_seconds` and `azure_run_registration`; the latter must name exactly one
-prospective `truth/calibration-log.yaml` entry with the same machine, a sufficient
-`max_seconds`, and `max_vm_hours`. The dispatcher also checks the generated campaign ledger's
-remaining balance. Full public validation still uses its separately enrolled campaign owners.
+`azure_run_seconds` to the run's time limit in seconds.
 `--dry-run` lists the planned levels without generating a mesh or allocating a VM.
 
 The worker recipe is `docker/cfd-worker/Dockerfile`. Build it for linux/amd64 from the same source
@@ -37,7 +33,6 @@ contains the file name, SHA-256 and size from that archive receipt. The VM verif
 bytes before dispatch. Delete retained blobs once no active evidence manifest references their
 digests.
 
-Before using the worker for a long run, exercise the normal launcher with an authorized bounded
-pilot. Check that the entrypoint exposes 368 usable CPUs, the short physical diagnostic succeeds,
-the exact receipt returns, and the owned Azure resources are gone. Also check one stopped or
-failed diagnostic. Storage placement does not alter compute approvals or time limits.
+Before using the worker for a long run, exercise the normal launcher with a short pilot. Check that
+the entrypoint exposes 368 usable CPUs, the short physical diagnostic succeeds, the exact receipt
+returns, and the owned Azure resources are gone. Also check one stopped or failed diagnostic.

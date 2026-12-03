@@ -1,7 +1,7 @@
-//! The planar-loop authority (DS-1, M4): a closed blade section polyline cut from a placed CAD body
+//! The planar-loop authority (D43): a closed blade section polyline cut from a placed CAD body
 //! (as `opencad.sim.su2.cascade_section` cuts it), in metres in the section plane's (axial,
 //! pitchwise) frame, with its translation pitch, inlet flow direction and provenance; and the rule
-//! that finds its leading and trailing edges (`docs/m4-planar-loop.md`).
+//! that finds its leading and trailing edges (ARCHITECTURE.md §7.1).
 //!
 //! The edge rule (`planar-loop-edges/1`):
 //! 1. Anchors: the most upstream and most downstream vertices along the inlet flow direction (the
@@ -127,8 +127,8 @@ pub struct LoopLandmarks {
     pub counterclockwise: bool,
     /// Edge window half-width (metres of arclength).
     pub window_m: f64,
-    /// Most upstream and most downstream vertices along the inlet flow: the legacy
-    /// `split_profile` LE and TE, and the rule's anchors.
+    /// Most upstream and most downstream vertices along the inlet flow (the axial extremes): the
+    /// rule's anchors.
     pub flow_extremes: [usize; 2],
     pub leading_edge: EdgeLandmark,
     pub trailing_edge: EdgeLandmark,

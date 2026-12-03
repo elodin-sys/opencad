@@ -1,21 +1,18 @@
-# Order-028 frozen sections (fixtures of the `OH` template tests)
+# Stored sections for the `OH` template tests
 
-Byte-for-byte copies from the order-028 design spike; they contain no truth outputs. The
-order-029 parity arrays of four sections were retired by order 030 once the golden-hash tests
-(`tests/fixtures/devset-golden.json`) pinned the template; they remain in
-`results/_spikes/opengrid/028-oh-design-spike/reference/`.
+Self-contained copies of two sections fixed before any mesh was generated; they contain no truth
+outputs. The template's output itself is pinned by the development-set golden hashes
+(`tests/fixtures/devset-golden.json`).
 
-`s35r-tip-notch/` freezes the Stage 35 rotor tip section used for the re-entrant wedge test:
-`loop.npy` is `028-oh-design-spike/sections/s35r-tip.loop.npy` (the stored section at span 1.0 of
-`cases/stage-35/rotor.json`, SHA-256 `be2c6458…7d`), and `section.json` its LE index, pitch,
-stations and chord from `028-oh-design-spike/sections/sections.json`.
+`s35r-tip-notch/` holds the Stage 35 rotor tip section used for the re-entrant wedge test:
+`loop.npy` is the stored section at span 1.0 of `cases/stage-35/rotor.json` (SHA-256
+`be2c6458…7d`), and `section.json` its LE index, pitch, stations and chord.
 
-`syn-camber/` is the cambered vane frozen by the spike before any mesh: `definition.json` is
-`028-oh-design-spike/sections/syn-camber.json` (definition SHA-256 `f49acda7…57546`), and
-`loop.npy` its dense 16,385-point sampling `028-oh-design-spike/sections/syn-camber.loop.npy`,
-against which the sealed authority `cases/synthetic-cascade/camber-case.json` is checked.
+`syn-camber/` is the cambered synthetic vane: `definition.json` (definition SHA-256
+`f49acda7…57546`) and `loop.npy`, its dense 16,385-point sampling, against which the sealed
+authority `cases/synthetic-cascade/camber-case.json` is checked.
 
-SHA-256 of the copies:
+SHA-256 of the files:
 
 ```
 a7e58b712d70a342adddf4cee8c14f3dd3b587cb274d54f238cb0f8b5469ef13  s35r-tip-notch/loop.npy

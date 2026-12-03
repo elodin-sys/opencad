@@ -188,7 +188,7 @@ pub struct BladeFidelity {
     pub chordal_p95_m: f64,
     /// max(0.1 % chord, 0.1 × the blade first layer).
     pub chordal_threshold_m: f64,
-    /// The legacy 0.1 mm screen value: the larger of the node and chordal maxima.
+    /// The 0.1 mm screen value: the larger of the node and chordal maxima.
     pub legacy_screen_m: f64,
     /// Largest |v − η| of the projected feet (the span parameter's offset from the surface).
     pub span_offset_max: f64,

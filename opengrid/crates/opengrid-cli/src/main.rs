@@ -2,7 +2,6 @@ mod bench;
 mod devset;
 mod devset3d;
 mod devset_gap;
-mod ledger;
 mod machine;
 mod native;
 mod repeat_output;
@@ -316,7 +315,7 @@ enum Command {
         #[arg(long)]
         bulk_evidence: bool,
     },
-    /// Mesh the clearance development set (`cases/devset-gap.toml`, M6): every row's declared tip
+    /// Mesh the clearance development set (`cases/devset-gap.toml`): every row's declared tip
     /// or hub gap in both configurations at factor 1 and on its ladders, every native format, each
     /// profile's native oracle, one table with order 050's columns.
     #[command(name = "devset-gap")]
@@ -351,7 +350,7 @@ enum Command {
         #[arg(long)]
         bulk_evidence: bool,
     },
-    /// Mesh a machine (`MachineSpec`, M7): every row built and audited, its passage replicated
+    /// Mesh a machine (`MachineSpec`): every row built and audited, its passage replicated
     /// into the sector or annulus, the station planes joined by patch pairs; one SU2 multizone
     /// file with its mixing-plane dry run, or one OpenFOAM region with `cyclicAMI` interface pairs
     /// and a cell zone per rotating row. Writes `machine.json`, the audits and the mesh.
@@ -391,7 +390,7 @@ enum Command {
         #[arg(long, default_value_t = 0, allow_hyphen_values = true)]
         start: i64,
     },
-    /// Mesh the machine development set (`cases/devset-machine.toml`, M7) at its levels, each
+    /// Mesh the machine development set (`cases/devset-machine.toml`) at its levels, each
     /// machine with its native oracle.
     #[command(name = "devset-machine")]
     DevsetMachine {
@@ -414,7 +413,7 @@ enum Command {
         #[arg(long, default_value_t = 1500)]
         timeout_s: u64,
     },
-    /// Mesh the benchtop development set (`cases/devset-benchtop.toml`, M8): BabyJet's and
+    /// Mesh the benchtop development set (`cases/devset-benchtop.toml`): BabyJet's and
     /// BabyJet-T1's rows at opencad's adapter law on their ladders, then both machines as the
     /// full annulus at their levels, each mesh with its native oracle.
     #[command(name = "devset-benchtop")]
@@ -650,7 +649,7 @@ enum BenchCommand {
     Run {
         #[arg(long, default_value = "bench/fixtures.toml")]
         suite: PathBuf,
-        #[arg(long, default_value = "../results/_spikes/opengrid/bench")]
+        #[arg(long)]
         output_root: PathBuf,
         #[arg(long)]
         order: String,
@@ -688,9 +687,9 @@ enum BenchCommand {
         /// With --accept, accept only this fixture (repeatable).
         #[arg(long = "fixture")]
         fixtures: Vec<String>,
-        /// Reset the drift reference when accepting the first run of a milestone.
+        /// With --accept, also make the accepted run the entry baseline (the drift reference).
         #[arg(long)]
-        milestone_entry: bool,
+        reset_entry: bool,
         #[arg(long)]
         order: Option<String>,
         #[arg(long)]
@@ -698,7 +697,7 @@ enum BenchCommand {
         #[arg(long)]
         date: Option<String>,
     },
-    /// Render one attached run's medians beside the accepted rates (the cost ledger is `ledger`).
+    /// Render one attached run's medians beside the accepted rates.
     Report {
         #[arg(long)]
         run: PathBuf,
@@ -709,22 +708,9 @@ enum BenchCommand {
         #[arg(long)]
         html: PathBuf,
     },
-    /// Write the cost ledger (`docs/performance.md` and its HTML page) from `bench/` alone: the
-    /// baseline history, the fixture list and the milestone table, M1–M10.
-    Ledger {
-        #[arg(long, default_value = "bench/baseline.json")]
-        baseline: PathBuf,
-        #[arg(long, default_value = "bench/fixtures.toml")]
-        suite: PathBuf,
-        #[arg(long, default_value = "bench/milestones.toml")]
-        milestones: PathBuf,
-        #[arg(long, default_value = "docs/performance.md")]
-        markdown: PathBuf,
-        #[arg(long, default_value = "docs/performance.html")]
-        html: PathBuf,
-    },
-    /// Point a fixture's milestone entry at one of its accepted runs, recording why.
-    MilestoneEntry {
+    /// Point a fixture's entry baseline (the drift reference) at one of its accepted runs,
+    /// recording why.
+    SetEntry {
         #[arg(long)]
         fixture: String,
         #[arg(long)]
@@ -1420,7 +1406,7 @@ fn execute(cli: Cli) -> Result<i32, Box<dyn std::error::Error>> {
                 output,
                 accept,
                 fixtures,
-                milestone_entry,
+                reset_entry,
                 order,
                 reason,
                 date,
@@ -1432,7 +1418,7 @@ fn execute(cli: Cli) -> Result<i32, Box<dyn std::error::Error>> {
                     baseline_path: &baseline,
                     accept,
                     accept_fixtures: &fixtures,
-                    reset_milestone_entry: milestone_entry,
+                    reset_entry,
                     order: order.as_deref(),
                     reason: reason.as_deref(),
                     date: date.as_deref(),
@@ -1454,21 +1440,7 @@ fn execute(cli: Cli) -> Result<i32, Box<dyn std::error::Error>> {
                 bench::report(&run, &baseline, &markdown, &html)?;
                 Ok(0)
             }
-            BenchCommand::Ledger {
-                baseline,
-                suite,
-                milestones,
-                markdown,
-                html,
-            } => {
-                let ids = ledger::ledger(&baseline, &suite, &milestones, &markdown, &html)?;
-                println!(
-                    "{}",
-                    serde_json::json!({"markdown": markdown, "html": html, "milestones": ids})
-                );
-                Ok(0)
-            }
-            BenchCommand::MilestoneEntry {
+            BenchCommand::SetEntry {
                 fixture,
                 run_sha256,
                 baseline,
@@ -1476,19 +1448,13 @@ fn execute(cli: Cli) -> Result<i32, Box<dyn std::error::Error>> {
                 reason,
                 date,
             } => {
-                let classes = bench::set_milestone_entry(
-                    &baseline,
-                    &fixture,
-                    &run_sha256,
-                    &order,
-                    &reason,
-                    &date,
-                )?;
+                let classes =
+                    bench::set_entry(&baseline, &fixture, &run_sha256, &order, &reason, &date)?;
                 println!(
                     "{}",
                     serde_json::to_string_pretty(&serde_json::json!({
                         "fixture": fixture,
-                        "milestone_entry_run_sha256": run_sha256,
+                        "entry_run_sha256": run_sha256,
                         "machine_classes": classes,
                     }))?
                 );
@@ -1722,7 +1688,7 @@ mod tests {
         }
     }
 
-    /// `docs/api.md` has one `### \`opengrid <verb>\`` entry per subcommand, nested ones
+    /// `ARCHITECTURE.md` §12 has one `### \`opengrid <verb>\`` entry per subcommand, nested ones
     /// included, and none for a verb the CLI does not have.
     #[test]
     fn every_verb_is_documented() {
@@ -1730,7 +1696,7 @@ mod tests {
         let mut cli = Vec::new();
         verbs(&Cli::command(), "opengrid", &mut cli);
         let api =
-            fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/api.md"))
+            fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ARCHITECTURE.md"))
                 .unwrap();
         let documented: Vec<String> = api
             .lines()

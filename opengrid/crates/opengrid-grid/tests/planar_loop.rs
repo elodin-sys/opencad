@@ -1,4 +1,5 @@
-//! The planar-loop authority through the `OH` intake: the frozen LS-89 legacy loop (order 039).
+//! The planar-loop authority through the `OH` intake: the stored LS-89 cut loop
+//! (`tests/fixtures/ls-89-legacy-loop`).
 
 mod common;
 
@@ -17,7 +18,7 @@ fn read(name: &str) -> String {
 }
 
 #[test]
-fn the_frozen_loop_is_its_sealed_cut_and_meshes_with_its_edges() {
+fn the_stored_loop_is_its_sealed_cut_and_meshes_with_its_edges() {
     let case = PlanarLoop::from_json(&read("loop.json")).unwrap();
     case.validate().unwrap();
     case.verify_semantic_hash().unwrap();

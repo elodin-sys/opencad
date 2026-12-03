@@ -398,11 +398,15 @@ placements = {
 
 
 @CONTAINER
-def test_mrf_case_runs_and_balances_mass(tmp_path):
+def test_mrf_case_runs_and_balances_mass(tmp_path, monkeypatch):
     from build123d import Align, Axis, Box, Cylinder, Pos, export_step
 
     from opencad.assembly import domains, simulate, verify
     from opencad.backends.registry import set_backend
+    from opencad.sim import azure_cfd
+
+    # The pipeline dispatches CFD to the managed Azure worker, whose guest runs this same adapter; here the local container stands in.
+    monkeypatch.setattr(azure_cfd, "dispatch", lambda s, obs, geom, cases: simulate.adapter(s.solver).run(s, obs, geom, cases))
 
     set_backend("build123d")
     part_dir = tmp_path / "parts" / "t-mixer"

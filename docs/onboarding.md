@@ -54,6 +54,6 @@ For a first hands-on exercise, run these two tests from the repository root afte
 .venv/bin/python -m pytest -q tests/test_assembly_kinematics.py::test_crank_slider_stroke_matches_the_offset_formula
 ```
 
-The architecture guide and the OpenGrid readme are the current map for a failed simulation. Historical failure-reproduction exercises lived in the spike archive and are no longer in the tree. [Architecture](../ARCHITECTURE.md) · [OpenGrid](../opengrid/README.md)
+For a failed simulation, start with the architecture guide and the OpenGrid readme. The architecture guide also lists what the turbomachinery CFD stack has and has not shown. [Architecture](../ARCHITECTURE.md) · [Open CFD items](../ARCHITECTURE.md#future-cfd-campaign) · [OpenGrid](../opengrid/README.md)
 
 Before changing a design, read the working rules. Geometry corrections go through a worker with a written note, so the resulting model can be checked again. Benchmark answer files are reserved for the scorer. The architecture guide maps the rest of the system when you need to go deeper. [Working rules](../AGENTS.md) · [Architecture](../ARCHITECTURE.md)

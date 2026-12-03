@@ -19,7 +19,7 @@ def specimen(tmp_path):
                               results_dir=tmp_path / "results", contract_path=contract_path)
     geometry = SimpleNamespace(actx=context, contract=contract, step=lambda _: step, part_contract=lambda _: None)
     settings = {"azure_worker_image": "example/cfd@sha256:" + "a" * 64,
-                "remote": "azure:eastus:Standard_HB368rs_v5", "azure_diagnostic_seconds": 60}
+                "remote": "azure:eastus:Standard_HB368rs_v5", "azure_run_seconds": 60}
     sim = SimpleNamespace(id="cfd", solver="openfoam", settings=settings, cases=["test"],
                           levels=lambda: [SimpleNamespace(label="1")],
                           model_dump=lambda **_: {"settings": settings.copy()})
@@ -153,20 +153,11 @@ def test_guest_reconstructs_the_real_study_recipe_and_checks_input_hashes(tmp_pa
         azure_cfd.execute(tmp_path, request)
 
 
-def test_long_runs_need_one_matching_registration_and_campaign_headroom(monkeypatch):
-    import yaml
-
-    claim = {"id": "r37-test", "machine": "rotor-37", "max_seconds": 7200, "max_vm_hours": 1.25}
-    monkeypatch.setattr(yaml, "safe_load", lambda _: {"entries": [{"azure_run_registration": claim}]})
-    monkeypatch.setattr(azure_cfd, "_campaign_hours", lambda machine: 2.0)
-    settings = {"azure_run_seconds": 3000, "azure_run_registration": "r37-test"}
-    assert azure_cfd.registered_run_seconds(settings, "rotor-37") == 3000
-    with pytest.raises(ValueError, match="registered machine"):
-        azure_cfd.registered_run_seconds(settings, "stage-35")
-    with pytest.raises(ValueError, match="VM-hour"):
-        azure_cfd.registered_run_seconds({**settings, "azure_run_seconds": 3601}, "rotor-37")
-    with pytest.raises(ValueError, match="Choose"):
-        azure_cfd.registered_run_seconds({**settings, "azure_diagnostic_seconds": 60}, "rotor-37")
+def test_a_run_states_its_own_positive_time_limit():
+    assert azure_cfd.run_seconds({"azure_run_seconds": 7200}) == 7200
+    for settings in ({}, {"azure_run_seconds": 0}, {"azure_run_seconds": 60.5}, {"azure_run_seconds": "60"}):
+        with pytest.raises(ValueError, match="azure_run_seconds"):
+            azure_cfd.run_seconds(settings)
 
 
 def test_nonfinite_values_are_explicitly_removed_from_json_receipts():

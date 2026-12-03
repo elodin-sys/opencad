@@ -1,4 +1,4 @@
-//! The 3-D development set as a product command (WA-15, M5): every row of `cases/devset-3d.toml`
+//! The 3-D development set as a product command (WA-15): every row of `cases/devset-3d.toml`
 //! in both configurations at factor 1 and on its ladders (D47), through the stacked-row pipeline,
 //! written in every native format and judged by its profile's native oracle (`openfoam`: the
 //! literal stock `checkMesh` verdict; `su2`: the SU2 8.5 dry run, D31), in one table with counts
@@ -70,7 +70,7 @@ pub struct Entry {
 }
 
 /// The unit of a set's `[spacing]`: each row's reference chord (the development-set law), or
-/// metres (a law stated absolutely, as opencad's DS-2 adapter states it for the benchtop rows).
+/// metres (a law stated absolutely, as opencad's rotor adapter states it for the benchtop rows).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum LawUnit {
@@ -82,7 +82,7 @@ pub enum LawUnit {
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub struct Devset3d {
     pub schema_version: u32,
-    /// How every row treats its declared clearance (`excluded` unless stated: the M5 set).
+    /// How every row treats its declared clearance (`excluded` unless stated: the plain stacked rows).
     #[serde(default = "excluded")]
     pub clearance: ClearanceTreatment,
     #[serde(default)]
@@ -1083,7 +1083,7 @@ mod tests {
         if std::env::var("OPENGRID_WRITE_GOLDEN").as_deref() == Ok("1") {
             let golden = serde_json::json!({
                 "schema_version": 1,
-                "note": "Stacked rows of cases/devset-3d.toml at factor 0.5 through the product path (spec, StackParams::from_spec, plan, build, RowMesh): semantic hashes with coordinates at 1e-12 chord (AR-8) and, for the writing platform, the raw SHA-256 of the points' bits, which debug and release builds both reproduce (opengrid_geom::sin_cos). Re-sealed by order 055: at this factor Rotor 37's outlet law carries the endwall marks of its 7.2 degree hub break; LSRR S1 has no meridian break and is unchanged. Regenerate with OPENGRID_WRITE_GOLDEN=1 cargo test --release -p opengrid-cli golden_hashes_of_the_stacked_rows.",
+                "note": "Stacked rows of cases/devset-3d.toml at factor 0.5 through the product path (spec, StackParams::from_spec, plan, build, RowMesh): semantic hashes with coordinates at 1e-12 chord (AR-8) and, for the writing platform, the raw SHA-256 of the points' bits, which debug and release builds both reproduce (opengrid_geom::sin_cos). Regenerate with OPENGRID_WRITE_GOLDEN=1 cargo test --release -p opengrid-cli golden_hashes_of_the_stacked_rows.",
                 "rows": rows,
             });
             fs::write(&path, serde_json::to_string_pretty(&golden).unwrap() + "\n").unwrap();

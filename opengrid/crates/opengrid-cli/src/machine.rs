@@ -1,4 +1,4 @@
-//! Machines (M7, D69/D72): `mesh-machine` runs a `MachineSpec` through the machine pipeline and
+//! Machines (D69/D72): `mesh-machine` runs a `MachineSpec` through the machine pipeline and
 //! writes its record (`machine.json`), the rows' and the composed audits and the mesh, then
 //! optionally the profile's native oracle on the written mesh; `replicate` copies one stored
 //! row's passage and times it; `devset-machine` meshes the machine development set

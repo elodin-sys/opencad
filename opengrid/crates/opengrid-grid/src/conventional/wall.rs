@@ -1,4 +1,4 @@
-//! Counterclockwise wall loop from the LE, landmarks and evaluation (order-028 §0, §2).
+//! Counterclockwise wall loop from the LE, landmarks and evaluation (ARCHITECTURE.md §7.2).
 
 use super::OhError;
 use super::section::OhSection;

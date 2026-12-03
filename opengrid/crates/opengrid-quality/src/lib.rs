@@ -475,7 +475,7 @@ impl GateResult {
     }
 }
 
-/// Closure, single-region and patch-ownership rows (GUIDE §5.3).
+/// Closure, single-region and patch-ownership rows (ARCHITECTURE.md §5.3).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct TopologyAudit {
     pub open_cells: usize,
@@ -754,7 +754,7 @@ pub struct SectionQualityReport {
     /// Without an opted-in source-deviation measurement, every unavailable value says why.
     pub facet_sagitta_over_first_cell: FacetSagittaReport,
     /// In-plane adjacent-cell area ratio, the bulk apart from the ring's wall-normal neighbours
-    /// (a reported target, order 040).
+    /// (a reported target, D42).
     pub adjacent_cell_ratio: AdjacentCellRatio,
     /// The D32 record of the wall spacing under `openfoam` (the template's check on the built
     /// wall nodes); `None` under `su2` or without a `blade` boundary.
@@ -3098,7 +3098,7 @@ mod tests {
         );
         assert!(aspect_ratio_caps(1, 0.001).is_err());
 
-        // GUIDE §5.3 closed forms of the orthogonal-cell determinant.
+        // ARCHITECTURE.md §5.3 closed forms of the orthogonal-cell determinant.
         for ratio in [1.0, 3.5, 87.0, 400.0] {
             let interior = [(0, 1.0), (0, 1.0), (1, ratio), (1, ratio)];
             assert_relative_eq!(

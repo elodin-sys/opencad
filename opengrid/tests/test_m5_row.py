@@ -1,4 +1,4 @@
-"""The stacked blade row through the Python API (M5, order 045): zero-copy owner-backed views, the
+"""The stacked blade row through the Python API (ARCHITECTURE.md §7.3): zero-copy owner-backed views, the
 manifest of subject `row`, the stage telemetry with `py_boundary`, and the fail-closed refusals."""
 
 from __future__ import annotations

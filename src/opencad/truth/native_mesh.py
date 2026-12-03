@@ -1,4 +1,4 @@
-"""Scorer evidence `independent_native_mesh` (OpenGrid GUIDE D59).
+"""Scorer evidence `independent_native_mesh` (opengrid/ARCHITECTURE.md §10, D59).
 
 A finished solve's mesh is independent native evidence only when it was produced by OpenGrid, written natively in the
 scoring solver's own format with no conversion, matched by SHA-256 to the run's MeshProvenance, and passes that

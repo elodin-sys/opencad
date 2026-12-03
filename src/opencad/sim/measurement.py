@@ -777,6 +777,46 @@ def audit_stage_conservation(repo: Path) -> Path:
     return out
 
 
+def check_records(results: Path) -> dict[str, Any]:
+    """Whether every operator record under `results/measurement` is complete, carries its registered operator's current
+    hash, and still binds the solution files it reduced: `{value, reason, detail}`."""
+    records = []
+    for path in sorted((results / "measurement").glob("*.json")):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if data.get("operator"):
+            records.append((path, data))
+    if not records:
+        return {"value": False, "reason": "no_operator_record", "detail": f"no operator record under {results / 'measurement'}"}
+
+    def sha256(path: Path) -> str:
+        with path.open("rb") as stream:
+            return hashlib.file_digest(stream, "sha256").hexdigest()
+
+    problems = []
+    for path, data in records:
+        op = data["operator"]
+        registered = OPERATORS.get(f"{op.get('id')}@{op.get('version')}")
+        if not op.get("complete"):
+            problems.append(f"{op.get('id')}: incomplete ({'; '.join(op.get('missing') or [])})")
+        if registered is None or registered.hash != op.get("hash"):
+            problems.append(f"{op.get('id')}: not the registered operator's current hash")
+        bound = data.get("solution_files") or {}
+        if registered == ROTOR37_RAKE:
+            coordinates = {results / "sim/rotorRans" / f"level-{row.get('level')}" / "points.npy" for row in data.get("rows") or []}
+            pinned = {Path(p).resolve() for p in bound}
+            missing = [p.parent.name for p in coordinates if p.resolve() not in pinned]
+            if missing:
+                problems.append(f"{op['id']}: missing station-coordinate binding for {', '.join(sorted(missing))}")
+        stale = [f for f, h in bound.items() if not Path(f).is_file() or sha256(Path(f)) != h]
+        if stale:
+            problems.append(f"{op.get('id')}: {len(stale)} bound solution file(s) changed since the reduction")
+        if not data.get("rows"):
+            problems.append(f"{op.get('id')}: no reduction rows in {path.name}")
+    if problems:
+        return {"value": False, "reason": "operator_not_exact", "detail": problems}
+    return {"value": True, "reason": None, "detail": [d["operator"]["id"] for _, d in records]}
+
+
 def audit(repo: Path) -> list[Path]:
     return [
         audit_ls89(repo),

@@ -1,11 +1,15 @@
 import json
 import os
+import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
 from opencad.codex import thread_settings
 from opencad.worker.codex_backend import dispatch
+
+WORKFLOW_LAUNCHER = Path(__file__).resolve().parents[1] / ".agents/skills/codex-worker/scripts/run_workflow.py"
 
 
 def rollout(home, thread_id, model, effort):
@@ -135,3 +139,57 @@ def test_resume_without_a_readable_prior_turn_delegates_to_native_resume(worker,
     chosen, _, result = invoke(resume="remote-worker", model="fresh-override")
     assert chosen == {}
     assert result.thread_id == "remote-worker"
+
+
+def test_workflow_launcher_uses_the_active_turn_despite_ambient_overrides(worker, monkeypatch):
+    home, _ = worker
+    overrides = {
+        "CODEX_THREAD_ID": "coordinator",
+        "CODEX_MODEL": "ambient-model",
+        "CODEX_REASONING_EFFORT": "low",
+        "OPENCAD_MODEL": "global-model",
+        "OPENCAD_MODEL_DRAFT": "role-model",
+        "OPENCAD_CODEX_EFFORT": "max",
+        "OPENCAD_CODEX_EFFORT_DRAFT": "minimal",
+        "OPENCAD_WORKER": "cursor",
+        "OPENCAD_CODEX_NO_FALLBACK": "0",
+    }
+    for key, value in overrides.items():
+        monkeypatch.setenv(key, value)
+
+    probe = """
+import json
+import os
+from opencad.worker import profiles, selected_backend
+
+draft = profiles.profile("draft")
+print(json.dumps([
+    selected_backend(), os.environ["OPENCAD_CODEX_NO_FALLBACK"], draft.model, draft.codex_effort,
+    os.environ["CODEX_MODEL"], os.environ["CODEX_REASONING_EFFORT"],
+]))
+"""
+    for model, effort in [("gpt-6.2-astra", "ultra"), ("gpt-6.2-sol", "high")]:
+        rollout(home, "coordinator", model, effort)
+        result = subprocess.run(
+            [sys.executable, str(WORKFLOW_LAUNCHER), "-c", probe],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        assert json.loads(result.stdout) == ["codex", "1", "inherit", None, model, effort]
+
+    assert {key: os.environ[key] for key in overrides} == overrides
+
+
+def test_workflow_launcher_reports_missing_chat_settings_before_running(worker):
+    result = subprocess.run(
+        [sys.executable, str(WORKFLOW_LAUNCHER), "-c", "print('child ran')"],
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert result.returncode == 1
+    assert result.stdout == ""
+    assert "Could not read the active Codex turn's model and reasoning effort" in result.stderr

@@ -19,8 +19,8 @@ Treat the text after `/create-cad` as the design argument.
    python-env, `OPENCAD_PRISM_PYTHON` relocates it). A preflight
    failure stops the run — do not spend Zoo credits (account exhausted). `codex --version`
    only matters with `--worker codex`.
-3. Reject `..`, absolute paths outside this repository, and anything that would write
-   outside `designs/`, `parts/`, or `results/`.
+3. Resolve the design inside this repository and reject `..` in the design argument. CAD outputs belong under
+   `parts/` and `results/`. The gallery build writes to the repository's `_site/` directory.
 
 ## Missing design
 
@@ -48,6 +48,7 @@ initializer, which decides whether the goal is a part or a machine, and stop:
 3. A contract error the built machine exposes (a seat the parts cannot reach, an unmeasurable observable, a ladder that needs
    another level) goes back as `python -m opencad assembly drive <name> --amend <evidence.md>`, without `--stop-after`: one
    drafter turn, re-publish, re-place from `assemble`.
+4. After reviewing the finished assembly handoff, complete the [design gallery](#refresh-the-design-gallery) step once for the machine.
 
 ## Preconditions
 
@@ -115,7 +116,7 @@ with its source in `parts/<backend>/<asm>/parts/<leaf>/` and contract in `design
   probes, KCL/STEP/STL agreement, deviation vs reference when one exists.
 - `edit.json` — parameter edit tests and baseline re-export hash.
 - `gate_feedback.json` — the 12 gates with evidence paths, tiers, and the retry record.
-- `report.html`, `report.md`, `contact-sheet.png`, `handoff/` (STEP, STL, GLB,
+- `report.html`, `report.md`, `contact-sheet.png`, `handoff/` (STEP, STL, GLB, `viewer.html`,
   `properties.json`, `faces.json`, `provenance.json`).
 
 ## QA review
@@ -125,6 +126,32 @@ execute it: every gate is re-read from its evidence path, never inferred from `o
 at least one headline value is recomputed independently; open `view-all.png` and
 `view-symmetry.png` and record per-view findings (each quarter and the underside); optional-feature
 omissions and worker open questions are surfaced.
+
+## Refresh the design gallery
+
+After QA, refresh the gallery for every completed build, rerun or correction with a current handoff, including failing
+verdicts. The part handoff contains `viewer.html` with its GLB and gate results. The assembly motion viewer is
+`handoff/assembly.html`. To restore missing handoff HTML when the local stage evidence is available, run
+`python -m opencad report designs/<name> --backend <backend>` for a part or
+`python -m opencad assembly stage-run <name> report --backend <backend>` for a machine. In Codex, use the workflow
+launcher for these report commands. A clean checkout can rebuild the gallery directly from the handoff GLB and gate feedback.
+
+Run the [site builder](../../../src/opencad/site/__main__.py) from the repository root after the final handoff is ready.
+
+```bash
+.venv/bin/python -m opencad.site build --out _site --require-review <name> <backend> > results/_logs/<name>-site.log 2>&1
+```
+
+Use the assembly name once its lanes finish, including when a leaf handoff changes. Confirm the build and its checks
+succeed. Follow the gallery card and backend tab to `_site/d/<name>/<backend>/index.html`.
+For browser review, serve `_site` over local HTTP so the viewer can load its GLB. Verify the model, current gate
+results and linked downloads there. A failed handoff with only an STL still gets a scored page. Report the missing
+GLB. Assemblies list their printable parts on the machine page. For a hidden design or a result with no publishable
+mesh, rebuild with `--out _site` alone to clear any previous listing for that backend. [Gallery settings](../../../site/designs.yaml)
+
+Return the handoff viewer and, for listed designs, the verified local gallery page. Report a failed gallery build
+alongside the CAD verdict. The Pages workflow builds from versioned design specs, gate feedback and handoff files
+and deploys from `main`. Describe a local rebuild as a local preview until deployment is confirmed. [Pages workflow](../../../.github/workflows/deploy-site.yml)
 
 ## Finish
 

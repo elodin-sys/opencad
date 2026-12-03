@@ -66,6 +66,9 @@ count=d/"calls"; i=1+int(count.read_text() if count.exists() else 0); count.writ
 f=(d/"input-mode").read_text()
 csv='"Time_Iter","Outer_Iter","Inner_Iter"\\n'+''.join(f'0,{j},0\\n' for j in range(4))
 if (d/"monitors.csv").exists(): csv=(d/"monitors.csv").read_text()
+if (d/"flow-slope").exists():
+    q=float(re.search(r"outlet, STATIC_PRESSURE_1D, ([0-9.eE+-]+)",text).group(1)); m=1-1e-5*(q-100000)
+    csv=csv.splitlines(keepends=True)[0]+''.join(f"0,{j},0,{m},{m},{m},{m}\\n" for j in range(4))
 (d/(cfg[:-4]+".csv")).write_text(csv)
 for z in (0,1): (d/f"history_{z}.csv").write_text(csv)
 if cfg=="start.cfg":
@@ -201,14 +204,19 @@ def test_stale_suffix_and_controller_bound(tmp_path, monkeypatch):
 
 
 def test_completed_guest_case_captures_before_retry_and_cleanup(tmp_path, monkeypatch):
-    c, _, spec = setup(tmp_path, monkeypatch, {"failed_final_from_step": 0})
-    (c / "warm.cfg").write_text(MASTER)
+    # the passage passes 1.0 kg/s at 100 kPa, 0.01 kg/s less per kPa above: the search brackets 0.995 kg/s between its
+    # first two steps and lands on it at its third, the donor of the first final
+    c, _, spec = setup(tmp_path, monkeypatch, {"failed_final_from_step": 2})
+    outlet = "MARKER_GILES= ( inlet, TOTAL_CONDITIONS_PT, 1e5, 288, 1, 0, 0, 1, 0, outlet, STATIC_PRESSURE_1D, 100000, 0.0, 0, 0, 0, 1, 0 )\n"
+    (c / "case.cfg").write_text(MASTER + outlet)
+    (c / "warm.cfg").write_text(MASTER + outlet)
+    (c / "flow-slope").touch()
     q = '"Time_Iter","Outer_Iter","Inner_Iter","MassFlowIn_1","MassFlowOut_1","MassFlowIn_2","MassFlowOut_2"\n'
-    (c / "monitors.csv").write_text(q + "".join(f"0,{i},0,1,1,1,1\n" for i in range(4)))
+    (c / "monitors.csv").write_text(q)
     rec = {
         "dir": "peak",
         "run": True,
-        "target": 1.0,
+        "target": 0.995,
         "tolerance": 0.002,
         "p_start": 100000,
         "dp": 1000,
@@ -227,8 +235,9 @@ def test_completed_guest_case_captures_before_retry_and_cleanup(tmp_path, monkey
     (tmp_path / "cases.json").write_text(json.dumps({"cases": [rec]}))
     exec(compile(cp.instrument(su2.DRIVER), "drive.py", "exec"), {})  # noqa: S102 -- generated project guest under test
     done = json.loads((c / "done.json").read_text())
-    assert done["code"] == 0 and done["retries"] == 1 and len(done["steps"]) == 1
-    assert not list(c.glob("step0_*.dat"))
+    assert done["code"] == 0 and done["retries"] == 1 and [s["p"] for s in done["steps"]] == [100000, 101000, 100500]
+    assert done["outlet_pressure"] == 100500
+    assert not list(c.glob("step[0-9]*_*.dat"))
     archive = tmp_path / "permanent"
     out = cp.report(c, spec, archive)
     assert out["status"] == "captured" and not (c / Path(out["path"]).name).exists()
@@ -236,7 +245,7 @@ def test_completed_guest_case_captures_before_retry_and_cleanup(tmp_path, monkey
     packet = archive.parent / out["path"]
     record = cp.verify(packet, out["manifest_sha256"])
     assert record["invocation"]["native_exit"] == 12
-    assert record["invocation"]["search_step"]["measurement"] == done["steps"][0]
+    assert record["invocation"]["search_step"]["measurement"] == done["steps"][2]
     assert (packet / "source-step.cfg").is_file() and (packet / "zone-0.bin").read_bytes() == raw(0, 10)
 
 

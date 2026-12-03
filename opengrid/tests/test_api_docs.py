@@ -1,5 +1,5 @@
-"""`docs/api.md` against the package: every public name, class member and signature documented,
-and nothing documented that the package does not have."""
+"""`ARCHITECTURE.md` §11 against the package: every public name, class member and signature
+documented, and nothing documented that the package does not have."""
 
 from __future__ import annotations
 
@@ -12,19 +12,30 @@ from opengrid import cad, intake
 
 
 ROOT = Path(__file__).parents[1]
-API = (ROOT / "docs" / "api.md").read_text()
+ARCHITECTURE = (ROOT / "ARCHITECTURE.md").read_text()
+PYTHON_API = "## 11. Python API"
 HEADING = re.compile(r"^### `(?P<name>[\w.]+)(?P<signature>\(.*\))?`$")
 MEMBER = re.compile(r"^- `\.(?P<name>\w+)(?P<signature>\(.*?\))?`")
 MODULES = {"intake": intake, "cad": cad}
+
+
+def python_api_section() -> list[str]:
+    """The lines of the Python API section, up to the next `## ` heading."""
+    lines = ARCHITECTURE.splitlines()
+    assert PYTHON_API in lines, f"missing section: {PYTHON_API}"
+    section: list[str] = []
+    for line in lines[lines.index(PYTHON_API) + 1 :]:
+        if line.startswith("## "):
+            break
+        section.append(line)
+    return section
 
 
 def documented() -> dict[str, tuple[str | None, dict[str, str | None]]]:
     """Python headings (`### \\`name(signature)\\``) with their `- \\`.member\\`` lines."""
     entries: dict[str, tuple[str | None, dict[str, str | None]]] = {}
     current: dict[str, str | None] | None = None
-    for line in API.splitlines():
-        if line.startswith("## CLI"):
-            break
+    for line in python_api_section():
         if heading := HEADING.match(line):
             current = {}
             assert heading["name"] not in entries, f"documented twice: {heading['name']}"
@@ -77,7 +88,7 @@ def members(cls: type) -> dict[str, object]:
 def test_every_public_name_is_documented_and_nothing_else() -> None:
     entries = documented()
     names = {**public(opengrid), **public(intake), **public(cad)}
-    assert sorted(set(names) - set(entries)) == [], "undocumented: add them to docs/api.md"
+    assert sorted(set(names) - set(entries)) == [], "undocumented: add them to ARCHITECTURE.md §11"
     assert sorted(set(entries) - set(names)) == [], "documented but not public"
 
 
@@ -105,13 +116,4 @@ def test_documented_signatures_and_members_are_the_codes() -> None:
 
 def test_every_schema_is_documented() -> None:
     for path in sorted((ROOT / "schemas").glob("*.json")):
-        assert f"`{path.name}`" in API, path.name
-
-
-def test_the_algorithm_index_links_every_note() -> None:
-    index = (ROOT / "docs" / "algorithm.md").read_text()
-    links = set(re.findall(r"\]\(([^)#]+)(?:#[^)]*)?\)", index))
-    for link in links:
-        assert (ROOT / "docs" / link).resolve().exists(), link
-    notes = {p.name for p in (ROOT / "docs").glob("*.md")} - {"algorithm.md"}
-    assert sorted(notes - links) == [], "add the note to docs/algorithm.md"
+        assert f"`{path.name}`" in "\n".join(python_api_section()), path.name

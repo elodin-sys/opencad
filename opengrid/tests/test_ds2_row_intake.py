@@ -1,4 +1,4 @@
-"""The row intake (DS-2, order 056): a sealed `BladeRowSpec` from opencad's extracted row geometry, on the frozen
+"""The row intake (ARCHITECTURE.md §7.1): a sealed `BladeRowSpec` from opencad's extracted row geometry, on the stored
 `rotor_geometry` outputs of Rotor 37 and both Stage 35 rows (no OCC, no CAD): the fixtures' round trip, the sealed
 specs and their record, the frame, D36's regularization on the cut polylines, determinism, the refusals and a mesh."""
 
@@ -50,7 +50,7 @@ def build(geometry: dict, **changes) -> opengrid.intake.RowIntake:
 
 
 @pytest.mark.parametrize("row", ROWS)
-def test_the_frozen_fixture_round_trips_with_its_hashes(row) -> None:
+def test_the_stored_fixture_round_trips_with_its_hashes(row) -> None:
     directory = FIXTURES / row
     provenance = json.loads((directory / "provenance.json").read_text())
     for name, digest in provenance["files"].items():
@@ -240,7 +240,7 @@ def test_refusals_name_their_reason() -> None:
 
 
 def test_the_intake_spec_meshes_through_the_row_api(intakes) -> None:
-    """Factor 1 at the legacy spacing the DS-2 adapter maps (opencad's `rotorRans` settings); at the diagnostic
+    """Factor 1 at the spacing opencad's rotor adapter maps (its `rotorRans` settings); at the diagnostic
     factor 0.5 (D47) the loft through the cuts sits 3 µm over the blade's 55.6 µm chordal threshold."""
     intake = intakes["rotor-37-rotor"]
     spec = json.loads((ROOT / "cases/rotor-37/rotor-legacy-su2-3d.json").read_text())

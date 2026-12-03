@@ -1,4 +1,4 @@
-//! The development set as a product command (WA-15, GUIDE M3): every section of
+//! The development set as a product command (WA-15, ARCHITECTURE.md §7.2): every section of
 //! `cases/devset.toml` in both configurations and on its ladder, written in every native format
 //! and judged by its profile's gate (`su2`: the SU2 8.5 dry run; `openfoam`: the literal stock
 //! `checkMesh` verdict, D31), in one table.
@@ -789,7 +789,7 @@ pub fn table(rows: &[Row]) -> String {
     text
 }
 
-/// A profile verdict that passes (`PASS_WITH_NOTES` included, GUIDE §5.3).
+/// A profile verdict that passes (`PASS_WITH_NOTES` included, ARCHITECTURE.md §5.3).
 fn passes(row: &Row) -> bool {
     row.verdict == "PASS" || row.verdict == "PASS_WITH_NOTES"
 }
@@ -1068,7 +1068,7 @@ mod tests {
         if std::env::var("OPENGRID_WRITE_GOLDEN").as_deref() == Ok("1") {
             let golden = serde_json::json!({
                 "schema_version": 1,
-                "note": "Mesh semantic hashes of the development set at factor 1 (cases/devset.toml); coordinates rounded to 1e-12 chord (AR-8). Re-sealed by order 068 (the M7 port of order 066, D72): corner grading at the hole corners (F4.1) changes s35s-mid S-foam; every other mesh is unchanged. Regenerate with OPENGRID_WRITE_GOLDEN=1 cargo test --release -p opengrid-cli golden_hashes_of_the_full_set -- --ignored (the fast subset alone would write only its meshes).",
+                "note": "Mesh semantic hashes of the development set at factor 1 (cases/devset.toml); coordinates rounded to 1e-12 chord (AR-8). Regenerate with OPENGRID_WRITE_GOLDEN=1 cargo test --release -p opengrid-cli golden_hashes_of_the_full_set -- --ignored (the fast subset alone would write only its meshes).",
                 "meshes": meshes,
             });
             fs::write(&path, serde_json::to_string_pretty(&golden).unwrap() + "\n").unwrap();

@@ -570,8 +570,9 @@ pub enum SyntheticCascadeFormula {
     CosineNacaClass,
     #[serde(rename = "naca_four_digit_symmetric_open_te")]
     NacaFourDigitSymmetricOpenTe,
-    /// The order-028 cambered vane: the cosine-class thickness laid normal to a parabolic camber
-    /// line `y_c = 4 m c s (1 - s)` (maximum camber `m c` at mid-chord), frozen before meshing.
+    /// The cambered development-set vane: the cosine-class thickness laid normal to a parabolic
+    /// camber line `y_c = 4 m c s (1 - s)` (maximum camber `m c` at mid-chord), sealed before
+    /// meshing.
     #[serde(rename = "opengrid_028_cambered_cosine_class")]
     CamberedCosineClass,
 }
@@ -609,7 +610,7 @@ pub struct AnalyticSectionSource {
     pub authority: String,
 }
 
-/// Public analytic authority for the M3 synthetic translation cascade.
+/// Public analytic authority for a synthetic translation cascade.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct SyntheticCascade {
     pub schema_version: u32,

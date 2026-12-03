@@ -1350,7 +1350,7 @@ class _D36Sections:
     the least-squares polynomial of degree D36_BRIDGE_DEGREE through the window's authority nodes
     (nodes within D36_TE_FADE of the window length of the TE fade out), or, when the side passes
     the TE station by more than that fade at a span of the zone, the C2 quartic cut back to the TE
-    point along order 033's convex TE tangent (2 d - m: the start tangent mirrored in the secant).
+    point along the convex TE tangent (2 d - m: the start tangent mirrored in the secant).
     Bridge nodes keep the authority's cosine clustering as if its chordwise speed were
     uniform over the window, piecewise between the bridge's own crease crossings.  The section is
     (1 - w) A + w B in the blade-to-blade chart with the zone's weight w.  Stored sections sit at
@@ -3763,7 +3763,7 @@ def verify_qt6_fidelity(
     """Audit 49 Rust-evaluated sections with direct OCP projection/distance.
 
     `passed` is the strict verdict (both directions within 1e-6 m of the authority at every audit
-    span), except for the two-face Stage 35 rows, where GUIDE D36 applies: strict outside the
+    span), except for the two-face Stage 35 rows, where D36 (ARCHITECTURE.md §10) applies: strict outside the
     declared zones, and inside them both directions within 1e-6 m of the regularized reference,
     built independently at each audit span from the authority faces (`_stage35_sections`,
     D36_REFERENCE_REFINEMENT times the spec's chordwise nodes).  Zones come from the authority

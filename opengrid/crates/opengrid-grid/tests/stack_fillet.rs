@@ -1,4 +1,4 @@
-//! Fillet clearance (FR-13, order 067 §6) on the analytic annular sector: a fillet the planned ring
+//! Fillet clearance (FR-13, D106) on the analytic annular sector: a fillet the planned ring
 //! already clears leaves the stack bitwise unchanged, one above the planned ring but under R3's
 //! cap adds ring layers, one above the cap is refused before any 3-D coordinate with the largest
 //! radius that fits, and a casing fillet on a tip-gap blade is an invalid spec.

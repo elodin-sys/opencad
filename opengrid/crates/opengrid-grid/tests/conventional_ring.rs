@@ -1,7 +1,7 @@
 //! Ring tests of the `OH` template: concentric layers on a circle, positive corner fans on a
 //! square-ended plate, a concave dent sharper than the ring is thick, a smooth NACA-class section,
 //! the fail-closed throat check with the admissible thickness, and the re-entrant wedge of the
-//! frozen Stage 35 rotor tip section.
+//! stored Stage 35 rotor tip section.
 
 mod common;
 
@@ -16,8 +16,8 @@ use opengrid_grid::elliptic::Termination;
 use opengrid_grid::planar::{Point, norm};
 use sha2::{Digest, Sha256};
 
-/// The order-028 wall-node placement, ring march and passage (no corner grading, no corner
-/// hand-off, no ring bridge), as in the spike runs compared here.
+/// The ungraded wall-node placement, unbridged ring march and plain passage (no corner grading,
+/// no corner hand-off, no ring bridge) that these ring tests isolate.
 fn spike() -> OhParams {
     OhParams {
         corner_grading: false,

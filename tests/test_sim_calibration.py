@@ -8,8 +8,8 @@ from opencad.sim import calibration
 CALIBRATION = {
     "id": "compressor-cfd-calibration",
     "version": 1,
-    "status": "frozen-for-development",
-    "frozen_at": "2026-11-15",
+    "status": "development",
+    "issued": "2026-11-15",
     "scope": "compressor development and rig decisions; never truth scoring",
     "method_identity": {"production_solver": "SU2 8.5", "measurement_operator": "rig-rake@1"},
     "rules": {"conflicting_biases_use_zero_correction": True, "uncertainty_never_manufactures_pass": True},

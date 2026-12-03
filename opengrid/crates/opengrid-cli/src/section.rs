@@ -1,5 +1,5 @@
 //! The `OH` section pipeline: `predict`, `mesh`, `check`, `write` and `repeat`, every stage a
-//! perf span (GUIDE §6.3, §6.10).
+//! perf span (ARCHITECTURE.md §6.3, §6.10).
 
 use std::collections::BTreeMap;
 use std::fs;

@@ -197,7 +197,7 @@ hide(boreSketch)
 ```
 `gear::*` needs `experimentalFeatures = allow`. `gearHeight,` passes a variable whose name matches the parameter.
 
-Measured 2026-09-17 (`results/_spikes/gear-spur`, `gear::spur(nTeeth = 20, module = 2, pressureAngle = 20deg, gearHeight = 8)` under `kclVersion = 2.0`): it runs and exports; the STEP tip radius is exactly m(N+2)/2 = 22.0 and the tooth count is 20, but the root radius is 18.72 (dedendum ~0.64 m, not the standard 1.25 m, so the section area is 1300 mm² against 1217 for a standard tooth), there is no backlash or profile-shift parameter, and the tooth phase is not centred on +x. When a spec states addendum/dedendum, backlash, or tooth phase, build the involute from the equations (sample the flank from the base circle to the tip, mirror, pattern about the axis, then `rotate` for phase) instead of `gear::spur`. `zoo kcl analyze` reports the bounding box of a `gear::spur` body as 52.7 mm across for the 44 mm gear (control-point box); measure the exported STEP instead.
+Measured (`gear::spur(nTeeth = 20, module = 2, pressureAngle = 20deg, gearHeight = 8)` under `kclVersion = 2.0`): it runs and exports; the STEP tip radius is exactly m(N+2)/2 = 22.0 and the tooth count is 20, but the root radius is 18.72 (dedendum ~0.64 m, not the standard 1.25 m, so the section area is 1300 mm² against 1217 for a standard tooth), there is no backlash or profile-shift parameter, and the tooth phase is not centred on +x. When a spec states addendum/dedendum, backlash, or tooth phase, build the involute from the equations (sample the flank from the base circle to the tip, mirror, pattern about the axis, then `rotate` for phase) instead of `gear::spur`. `zoo kcl analyze` reports the bounding box of a `gear::spur` body as 52.7 mm across for the 44 mm gear (control-point box); measure the exported STEP instead.
 
 ## Sketch on a face, extrude merges, then pattern (book/patterns)
 ```kcl
@@ -258,7 +258,7 @@ wallMountLength = 2.25
 assert(wallMountLength, isGreaterThanOrEqual = wallMountingHoleDiameter * 3, error = "This doesn't leave enough room for a hole. Either decrease hole diameter or increase wallMountLength")
 ```
 
-## Dense coordinate profile: fitted arcs or adaptive polyline (opencad spike, docs/notes/profile-curves-spike.md)
+## Dense coordinate profile: fitted arcs or adaptive polyline
 Measured on the SPLEEN C1 airfoil (2 x 1001 table points): a 74-piece circular-arc fit (tolerance 0.001 mm, centres precomputed in Python) reproduces the table to p95 0.0007 mm / max 0.001 mm with 74 sketch segments; an RDP-adaptive polyline at 0.01 mm needs 105 `line` segments for p95 0.008 / max 0.010 mm. Feeding raw table points to `solver::controlPointSpline` does not interpolate them (control-polygon B-spline, max error 0.25 mm at 60 controls) and sketches above ~240 points per side stall the full program. Emit literal endpoints, keep each `end` byte-identical to the next `start`, no constraints needed:
 ```text
 profile = sketch(on = XY) {
@@ -269,7 +269,7 @@ profile = sketch(on = XY) {
 airfoilRegion = region(segments = [profile.e0000, profile.e0001])
 blade = extrude(airfoilRegion, length = span)
 ```
-`direction = CW` for clockwise pieces (compute from the ordered sample triplet). Full example: docs/notes/profile-arcs-adaptive-0p001.kcl; fitting script: docs/notes/profile-fit-candidates.py.
+`direction = CW` for clockwise pieces (compute from the ordered sample triplet).
 
 ## Engine limits (zoo 0.2.196)
 

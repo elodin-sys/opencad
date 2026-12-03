@@ -1,7 +1,7 @@
 set shell := ["bash", "-eu", "-o", "pipefail", "-c"]
 
-# The Python environment the extension builds against and pytest runs in: opencad's `.venv` while
-# OpenGrid incubates in `opengrid/`, any other with OPENGRID_VENV (a standalone clone).
+# The Python environment the extension builds against and pytest runs in: opencad's `.venv` by
+# default, any other with OPENGRID_VENV (a standalone clone).
 export OPENGRID_VENV := absolute_path(env_var_or_default("OPENGRID_VENV", "../.venv"))
 version := `sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1`
 
@@ -30,12 +30,8 @@ native:
 [positional-arguments]
 bench suite="bench/fixtures.toml":
     @if ! test -f "$1" || ! test -r "$1"; then printf 'Unreadable OpenGrid benchmark suite: %s\n' "$1" >&2; exit 2; fi
-    output_root="${OPENGRID_BENCH_OUTPUT_ROOT:-../results/_spikes/opengrid/bench}"; "$OPENGRID_VENV/bin/python" bench/locked_build.py "$output_root"; \
+    output_root="${OPENGRID_BENCH_OUTPUT_ROOT:-{{target_dir}}/bench-runs}"; "$OPENGRID_VENV/bin/python" bench/locked_build.py "$output_root"; \
     export OPENGRID_PYTHON="${OPENGRID_PYTHON:-$OPENGRID_VENV/bin/python}"; order="${OPENGRID_BENCH_ORDER:-local}"; run_id="just-$(date -u +%Y%m%dT%H%M%SZ)-$$"; cli="{{target_dir}}/release/opengrid"; attached="$output_root/$order/$run_id-attached/run.json"; detached="$output_root/$order/$run_id-detached/run.json"; "$cli" bench run --suite "$1" --output-root "$output_root" --order "$order" --run-id "$run_id"; "$cli" bench compare --run "$attached" --detached-run "$detached" --output "$output_root/$order/$run_id-compare.json"
-
-# The cost ledger, docs/performance.md and docs/performance.html, from bench/ alone.
-ledger:
-    cargo run --release -p opengrid-cli -- bench ledger
 
 # Review GLB and HTML viewer of a mesh (a row, a machine or a full annulus): view.glb, view.html, view.json.
 view mesh output *args:
@@ -61,10 +57,10 @@ devset-gap:
     cargo run --release -p opengrid-cli -- devset-gap ${OPENGRID_DEVSET_OUTPUT:+--output "$OPENGRID_DEVSET_OUTPUT"}
 
 devset-machine:
-    cargo run --release -p opengrid-cli -- devset-machine --output "${OPENGRID_DEVSET_OUTPUT:-../results/_spikes/opengrid/devset-machine}"
+    cargo run --release -p opengrid-cli -- devset-machine --output "${OPENGRID_DEVSET_OUTPUT:-{{target_dir}}/devset-machine}"
 
 devset-benchtop:
-    cargo run --release -p opengrid-cli -- devset-benchtop --output "${OPENGRID_DEVSET_OUTPUT:-../results/_spikes/opengrid/devset-benchtop}"
+    cargo run --release -p opengrid-cli -- devset-benchtop --output "${OPENGRID_DEVSET_OUTPUT:-{{target_dir}}/devset-benchtop}"
 
 lint:
     cargo fmt --all -- --check

@@ -1,4 +1,4 @@
-//! The audit of a stacked row (M5, M6): the OpenFOAM-exact rows and SU2's hexahedron rows on its
+//! The audit of a stacked row, with or without its clearance gap: the OpenFOAM-exact rows and SU2's hexahedron rows on its
 //! poly view, independent hexahedron positivity on its VTK cells, the exact periodic mismatch,
 //! QT-6 on every wall patch and the per-span adjacent-cell ratio (D42, a reported target), judged
 //! by the profile's hard gates; the worst face and cell are located by span and template site.
@@ -224,7 +224,7 @@ impl AuditedRow {
     }
 }
 
-/// A failing row whose footprint took the balanced ends (order 067 E1) where the parity rule
+/// A failing row whose footprint took the balanced ends (E1, D73) where the parity rule
 /// gives other corners, re-planned from `params` with the parity ends, built (`cap`: the span
 /// cap) and audited; the rebuild replaces `audited` when it does not fail, else `audited` stands.
 /// LSRR R1's tip at f 0.5 fails with the balanced ends and passes with the parity ones, while

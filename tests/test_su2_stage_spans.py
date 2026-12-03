@@ -1,6 +1,3 @@
-import hashlib
-import json
-import runpy
 from itertools import pairwise
 from pathlib import Path
 
@@ -58,43 +55,3 @@ def test_missing_boundary_cannot_borrow_from_next_zone(tmp_path):
     mesh.write_text(mesh.read_text().replace("NMARK=", "% absent=", 1))
     with pytest.raises(ValueError, match="missing boundary markers for SU2 zone 1"):
         check_automatic_stage_spans(mesh, zones)
-
-
-def test_prepared_cloud_master_uses_actual_marker_names(tmp_path):
-    script = Path(__file__).resolve().parents[1] / "opengrid/bench/reproductions/stage35_admission.py"
-    check = runpy.run_path(str(script))["check_prepared_spans"]
-    prepared_counts = runpy.run_path(str(script))["prepared_span_counts"]
-    level = tmp_path / "level-1"
-    level.mkdir()
-    mesh = level / "mesh.su2"
-    zones = station_mesh(mesh, [(4, 4), (3, 3)])
-    settings = {
-        "MARKER_TURBOMACHINERY": "(upstream, mixout1, mixin2, outlet)",
-        "MARKER_PERIODIC": ", ".join(
-            f"{z['periodic1']}, {z['periodic2']}, 0, 0, 0, 0, 0, 10, 0, 0, 0" for z in zones
-        ),
-    }
-    mesh.write_text(mesh.read_text().replace("MARKER_TAG= inlet\n", "MARKER_TAG= upstream\n"))
-    assert check(mesh, settings) == [(4, 4), (3, 3)]
-    master = tmp_path / "first-native" / "master.cfg"
-    master.parent.mkdir()
-    master.write_text("\n".join(f"{k} = {v} % prepared marker" for k, v in settings.items()))
-    packet = tmp_path / "input-receipt.json"
-    mesh_pin = hashlib.sha256(mesh.read_bytes()).hexdigest()
-    packet.write_text(json.dumps({
-        "case_root": str(level), "regular_input_files": {"mesh.su2": mesh_pin},
-        "slot_authority": {"mesh_sha256": mesh_pin},
-        "first": {"decks": {"master": hashlib.sha256(master.read_bytes()).hexdigest()}},
-    }))
-    receipt_pin = hashlib.sha256(packet.read_bytes()).hexdigest()
-    assert prepared_counts(packet, receipt_pin) == [[4, 4], [3, 3]]
-    master.write_text(master.read_text().replace("upstream", "other-side"))
-    with pytest.raises(ValueError, match="different master deck"):
-        prepared_counts(packet, receipt_pin)
-    station_mesh(mesh, [(4, 4), (5, 3)])
-    mesh.write_text(mesh.read_text().replace("MARKER_TAG= inlet\n", "MARKER_TAG= upstream\n"))
-    with pytest.raises(ValueError, match="row 2: mixin2 has 5, outlet has 3"):
-        check(mesh, {**settings, "SPANWISE_KIND": "AUTOMATIC"})
-    assert check(mesh, {**settings, "SPANWISE_KIND": "EQUISPACED"}) is None
-    with pytest.raises(ValueError, match="Expected one inlet, outlet and periodic pair"):
-        check(mesh, {**settings, "MARKER_PERIODIC": "(short, pair)"})

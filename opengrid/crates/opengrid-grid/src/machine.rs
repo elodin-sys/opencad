@@ -1,5 +1,5 @@
-//! Rows composed into a machine (M7; order 065's construction, D69, and order 066's station rule,
-//! D72): each row's own station angles, the station datums of a sector, `replicate`, the snap of
+//! Rows composed into a machine (ARCHITECTURE.md §7.5; the construction, D69, and the station
+//! rule, D72): each row's own station angles, the station datums of a sector, `replicate`, the snap of
 //! the station nodes onto their planes, and the interface geometry (plane, radial extents, areas
 //! and AMI weight sums by exact clipping in the station plane).
 //!

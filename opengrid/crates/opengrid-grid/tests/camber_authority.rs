@@ -1,5 +1,5 @@
-//! The sealed cambered vane (`cases/synthetic-cascade/camber-case.json`) against the order-028
-//! frozen definition and the spike's dense sampled loop.
+//! The sealed cambered vane (`cases/synthetic-cascade/camber-case.json`) against its stored
+//! definition and dense sampled loop (`tests/fixtures/order-028-reference/syn-camber`).
 
 mod common;
 
@@ -9,7 +9,7 @@ use opengrid_grid::conventional::OhSection;
 use opengrid_grid::conventional::section::ANALYTIC_SAMPLES_PER_SIDE;
 
 #[test]
-fn camber_case_reproduces_the_frozen_definition_and_sampled_loop() {
+fn camber_case_reproduces_the_stored_definition_and_sampled_loop() {
     let case: SyntheticCascade = serde_json::from_str(
         &std::fs::read_to_string(opengrid_root().join("cases/synthetic-cascade/camber-case.json"))
             .expect("camber case"),

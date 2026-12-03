@@ -309,7 +309,7 @@ def test_order_097_native_oracle(tmp_path: Path) -> None:
         )
 
 
-# --- M4 exporters (order 032): stock solvers accept every written mesh ---
+# --- Exporters: stock solvers accept every written mesh ---
 
 M4_SCHEMA = json.loads((FIXTURES.parent.parent / "schemas/Manifest.json").read_text())
 # OpenGrid metric -> the set `checkMesh -writeSets` writes for it (absent when empty).

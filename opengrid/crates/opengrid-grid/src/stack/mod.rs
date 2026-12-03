@@ -1,5 +1,5 @@
 //! The 3-D single-row mesh without clearance by span-consistent stacking of `OH` sections
-//! (construction A of order 043, D46; the port authority is order 043's `algorithm-3d.md`).
+//! (D46; ARCHITECTURE.md §7.3).
 //!
 //! [`plan`] decides everything before any 3-D coordinate: the stream surfaces and their planes,
 //! one spacing law for the row, the span-consistent envelope layout ([`layout`]), the
@@ -9,7 +9,7 @@
 //! from its neighbour with one shared symbolic LU, stacks the spans into VTK hexahedra with exact
 //! rotational periodics ([`mesh`]) and, under `openfoam`, refuses the stack when the per-layer
 //! sliver test fails, naming the spanwise spacing that would pass; [`confirm`] confirms it by
-//! rebuilding. A row whose spec meshes its declared clearance gets the M6 gap ([`gap`]): planned
+//! rebuilding. A row whose spec meshes its declared clearance gets the clearance gap ([`gap`]): planned
 //! with the stack, assembled onto the built spans, with the endwall split and the hub-leak strip
 //! the spec states. [`record`] is the stored mesh ([`RowMesh`]) and [`audit`] the blade fidelity
 //! and per-span size ratios. There is no projection stage: every wall node is evaluated on the
@@ -280,7 +280,7 @@ impl FilletEnd {
     }
 }
 
-/// A declared fillet's clearance as planned (FR-13, order 067 §6): the bound `r_f + 2 h₁` against
+/// A declared fillet's clearance as planned (FR-13, D106): the bound `r_f + 2 h₁` against
 /// R3's smallest cap among the spans within `r_f` of its endwall (at the blade's smallest height),
 /// and the planned ring at that span.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -500,7 +500,8 @@ impl FirstLayers {
     }
 }
 
-/// The parameters of a stacked row; the defaults are `algorithm-3d.md` §12.
+/// The parameters of a stacked row; the defaults are the product construction
+/// (ARCHITECTURE.md §7.3).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct StackParams {
     pub profile: QualityProfile,
@@ -534,7 +535,7 @@ pub struct StackParams {
     /// Every span's ring is marched under `OhParams::ring_bridge` (order 047); `false` keeps
     /// order 028's march.
     pub ring_bridge: bool,
-    /// `gap` meshes the case's declared tip or hub clearance (M6); `excluded` the blade span only.
+    /// `gap` meshes the case's declared tip or hub clearance; `excluded` the blade span only.
     pub clearance: ClearanceTreatment,
     /// Axial ranges of the rotating hub and casing (the endwall split, `hub` / `hub_static`,
     /// `shroud` / `shroud_static`) and the hub-leak strip, from the spec.
@@ -1138,7 +1139,7 @@ pub struct StackPlan {
     pub span_cap: Option<SpanCap>,
 }
 
-/// The blade region's span cap under `openfoam` (order 067 §3): when the per-layer sliver test
+/// The blade region's span cap under `openfoam` (D73): when the per-layer sliver test
 /// fails and thinner layers help, the row is re-planned at the passing spanwise spacing a rebuild
 /// confirmed instead of being refused, as D32 re-plans a first layer.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -1550,7 +1551,7 @@ pub fn confirm(plan: &StackPlan, refusal: SliverRefusal) -> SliverRefusal {
     remedy(plan, refusal).0
 }
 
-/// [`build`] with the `openfoam` span cap (order 067 §3): when the blade region's sliver test fails
+/// [`build`] with the `openfoam` span cap (D73): when the blade region's sliver test fails
 /// and thinner layers help, the row is re-planned at the passing spanwise spacing a rebuild
 /// confirms, and that plan comes back with its mesh and its [`SpanCap`] record. When no rebuild
 /// passes within `SLIVER_REMEDY_ROUNDS`, or thinner layers do not help, the row is refused with

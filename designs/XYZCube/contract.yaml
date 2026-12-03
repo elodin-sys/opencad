@@ -1,0 +1,180 @@
+schema_version: 1
+name: XYZCube
+intent: >-
+  Reconstruct the classic 20 mm XYZ calibration cube described in sources/XYZCube.md:
+  one solid with recessed DejaVu Sans capitals on the positive faces, three smooth
+  negative faces, and uninterrupted perimeter lands for caliper measurements.
+units: {length: mm, angle: deg}
+release_status: reconstruction
+
+frame:
+  origin: Intersection of the three unmarked planes (back, left, bottom), at the minimum corner.
+  axes:
+    x: From the smooth back to the front face carrying X.
+    y: From the smooth left to the right face carrying Y.
+    z: From the smooth bottom to the top face carrying Z.
+  datums:
+    - {name: A, description: 'Bottom build face, z = 0; outward normal -Z.'}
+    - {name: B, description: 'Back face, x = 0; outward normal -X.'}
+    - {name: C, description: 'Left face, y = 0; outward normal -Y.'}
+
+envelope: {min: [0, 0, 0], max: [20, 20, 20], tolerance: 0.05}
+parameters:
+  - name: cubeSize
+    value: 20
+    unit: mm
+    tolerance: 0.01
+    provenance: stated
+    source: 'sources/XYZCube.md: standard 20 mm cube.'
+    description: Common edge length; keep glyph dimensions independent of this span.
+    edit_test:
+      delta: 1
+      expect: {volume_delta: 1261, direction: increase, bbox_delta: [1, 1, 1], tolerance_rel: 0.001}
+  - name: glyphHeight
+    value: 13
+    unit: mm
+    tolerance: 1
+    provenance: inferred
+    source: 'sources/XYZCube.md: approximate physical height 12–14 mm.'
+    rationale: Use the midpoint of the given range for all three visible cap outlines, not the font em size.
+  - name: recessDepth
+    value: 0.9
+    unit: mm
+    tolerance: 0.1
+    provenance: inferred
+    source: 'sources/XYZCube.md: roughly 0.8–1.0 mm deep.'
+    rationale: Use the midpoint as the common inward distance from each positive face to its flat pocket floor.
+    edit_test:
+      delta: 0.1
+      expect: {direction: decrease, bbox_delta: [0, 0, 0]}
+      sweep: {values: [0.8, 0.9, 1.0]}
+  - name: strokeWidth
+    value: 2.25
+    unit: mm
+    tolerance: 0.25
+    provenance: inferred
+    source: 'sources/XYZCube.md: strokes around 2.0–2.5 mm wide.'
+    rationale: Midpoint target for representative straight strokes measured normal to the stroke, not across a junction or tip.
+
+features:
+  - id: cube
+    kind: extrude
+    description: Sharp-edged cube. The back, left and bottom remain complete unmarked squares.
+    parameters: [cubeSize]
+    verify:
+      - {method: bbox}
+      - {method: solid, points: [[10, 10, 10]]}
+      - {method: face, face: back}
+      - {method: face, face: left}
+      - {method: face, face: bottom}
+      - {method: section, section: xLowRim}
+      - {method: section, section: xHighRim}
+      - {method: section, section: yLowRim}
+      - {method: section, section: yHighRim}
+      - {method: section, section: zLowRim}
+      - {method: section, section: zHighRim}
+  - id: frontX
+    kind: pocket
+    count: 1
+    parameters: [cubeSize, glyphHeight, strokeWidth, recessDepth]
+    description: >-
+      Blind cut toward -X. Center the ink bounds of a DejaVu Sans X on the front;
+      read from outside with +Y right and +Z up. Leave a continuous flat land at least
+      3 mm wide on all four sides. Inspect the outline and stroke width face-on.
+    verify:
+      - {method: face, face: frontLand}
+      - {method: dimension, dimension: xDepth}
+      - {method: section, section: xInk}
+  - id: rightY
+    kind: pocket
+    count: 1
+    parameters: [cubeSize, glyphHeight, strokeWidth, recessDepth]
+    description: >-
+      Blind cut toward -Y. Center the ink bounds of a DejaVu Sans Y on the right;
+      read from outside with -X right and +Z up (fork above stem). Same continuous
+      minimum 3 mm flat land. Inspect the outline and stroke width face-on.
+    verify:
+      - {method: face, face: rightLand}
+      - {method: dimension, dimension: yDepth}
+      - {method: section, section: yInk}
+  - id: topZ
+    kind: pocket
+    count: 1
+    parameters: [cubeSize, glyphHeight, strokeWidth, recessDepth]
+    description: >-
+      Blind cut toward -Z. Center the ink bounds of a DejaVu Sans Z on top;
+      read from outside with +Y right and -X up. Same continuous minimum 3 mm
+      flat land. Inspect the outline, diagonal handedness and stroke width face-on.
+    verify:
+      - {method: face, face: topLand}
+      - {method: dimension, dimension: zDepth}
+      - {method: section, section: zInk}
+
+interfaces:
+  - name: datumCorner
+    description: The three mutually perpendicular unmarked datum planes stay at the origin even if the cube grows.
+    must_not_change: true
+    checks: [datumA, datumB, datumC]
+
+acceptance:
+  bbox_tolerance: 0.05
+  solid_count: 1
+  volume:
+    expected: 7702.5
+    tolerance: 290.5
+    provenance: derived
+    note: >-
+      Conservative interval midpoint, not an estimate of the original mesh. V = 8000 - d*sum(ink areas).
+      Each glyph fits in 14 x 14 and has at least one 2 mm wide stroke admitting a 1 mm radius disk.
+      Thus 7412 <= V <= 8000 - 0.8*3*pi < 7993 mm^3. See brief for outline-specific verification.
+  center_of_mass:
+    expected: [10, 10, 10]
+    tolerance: 0.80
+    provenance: derived
+    note: 'Bounding value, not an assertion of symmetry: removal of up to 588 mm^3 at coordinate offset <= 10 shifts each coordinate by at most 588*10/(8000-588) mm.'
+  faces:
+    - {name: back, plane: x, at: 0, normal: '-', area: 400, area_tolerance_rel: 0.0001}
+    - {name: left, plane: y, at: 0, normal: '-', area: 400, area_tolerance_rel: 0.0001}
+    - {name: bottom, plane: z, at: 0, normal: '-', area: 400, area_tolerance_rel: 0.0001}
+    - {name: frontLand, plane: x, at: 20, normal: '+'}
+    - {name: rightLand, plane: y, at: 20, normal: '+'}
+    - {name: topLand, plane: z, at: 20, normal: '+'}
+    - {name: xFloor, plane: x, at: 19.1, normal: '+', tolerance: 0.101}
+    - {name: yFloor, plane: y, at: 19.1, normal: '+', tolerance: 0.101}
+    - {name: zFloor, plane: z, at: 19.1, normal: '+', tolerance: 0.101}
+  planes:
+    - {name: datumA, point: [0, 0, 0], normal: [0, 0, -1]}
+    - {name: datumB, point: [0, 0, 0], normal: [-1, 0, 0]}
+    - {name: datumC, point: [0, 0, 0], normal: [0, -1, 0]}
+  dimensions:
+    - {name: spanX, axis: x, expected: 20, tolerance: 0.05}
+    - {name: spanY, axis: y, expected: 20, tolerance: 0.05}
+    - {name: spanZ, axis: z, expected: 20, tolerance: 0.05}
+    - {name: xDepth, axis: x, between: [xFloor, frontLand], expected: 0.9, tolerance: 0.1}
+    - {name: yDepth, axis: y, between: [yFloor, rightLand], expected: 0.9, tolerance: 0.1}
+    - {name: zDepth, axis: z, between: [zFloor, topLand], expected: 0.9, tolerance: 0.1}
+  sections:
+    - {id: xInk, plane: x, at: 19.55, expect: {loops: 1, holes: 1}, description: 'Through X pocket only; compare the inner wire with the front X.'}
+    - {id: yInk, plane: y, at: 19.55, expect: {loops: 1, holes: 1}, description: 'Through Y pocket only; compare the inner wire with the right Y.'}
+    - {id: zInk, plane: z, at: 19.55, expect: {loops: 1, holes: 1}, description: 'Through Z pocket only; compare the inner wire with the top Z.'}
+    - {id: xLowRim,  plane: x, at: 2.95,  expect: {loops: 1, holes: 0, area: 400, area_tolerance_rel: 0.0001}}
+    - {id: xHighRim, plane: x, at: 17.05, expect: {loops: 1, holes: 0, area: 400, area_tolerance_rel: 0.0001}}
+    - {id: yLowRim,  plane: y, at: 2.95,  expect: {loops: 1, holes: 0, area: 400, area_tolerance_rel: 0.0001}}
+    - {id: yHighRim, plane: y, at: 17.05, expect: {loops: 1, holes: 0, area: 400, area_tolerance_rel: 0.0001}}
+    - {id: zLowRim,  plane: z, at: 2.95,  expect: {loops: 1, holes: 0, area: 400, area_tolerance_rel: 0.0001}}
+    - {id: zHighRim, plane: z, at: 17.05, expect: {loops: 1, holes: 0, area: 400, area_tolerance_rel: 0.0001}}
+  blockout: {volume_min: 7760, volume_max: 8240}
+
+references:
+  - path: sources/XYZCube.md
+    kind: text
+    role: authoritative
+    sha256: 8e54aef1954dc6fedc71588f8a792119dfe3eed5c03115cf400997b0facef107
+    units: mm
+    revision: Undated; no revision stated.
+    note: Sole design source. No reference model or images were supplied.
+open_questions:
+  - 'Which DejaVu Sans weight, version and exact outlines did the original use?'
+  - 'Did 3–4 mm mean every side land, or the cap-height margins with wider side lands allowed?'
+  - 'Were the visible outlines centered, and which edge of the top face was the base of Z?'
+  - 'Which exact cap height, representative stroke width and recess depth within the stated ranges match the original?'

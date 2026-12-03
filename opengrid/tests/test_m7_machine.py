@@ -1,4 +1,4 @@
-"""Machines through the Python API (M7, D69): Stage 35's two rows composed into one SU2 multizone
+"""Machines through the Python API (D69): Stage 35's two rows composed into one SU2 multizone
 file at the diagnostic factor 0.5, its record against the generated schema, the interface pair on
 the exact station plane, the mixing-plane dry-run configuration, and the refusal of a
 pitch-changing machine under `openfoam`."""

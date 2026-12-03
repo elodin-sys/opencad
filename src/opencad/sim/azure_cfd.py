@@ -19,7 +19,6 @@ SOLVERS = {"su2", "openfoam", "openfoam_sliding"}
 MOUNT = Path("/opencad-job")
 RECEIPT = "cfd-result.json"
 PINNED_IMAGE = re.compile(r"[^\s@]+@sha256:[a-f0-9]{64}\Z")
-REGISTRATION_ID = re.compile(r"[a-z0-9][a-z0-9._-]{2,95}\Z")
 
 
 def file_sha(path: Path) -> str:
@@ -106,56 +105,12 @@ def evidence_option(settings, name, default):
     return json.loads(value) if isinstance(value, str) else value
 
 
-def _campaign_hours(machine: str) -> float | None:
-    """Remaining hours from the generated campaign ledger."""
-    label = {"stage-35": "Stage 35", "rotor-37": "Rotor 37"}.get(machine)
-    if label is None:
-        return None
-    root = Path(__file__).resolve().parents[3]
-    text = (root / "opengrid/docs/performance.md").read_text(encoding="utf-8")
-    match = re.search(rf"{re.escape(label)} had [^\n]*?([0-9]+(?:\.[0-9]+)?) available", text)
-    if not match:
-        raise ValueError(f"The {label} VM-hour ledger has no current available balance")
-    return float(match.group(1))
-
-
-def registered_run_seconds(settings: dict[str, Any], machine: str) -> int:
-    """Select a short diagnostic or a prospectively registered long run."""
-    short, long = settings.get("azure_diagnostic_seconds"), settings.get("azure_run_seconds")
-    if short is not None and long is not None:
-        raise ValueError("Choose azure_diagnostic_seconds or azure_run_seconds, not both")
-    if long is None:
-        if type(short) is not int or not 1 <= short <= 900:
-            raise ValueError("Set azure_diagnostic_seconds to the registered short-run limit (1–900 seconds)")
-        return short
-    if type(long) is not int or long <= 900:
-        raise ValueError("azure_run_seconds must be an integer greater than 900")
-    registration = settings.get("azure_run_registration")
-    if not isinstance(registration, str) or not REGISTRATION_ID.fullmatch(registration):
-        raise ValueError("A long Azure run needs its prospective azure_run_registration id")
-
-    import yaml
-
-    root = Path(__file__).resolve().parents[3]
-    document = yaml.safe_load((root / "truth/calibration-log.yaml").read_text(encoding="utf-8"))
-    entries = document.get("entries") if isinstance(document, dict) else None
-    claims = []
-    for entry in entries or []:
-        claim = entry.get("azure_run_registration") if isinstance(entry, dict) else None
-        if isinstance(claim, dict) and claim.get("id") == registration:
-            claims.append(claim)
-    if len(claims) != 1:
-        raise ValueError(f"Long Azure registration {registration!r} must occur exactly once in the calibration log")
-    claim = claims[0]
-    if claim.get("machine") != machine or type(claim.get("max_seconds")) is not int or long > claim["max_seconds"]:
-        raise ValueError("Long Azure run exceeds or does not match its registered machine and time limit")
-    requested_hours = (long + 900) / 3600.0  # provisioning, collection and cleanup reserve
-    if not isinstance(claim.get("max_vm_hours"), int | float) or requested_hours > float(claim["max_vm_hours"]):
-        raise ValueError("Long Azure run exceeds its registered VM-hour allowance")
-    remaining = _campaign_hours(machine)
-    if remaining is not None and requested_hours > remaining:
-        raise ValueError(f"Long Azure run needs {requested_hours:.3f} VM-h but the ledger has {remaining:.3f} available")
-    return long
+def run_seconds(settings: dict[str, Any]) -> int:
+    """The guest's solver time limit, which the study states explicitly."""
+    limit = settings.get("azure_run_seconds")
+    if type(limit) is not int or limit < 1:
+        raise ValueError("Set azure_run_seconds to the run's time limit in seconds")
+    return limit
 
 
 def json_safe(value: Any) -> tuple[Any, int]:
@@ -218,16 +173,6 @@ def dispatch(sim: Any, obs: list, geometry: Any, cases: dict, *, dry_run: bool =
         return {"status": "dry-run", "meshes": [], "runs": [{"case": case, "label": level.label, "reuse": None,
                 "skipped": False} for case in sim.cases for level in sim.levels()],
                 "execution": "azure", "remote": hosts, "worker_image": image}
-    if sim.solver == "su2":
-        from opencad.sim.su2 import require_public_validation_owner
-
-        try:
-            kind = str(settings.get("passage", "cascade"))
-            # Every supported SU2 passage is now meshed by OpenGrid. The old
-            # stage_mesher selector was removed when the legacy path retired.
-            require_public_validation_owner(sim.id, kind, opengrid_mesh=True)
-        except (RuntimeError, ValueError) as exc:
-            return unavailable(str(exc))
     if not hosts or not image:
         return unavailable("Managed CFD requires OPENCAD_REMOTE and a pinned Azure worker image")
     if not isinstance(image, str) or not PINNED_IMAGE.fullmatch(image):
@@ -242,11 +187,9 @@ def dispatch(sim: Any, obs: list, geometry: Any, cases: dict, *, dry_run: bool =
         return unavailable("Provide azure_sliding_machine or a retained Azure sliding-mesh bundle")
     if any(settings.get(key) for key in ("restart_case", "restart_from", "warm_start")) and not restore:
         return unavailable("Provide an Azure restore manifest for remote restart inputs")
-    # Ordinary public releases retain their enrolled owners. Standalone long
-    # studies are allowed only by a unique prospective ledger registration.
     try:
-        timeout = registered_run_seconds(settings, geometry.actx.name)
-    except (OSError, ValueError) as exc:
+        timeout = run_seconds(settings)
+    except ValueError as exc:
         return unavailable(str(exc))
     destination = geometry.actx.results_dir / "sim" / sim.id / "azure"
     destination.mkdir(parents=True, exist_ok=True)

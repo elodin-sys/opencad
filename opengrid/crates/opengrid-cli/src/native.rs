@@ -97,9 +97,8 @@ fn runtime() -> Result<&'static str, NativeError> {
 }
 
 /// A native oracle's peak memory against the mesh's cells: least squares `a + b × cells` (`a`,
-/// `b` ≥ 0) over runs of the pinned image on eight blade-row meshes of 0.10–6.92 M cells (order
-/// 049: `results/_spikes/opengrid/049-m5-evidence-idle-bench/oracle-law.md`), within 2.1 % from
-/// 0.7 M cells up and 36 MiB below.
+/// `b` ≥ 0) over runs of the pinned image on eight blade-row meshes of 0.10–6.92 M cells, within
+/// 2.1 % from 0.7 M cells up and 36 MiB below (ARCHITECTURE.md §6.9).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct MemoryLaw {
     pub fixed_mib: f64,

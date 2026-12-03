@@ -186,7 +186,7 @@
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "The blade span between root and tip only: a declared gap lies outside the domain, whose\nendwall there is the blade's own tip (or root) surface (M5).",
+          "description": "The blade span between root and tip only: a declared gap lies outside the domain, whose\nendwall there is the blade's own tip (or root) surface.",
           "properties": {
             "kind": {
               "const": "excluded",
@@ -200,7 +200,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "The declared gap meshed (M6, D52): the passage array and the O-ring continue through the\ngap, the blade footprint is a hexahedral butterfly, and the gap layers follow the D30 law\n(their count follows the spacing). A row whose case declares no clearance is the M5 row.",
+          "description": "The declared gap meshed (D52): the passage array and the O-ring continue through the\ngap, the blade footprint is a hexahedral butterfly, and the gap layers follow the D30 law\n(their count follows the spacing). A row whose case declares no clearance is the plain\nstacked row.",
           "properties": {
             "kind": {
               "const": "gap",
@@ -251,7 +251,7 @@
       ]
     },
     "FilletClearance": {
-      "description": "A declared fillet's clearance as planned (FR-13, order 067 §6): the bound `r_f + 2 h₁` against\nR3's smallest cap among the spans within `r_f` of its endwall (at the blade's smallest height),\nand the planned ring at that span.",
+      "description": "A declared fillet's clearance as planned (FR-13, D106): the bound `r_f + 2 h₁` against\nR3's smallest cap among the spans within `r_f` of its endwall (at the blade's smallest height),\nand the planned ring at that span.",
       "properties": {
         "bound_m": {
           "description": "`r_f + 2 h₁`.",
@@ -333,7 +333,7 @@
     },
     "FilletSpec": {
       "additionalProperties": false,
-      "description": "Fillets declared at the blade–endwall junctions of a stacked row (FR-13, order 067 §6): the\nradius at the hub and at the casing (a shrouded or hub-cantilevered row), each optional. The\nplanner honours them by making the O-ring at least `r_f + 2 h₁` thick at every span within\n`r_f` of that endwall (`h₁` the blade's first layer), so the fillet surface lies inside the\nring's wall layers, and refuses the row when R3's cap does not admit that thickness. The fillet\nsurface itself is not meshed: the wall stays the blade section.",
+      "description": "Fillets declared at the blade–endwall junctions of a stacked row (FR-13, D106): the\nradius at the hub and at the casing (a shrouded or hub-cantilevered row), each optional. The\nplanner honours them by making the O-ring at least `r_f + 2 h₁` thick at every span within\n`r_f` of that endwall (`h₁` the blade's first layer), so the fillet surface lies inside the\nring's wall layers, and refuses the row when R3's cap does not admit that thickness. The fillet\nsurface itself is not meshed: the wall stays the blade section.",
       "properties": {
         "hub_radius_m": {
           "description": "Fillet radius at the hub junction (m).",
@@ -532,7 +532,7 @@
       ]
     },
     "FootprintReason": {
-      "description": "Why a footprint cannot be closed by the wedge strip. The spike's fallback (end transition\ntriangles, else a least-squares block) is not ported, so such a footprint is refused.",
+      "description": "Why a footprint cannot be closed by the wedge strip; such a footprint is refused.",
       "oneOf": [
         {
           "description": "An odd wall loop has no paired sides.",
@@ -597,7 +597,7 @@
           "type": "object"
         },
         {
-          "description": "No path of blocks and admissible wedges joins the strip's LE end to its TE end (v4 §2.1).",
+          "description": "No path of blocks and admissible wedges joins the strip's LE end to its TE end.",
           "properties": {
             "end_width": {
               "format": "uint",
@@ -665,7 +665,7 @@
       "type": "string"
     },
     "HubLeak": {
-      "description": "The hub-leak strip (order 050 §4, legacy `passage.leak_strip`): the narrowest band of the\nstationary hub ending at `z_end_m` (where the rotating hub begins) whose free nodes, those on\nno wall face, carry at least the leak gap's area over the band. It becomes patch `hub_leak`\n(type `patch`); the band starts one gap wide and widens upstream by a quarter gap, and the row\nis refused when it reaches the inlet.",
+      "description": "The hub-leak strip (ARCHITECTURE.md §7.4): the narrowest band of the\nstationary hub ending at `z_end_m` (where the rotating hub begins) whose free nodes, those on\nno wall face, carry at least the leak gap's area over the band. It becomes patch `hub_leak`\n(type `patch`); the band starts one gap wide and widens upstream by a quarter gap, and the row\nis refused when it reaches the inlet.",
       "properties": {
         "gap_m": {
           "description": "The leak gap between the stationary and the rotating hub (m).",
@@ -1061,7 +1061,7 @@
       "type": "object"
     },
     "QualityProfile": {
-      "description": "Consuming solver whose hard gates judge a mesh (GUIDE §5.3, D31). The\ngate and threshold constant sets live in `opengrid-quality`.",
+      "description": "Consuming solver whose hard gates judge a mesh (ARCHITECTURE.md §5.3, D31). The\ngate and threshold constant sets live in `opengrid-quality`.",
       "oneOf": [
         {
           "const": "openfoam",
@@ -1141,13 +1141,13 @@
       "type": "object"
     },
     "RowSpec": {
-      "description": "The 3-D blade-row form of the spec (M5): span-consistent `OH` sections on the stream surfaces\nbetween the blade's root and tip, solved warm from their neighbours and stacked into hexahedra\n(D46). The blade wall takes `spacing` and its `first_layer_rule` (`d32_margin`: the 3-D bound\nof the planned blade faces); the passage takes the rest of `spacing`.",
+      "description": "The 3-D blade-row form of the spec: span-consistent `OH` sections on the stream surfaces\nbetween the blade's root and tip, solved warm from their neighbours and stacked into hexahedra\n(D46). The blade wall takes `spacing` and its `first_layer_rule` (`d32_margin`: the 3-D bound\nof the planned blade faces); the passage takes the rest of `spacing`.",
       "properties": {
         "clearance": {
           "$ref": "#/$defs/ClearanceTreatment"
         },
         "confirm_refusal": {
-          "description": "On a failed 3-D D32 sliver test where thinner layers help, re-plan and rebuild with the\nestimated spanwise spacing until one passes: the passing rebuild is the mesh, its span cap\nrecorded (order 067 §3), and a refusal names the confirmed estimate; off, the row is\nrefused with the unconfirmed estimate and nothing is rebuilt.",
+          "description": "On a failed 3-D D32 sliver test where thinner layers help, re-plan and rebuild with the\nestimated spanwise spacing until one passes: the passing rebuild is the mesh, its span cap\nrecorded (D73), and a refusal names the confirmed estimate; off, the row is\nrefused with the unconfirmed estimate and nothing is rebuilt.",
           "type": "boolean"
         },
         "endwall_first_layer": {

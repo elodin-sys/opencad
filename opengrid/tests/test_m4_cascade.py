@@ -1,4 +1,4 @@
-"""The planar-loop authority and the cascade API for the DS-1 adapter (order 039)."""
+"""The planar-loop authority and the cascade API for opencad's 2-D adapter (ARCHITECTURE.md §7.1)."""
 
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ def mesh() -> opengrid.CascadeMesh:
     return cascade()
 
 
-def test_the_frozen_loop_is_the_legacy_cut_with_its_provenance() -> None:
+def test_the_stored_loop_is_the_cut_with_its_provenance() -> None:
     assert hashlib.sha256((FIXTURE / "loop-mm.npy").read_bytes()).hexdigest() == PROVENANCE["loop_mm_npy"]["sha256"]
     assert LOOP_MM.shape == (256, 2) and LOOP_MM.flags["C_CONTIGUOUS"]
     assert hashlib.sha256(LOOP_MM.astype("<f8").tobytes()).hexdigest() == PROVENANCE["loop_mm_npy"]["cut_values_float64_le_sha256"]

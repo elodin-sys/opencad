@@ -1,4 +1,4 @@
-//! Planar section intake for the `OH` template (order-028 §0, §2.4).
+//! Planar section intake for the `OH` template (ARCHITECTURE.md §7.2).
 
 use std::f64::consts::PI;
 use std::fmt;

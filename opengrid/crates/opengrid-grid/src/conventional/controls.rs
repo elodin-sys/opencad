@@ -1,4 +1,4 @@
-//! Spacing controls of the elliptic solve (order-028 §8.3, §8.4).
+//! Spacing controls of the elliptic solve (ARCHITECTURE.md §7.2).
 //!
 //! C1: `φ = -S''/S'` along the prescribed periodic line and the two hole edges, `ψ = -T''/T'` along
 //! the prescribed crossing columns, the composite hole-side columns and the station distributions,
@@ -160,7 +160,7 @@ pub struct C2Feedback {
 }
 
 /// The C2 hole-edge terms of a feedback: what a span-consistent stack solves at its probe spans,
-/// interpolates in span and imposes, frozen, at every span (`algorithm-3d.md` §5).
+/// interpolates in span and imposes, fixed, at every span (ARCHITECTURE.md §7.3).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct C2State {
     pub q_bottom: Vec<f64>,

@@ -7,7 +7,7 @@ from opengrid.cad import verify_lsrr_source_fidelity, verify_qt6_fidelity
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("OPENGRID_RUN_M2_SPATIAL") != "1",
-    reason="set OPENGRID_RUN_M2_SPATIAL=1 for the bounded direct-OCP M2 audit",
+    reason="set OPENGRID_RUN_M2_SPATIAL=1 for the bounded direct-OCP spatial audit",
 )
 
 
@@ -42,7 +42,7 @@ def test_49_span_sections_pass_direct_ocp_qt6(case: str) -> None:
         assert report["node_to_surface"]["max_m"] <= 1.0e-6
         assert report["surface_to_curve"]["max_m"] <= 1.0e-6
         return
-    # GUIDE D36: strict outside the declared zones, the regularized reference inside them
+    # D36 (ARCHITECTURE.md §10): strict outside the declared zones, the regularized reference inside them
     assert report["verdict_rule"] == "D36"
     assert "strict_passed" in report
     d36 = report["d36"]

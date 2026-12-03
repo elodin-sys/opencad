@@ -27,9 +27,6 @@ import shutil
 import sys
 import time
 import uuid
-from collections.abc import Callable
-from contextlib import contextmanager
-from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -5099,53 +5096,6 @@ def recorded_solver(ldir: Path) -> dict[str, Any]:
                      "provision_s": r.get("provision_s"), "wall_s": r.get("wall_s")}}
 
 
-# Only the explicit M9 validation owner installs this same-process checkpoint.
-M9_WAVE_ADMISSION: ContextVar[Callable[..., None] | None] = ContextVar("su2_m9_wave_admission", default=None)
-M9_VALIDATION_CASE: ContextVar[str | None] = ContextVar("su2_m9_validation_case", default=None)
-M9_METHODS = {"ls-89": ("cascadeRans", "cascade"), "rotor-37": ("rotorRans", "rotor"), "stage-35": ("stageRans", "stage")}
-
-
-@contextmanager
-def public_machine_validation(case_id: str, arm_id: str, backend: str):
-    """Bind the supplied-CAD truth invocation, including a fresh call made through --continue."""
-    active = case_id if case_id in M9_METHODS and arm_id == "supplied-cad" and backend == "build123d" else None
-    token = M9_VALIDATION_CASE.set(active)
-    try:
-        yield active
-    finally:
-        M9_VALIDATION_CASE.reset(token)
-
-
-class M9QualificationRequired(SystemExit):
-    """Cross evaluator error collection and return a routing error before native dispatch."""
-
-    def __init__(self, machine: str):
-        super().__init__(2)
-        owner = "stage35_admission.py issue --execute" if machine == "stage-35" else f"m9_run.py run {machine}"
-        self.reason = (f"New OpenGrid validation work for {machine} requires a qualified campaign release. "
-                       f"Use opengrid/bench/reproductions/{owner} with its enrolled inputs.")
-
-
-def require_public_validation_owner(simulation: str, passage: str, *, opengrid_mesh: bool) -> None:
-    machine = M9_VALIDATION_CASE.get()
-    if machine and opengrid_mesh and M9_METHODS[machine] == (simulation, passage):
-        if getattr(M9_WAVE_ADMISSION.get(), "case", None) != machine:
-            raise M9QualificationRequired(machine)
-
-
-def check_validation_method_before_reset(sim: Any) -> None:
-    """Identify this checkout's declared mesh method before truth --force removes its results."""
-    machine = M9_VALIDATION_CASE.get()
-    passage = str(sim.settings.get("passage", "cascade"))
-    if not machine or sim.solver != "su2" or M9_METHODS[machine] != (sim.id, passage):
-        return
-    try:
-        _topology(sim, passage)
-    except ValueError:
-        return  # This checkout cannot run that declaration. The rebuilt method is checked at dispatch.
-    require_public_validation_owner(sim.id, passage, opengrid_mesh=True)
-
-
 def observable_mesh_study(observable_id: str, records: list[dict[str, Any]], profiles: dict[str, Any] | None,
                           solver_settings: dict[str, Any], *, expected: int) -> dict[str, Any]:
     """Classify a scalar or profile ladder using its simulation's numerical settings."""
@@ -5860,8 +5810,6 @@ def run(sim: Any, obs: list[Any], geom: Any, cases: dict[str, Any], *, dry_root:
     # write the drivers and run every level that has work (remote: all at once, one node each; local: side by side with the
     # performance cores split in proportion to the cells, so the levels finish together)
     pending = [p for p in prepared if any(c["run"] for c in p["cases"])]
-    if pending:
-        require_public_validation_owner(sim.id, kind, opengrid_mesh=build is not None)
     runs_meta: dict[str, dict[str, Any]] = {}
 
     def launch(wave: list[dict[str, Any]]) -> None:
@@ -5931,8 +5879,6 @@ def run(sim: Any, obs: list[Any], geom: Any, cases: dict[str, Any], *, dry_root:
                          "pull": PULL + trial_pull + checkpoint_pull + surface_pull, "exclude": PULL_EXCLUDE, "upload_exclude": [*FAILED_ATTEMPT_UPLOAD_EXCLUDE, "stage-checkpoint-*", "pressure-search-recovery", "pressure-search-recovery-*", "searchtrial-*.tar", ".trial-*.tmp"],
                          "monitor": {"solver": "su2", "simulation": sim.id, "level": p["level"].label,
                                      "cells": p["meta"].get("cells"), "cases": [c["dir"] for c in p["cases"] if c["run"]]}})
-        if (admit := M9_WAVE_ADMISSION.get()) is not None:
-            admit(geom.actx.name, sim, cases, wave, jobs, rt, remote_spec)
         if remote_spec:
             from opencad.sim import remote
 

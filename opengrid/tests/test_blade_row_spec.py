@@ -142,7 +142,7 @@ def test_cases_store_only_authority_section_counts() -> None:
 
 def test_stage35_stores_its_table_spans_and_declared_d36_knots_only() -> None:
     """Stage 35 stores the table-count spans k/(n-1) and, beyond them, only the zone edges, fold
-    spans and crease entries/exits its provenance declares (GUIDE D36)."""
+    spans and crease entries/exits its provenance declares (ARCHITECTURE.md D36)."""
     for case, table_sections in (("stage-35/rotor", 12), ("stage-35/stator", 10)):
         spec = json.loads(_text(CASES[case]))
         spans = [section["span_fraction"] for section in spec["blade"]["sections"]]

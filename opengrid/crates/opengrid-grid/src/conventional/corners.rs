@@ -1,4 +1,4 @@
-//! Hole corners with the `facing` rule (order-028 §3, D35).
+//! Hole corners with the `facing` rule (ARCHITECTURE.md §7.2, D35).
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -11,7 +11,7 @@ use crate::planar::{Point, dot, norm, sub};
 pub const FACING_BETAS: [f64; 5] = [0.0, 0.25, 0.5, 0.75, 1.0];
 
 /// Half-width of a continued channel-foot search, as a fraction of the side
-/// (`algorithm-3d.md` §4.2).
+/// (ARCHITECTURE.md §7.3).
 pub const FOOT_WINDOW: f64 = 0.15;
 
 /// Choice of one passage-crossing corner pair.

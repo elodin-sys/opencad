@@ -1,7 +1,5 @@
-//! Tip and hub clearance gaps of a stacked `OH` row (M6, D52, D54 and D64; the port authorities
-//! are order 050's `algorithm-gap.md`, construction v3, order 053's `algorithm-gap-v4.md`, the
-//! delta that makes it v4, and order 061's `algorithm-gap-v5.md`, the `su2` near-edge delta that
-//! makes it construction v5).
+//! Tip and hub clearance gaps of a stacked `OH` row: clearance construction v5 (D52, D54 and D64;
+//! ARCHITECTURE.md §7.4).
 //!
 //! The gap continues the row's passage array and O-ring through the gap layers: every gap level
 //! repeats the blade-end span's planar nodes at the radius of its gap surface (`r = tip(z) + ξ g`
@@ -216,8 +214,7 @@ impl BladeEnd {
     }
 }
 
-/// Why a footprint cannot be closed by the wedge strip. The spike's fallback (end transition
-/// triangles, else a least-squares block) is not ported, so such a footprint is refused.
+/// Why a footprint cannot be closed by the wedge strip; such a footprint is refused.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "reason", rename_all = "snake_case")]
 pub enum FootprintReason {
@@ -227,7 +224,7 @@ pub enum FootprintReason {
     UnequalEnds { corners: [usize; 4] },
     /// A core shorter than two intervals or with no end width.
     CoreTooSmall { length: usize, width: usize },
-    /// No path of blocks and admissible wedges joins the strip's LE end to its TE end (v4 §2.1).
+    /// No path of blocks and admissible wedges joins the strip's LE end to its TE end.
     NoStrip {
         short_side: usize,
         long_side: usize,
@@ -313,12 +310,12 @@ pub struct InnerRing {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum EqualEnds {
-    /// About its landmarks, on the side with the shorter wall arclength beyond them (v5 §3's
-    /// rule), so a round edge's end stays centred (order 067 E1).
+    /// About its landmarks, on the side with the shorter wall arclength beyond them, so a round
+    /// edge's end stays centred (E1, D73).
     #[default]
     Balanced,
     /// On the side chosen by the parity of the difference and then by the longer core side (the
-    /// rule before order 067); a row whose balanced ends part from these and whose audit fails
+    /// parity-ends fallback); a row whose balanced ends part from these and whose audit fails
     /// is rebuilt with them (`opengrid_quality::row::retry_parity_ends`).
     Parity,
 }
@@ -1369,7 +1366,7 @@ fn planar_quality(bf: &mut Butterfly) {
     }
 }
 
-/// The planar gap prisms the nose's pattern search judges a footprint quad by (order 097): the
+/// The planar gap prisms the nose's pattern search judges a footprint quad by: the
 /// gap's thicker wall-adjacent layer with its wall face left out and, when the gap has interior
 /// layers, the thickest of them with every face.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -1405,7 +1402,7 @@ impl NoseHeights {
     }
 }
 
-/// A nose block of the footprint (order 097, [`nose_block`]).
+/// A nose block of the footprint ([`nose_block`]).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct NoseRecord {
     /// The apex wall node, its wedge angle (degrees) and the apex cell's far corner (local node).
@@ -2349,7 +2346,7 @@ pub fn gap_prisms(
     out
 }
 
-/// One candidate of the `openfoam` footprint choice (v4 §4): its inner ring, its smallest planar
+/// One candidate of the `openfoam` footprint choice (ARCHITECTURE.md §7.4): its inner ring, its smallest planar
 /// interpolation weight ([`footprint_min_weight`]) and the sliver test of its planned gap prisms at
 /// the determinant threshold, `None` when a heavier candidate passed before it was reached.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -2358,7 +2355,7 @@ pub struct FootprintCandidate {
     pub inner_layers: usize,
     pub min_weight: f64,
     pub prisms: Option<SliverReport>,
-    /// Its nose blocks (order 097).
+    /// Its nose blocks.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub noses: usize,
 }
@@ -2367,7 +2364,7 @@ fn is_zero(n: &usize) -> bool {
     *n == 0
 }
 
-/// The `openfoam` footprint choice (v4 §4): the graded footprint with `L_f = law_layers, …, 2`
+/// The `openfoam` footprint choice (ARCHITECTURE.md §7.4): the graded footprint with `L_f = law_layers, …, 2`
 /// inner layers, then the chunky one, in candidate order; the chosen is the one with the largest
 /// weight whose planned gap prisms all pass (the earliest on a tie), else the chunky footprint.
 /// The candidates' prisms are tested in decreasing weight up to the first that passes.
@@ -2377,12 +2374,12 @@ pub struct FootprintChoice {
     pub candidates: Vec<FootprintCandidate>,
     pub chosen: usize,
     /// The gap layers' spacing cap the chosen candidate passes with, when no candidate passes
-    /// under the row's span cap (order 067 E6); omitted when unused.
+    /// under the row's span cap (E6, D73); omitted when unused.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gap_cap_m: Option<f64>,
 }
 
-/// The gap's first spacings from a bound, each at least M5's endwall first layer `h_end`.
+/// The gap's first spacings from a bound, each at least the row's endwall first layer `h_end`.
 fn bound_spacings(bound: &GapBound, h_end: f64) -> (f64, f64) {
     (bound.blade_end_m.max(h_end), bound.endwall_m.max(h_end))
 }
@@ -2444,7 +2441,7 @@ impl EndSection<'_> {
 pub const THIN_CHUNKY_INSETS: [f64; 3] = [0.10, 0.07, 0.05];
 
 /// The gap-layer caps tried when no candidate passes under the row's span cap, as fractions of it
-/// (order 067 E6).
+/// (E6, D73).
 pub const GAP_CAP_FRACTIONS: [f64; 4] = [0.75, 0.5, 0.35, 0.25];
 
 /// Choose the `openfoam` footprint (v4 §4, order 067 E8 and E6) among the butterflies `build`
@@ -2613,13 +2610,13 @@ pub struct NearEdgeCell {
     pub location_m: Point3,
 }
 
-/// The near-edge screen of a footprint (v5 §4, D64), recorded and not gated: ρ(k), the depth of
+/// The near-edge screen of a footprint (D64, ARCHITECTURE.md §7.4), recorded and not gated: ρ(k), the depth of
 /// the inner ring's first cell `(k, 0)` across the blade edge (its planar area over its wall
 /// interval) over the gap's first layer at the blade end. At the LE apex (the LE end's wall node
 /// farthest from the TE end's midpoint) and its minimum over the ends' cells: `(k, 0)` for every
 /// wall node `k` of an end, `c3 … c0` at the LE and `c1 … c2` at the TE; each cell runs from its
-/// node to the next, so an end's last cell is the first beyond `c0` or `c2`, the range order 061
-/// validated the screen on (the first strictly smaller value wins, LE before TE).
+/// node to the next, so an end's last cell is the first beyond `c0` or `c2`, the range the screen
+/// was validated on (the first strictly smaller value wins, LE before TE).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct NearEdge {
     pub apex: NearEdgeCell,
@@ -2743,7 +2740,7 @@ pub(crate) struct GapInputs<'a> {
     pub profile: QualityProfile,
     /// The endwall margin of the `openfoam` bound rule; `None` under the law's first layers.
     pub bound_margin: Option<f64>,
-    /// M5's endwall first layer.
+    /// The row's endwall first layer.
     pub endwall_first_layer_m: f64,
     pub blade_height_m: f64,
     pub span_cap_m: f64,
@@ -2866,7 +2863,7 @@ pub(crate) fn plan(
             .count()
     });
     let screen = near_edge(&butterfly, h_blade_end, &span.map);
-    // The blade region keeps M5's endwall spacing at its free end and takes the gap's blade-end
+    // The blade region keeps the row's endwall spacing at its free end and takes the gap's blade-end
     // spacing at the gap end.
     let (height, cap) = (inputs.blade_height_m, inputs.span_cap_m);
     if (h_blade_end - h_end).abs() > 1e-15 {

@@ -1,4 +1,4 @@
-//! Wall nodes: tangential spacing marks, counts, equalisation and placement (order-028 §4).
+//! Wall nodes: tangential spacing marks, counts, equalisation and placement (ARCHITECTURE.md §7.2).
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -51,7 +51,7 @@ pub enum ArcMode {
 /// The choices that place one wall arc: its mode, the interval count of each sub-arc between
 /// sharp corners and landmarks, and the interior node fractions of each sub-arc as placed.
 /// Imposed on another span ([`super::FixedLayout::arcs`]), the mode and counts are kept and, with
-/// `impose_fractions`, the fractions too (`algorithm-3d.md` §4.6–§4.8).
+/// `impose_fractions`, the fractions too (ARCHITECTURE.md §7.3).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct ArcChoice {
     pub mode: ArcMode,

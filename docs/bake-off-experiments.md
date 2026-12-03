@@ -138,7 +138,7 @@ Zoo's real Codex cost for that cell is **$186.23**, not $54.67: about 57.8M inpu
 - building a cutter on `XY` and rotating it into place by an exact `90deg`;
 - overlapping a tool 0.002-0.02 mm past a tangent face, or folding the tangent tools into one cutter.
 
-These are now in the Zoo skill (`kcl-docs/patterns.md`, "Kernel-safe construction"). The earlier ladder notes that "Zoo never landed the booleans" on this part and stalled on the Voron duct may include the same import failure. Treat them as unconfirmed kernel failures until re-run. Run-1 diagnostics (about 150 isolated engine runs with their messages) are preserved under `results/_spikes/zoo-prusa-run1/integrate/`.
+These are now in the Zoo skill (`kcl-docs/patterns.md`, "Kernel-safe construction"). The earlier ladder notes that "Zoo never landed the booleans" on this part and stalled on the Voron duct may include the same import failure. Treat them as unconfirmed kernel failures until re-run.
 
 ## 2026-10-15 — Zoo Prusa re-run with the fixes, voided by an account block
 
@@ -172,7 +172,7 @@ What changed: Zoo passes 11 gates (1 n/a) with 52/52 features, like the other th
 
 ## 2026-10-15 — Three minimal Zoo kernel repros
 
-One Astra turn (effort high, outside any bake-off cell: $9.40, 52 engine calls) reduced logged Prusa failures to self-contained KCL 2 programs under `results/_spikes/zoo-repros/`. Each `main.kcl` fails on zoo 0.2.204 on two separate runs, and its `workaround.kcl`, one line different, passes; both were re-run independently afterwards. `README.md` there has the commands, volumes, sources, and every intermediate engine input.
+One Astra turn (effort high, outside any bake-off cell: $9.40, 52 engine calls) reduced logged Prusa failures to three self-contained KCL 2 programs. Each fails on zoo 0.2.204 on two separate runs, and a workaround one line different passes; both were re-run independently.
 
 | Case | Lines | Engine refusal | One-line workaround |
 |---|---:|---|---|

@@ -1178,7 +1178,7 @@ def test_dispatch_and_simulation_schema_separate_steady_and_transient(setup):
 def test_study_cli_passes_temporal_controls_and_rejects_invalid_dry_run(setup, tmp_path, monkeypatch, capsys):
     from opencad.assembly import AsmCtx, simulate
     from opencad.schemas import ObservableSpec, Simulation
-    from opencad.sim import cli
+    from opencad.sim import azure_cfd, cli
 
     sim = Simulation.model_validate(simulation_payload(setup))
     obs = ObservableSpec(id="mass", quantity="mass_flow", unit="kg/s", averaging="time_averaged", case="run")
@@ -1188,6 +1188,15 @@ def test_study_cli_passes_temporal_controls_and_rejects_invalid_dry_run(setup, t
     monkeypatch.setattr(AsmCtx, "load", lambda *args, **kwargs: actx)
     monkeypatch.setattr(simulate, "Geometry", lambda _: setup[1])
     monkeypatch.setattr(sliding.runtime, "detect", lambda: pytest.fail("dry-run reached native execution"))
+    previews = []
+
+    def preview(s, obs, geom, cases, *, dry_run=False):
+        """The CLI's dry run goes to the managed dispatch; preview the case the worker would prepare with the adapter's own dry run."""
+        assert dry_run
+        previews.append(s.settings)
+        return sliding.run(s, obs, geom, cases, dry_root=tmp_path / f"dry-{len(previews)}")
+
+    monkeypatch.setattr(azure_cfd, "dispatch", preview)
     args = [
         "study",
         "synthetic",
@@ -1201,7 +1210,9 @@ def test_study_cli_passes_temporal_controls_and_rejects_invalid_dry_run(setup, t
         "period_counts=[2]",
     ]
     assert cli.main(args) == 0
-    assert "delta_t=0.002" in capsys.readouterr().out
+    assert previews[0]["time_steps"] == [0.002, 0.001] and previews[0]["period_counts"] == [2]
+    out = capsys.readouterr().out
+    assert "delta_t=0.002" in out and "delta_t=0.001" in out
     assert not (actx.results_dir / "sim.dry-run").exists()
     sim.settings["machine_record"] = str(tmp_path / "missing.json")
     assert cli.main(args) == 1

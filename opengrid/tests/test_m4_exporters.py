@@ -1,4 +1,4 @@
-"""M4 exporters through the Python bindings: generic writers, byte-identical
+"""The exporters through the Python bindings: generic writers, byte-identical
 repeats, CGNS read back through h5py and meshio, SU2 files and writer
 telemetry. Native solver acceptance is in `test_oracle.py`."""
 

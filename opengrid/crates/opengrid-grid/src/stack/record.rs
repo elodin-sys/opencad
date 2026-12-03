@@ -26,7 +26,7 @@ pub struct SpanSolve {
     pub factorizations: usize,
     pub refinements: usize,
     pub converged: bool,
-    /// Re-solved from a converged neighbour after its first solve stalled (order 066, rule A).
+    /// Re-solved from a converged neighbour after its first solve stalled (D72, rule A).
     #[serde(default)]
     pub resolved: bool,
 }
@@ -41,7 +41,7 @@ pub struct BulkArray {
     pub sha256: String,
 }
 
-/// A stacked `OH` row (M5, M6): points `[level * points_2d + p]` over its levels hub to casing
+/// A stacked `OH` row, with or without its clearance gap: points `[level * points_2d + p]` over its levels hub to casing
 /// (the blade spans and, with a gap, the gap surfaces), then the footprint nodes of each footprint
 /// level; VTK hexahedra layer by layer; the patches in their fixed order (`inlet`, `outlet`,
 /// `blade`, with a gap `blade_tip` or `blade_root`, then the hub pieces `hub_leak`, `hub`,
@@ -79,7 +79,7 @@ pub struct RowMesh {
     pub blade_height_min_m: f64,
     pub span_spacing_m: f64,
     pub span_fractions: Vec<f64>,
-    /// The `openfoam` span cap the build applied (order 067 §3).
+    /// The `openfoam` span cap the build applied (D73).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub span_cap: Option<SpanCap>,
     /// β of the LE and TE crossing pairs.

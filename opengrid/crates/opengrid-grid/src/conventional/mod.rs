@@ -1,10 +1,10 @@
-//! Conventional O-H (`OH`) section template (D28, D35; order-028 `algorithm.md`).
+//! Conventional O-H (`OH`) section template (D28, D35; ARCHITECTURE.md §7.2).
 //!
 //! An O-ring of wall layers inside one passage array that is periodic in its pitchwise index,
-//! with a hole bounded by the ring's outer layer. The chosen variant is built: `facing` hole
-//! corners, ring rule R3 with wedge flattening, the bridge over concave runs and the outer-layer
-//! fairing (order 047) and the throat check, the C2 controls (C1 plus hole-edge feedback frozen
-//! after 60 Picard steps), fixed inlet/outlet stations and the corner hand-off (order 040).
+//! with a hole bounded by the ring's outer layer. The construction: `facing` hole corners, ring
+//! rule R3 with wedge flattening, the bridge over concave runs and the outer-layer fairing (D48)
+//! and the throat check, the C2 controls (C1 plus hole-edge feedback held fixed after 60 Picard
+//! steps), fixed inlet/outlet stations and the corner hand-off (D42).
 //!
 //! Stages, each callable on its own so the pipeline can time it: wall loop, landmarks, hole
 //! corners and wall nodes with the D32 refusal for the `openfoam` profile ([`plan_wall`]) → ring
@@ -118,8 +118,8 @@ pub struct SpacingLaw {
 }
 
 impl SpacingLaw {
-    /// The development-set law relative to the chord (`algorithm.md` §1; LS-89's legacy spacings
-    /// at its 63.76 mm chord).
+    /// The development-set law relative to the chord (opencad's LS-89 cascade spacings at its
+    /// 63.76 mm chord; ARCHITECTURE.md §7.2).
     pub const FIRST_LAYER: f64 = 3.137e-5;
     pub const LE_TE: f64 = 7.84e-4;
     pub const MAX_TANGENTIAL: f64 = 1.568e-2;
@@ -260,7 +260,7 @@ pub struct LayoutCounts {
 }
 
 /// Choices imposed on the planning stages of one section, so every span of a stacked row shares
-/// one layout (`algorithm-3d.md` §4); the default imposes nothing (the 2-D template).
+/// one layout (ARCHITECTURE.md §7.3); the default imposes nothing (the 2-D template).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct FixedLayout {
     /// β of the LE and TE crossing pairs instead of the facing rule's choice.
@@ -293,7 +293,7 @@ impl FixedLayout {
     }
 }
 
-/// Template parameters; the defaults are the order-028 chosen variant.
+/// Template parameters; the defaults are the product construction (ARCHITECTURE.md §7.2).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct OhParams {
     /// Optional face-to-source displacement control for an independent planar section.
@@ -614,7 +614,7 @@ pub fn plan_ring(
     plan_ring_with(section, wall, params, &FixedLayout::default())
 }
 
-/// The fillet clearance bound (order 067 §6): a ring at least `r_f + 2 h₁` thick holds a fillet
+/// The fillet clearance bound (D106): a ring at least `r_f + 2 h₁` thick holds a fillet
 /// of radius `r_f` with two first layers `h₁` between the fillet's foot and the outer layer.
 pub fn fillet_floor(radius_m: f64, first_layer_m: f64) -> f64 {
     radius_m + 2.0 * first_layer_m

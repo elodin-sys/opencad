@@ -22,6 +22,7 @@ def _machine(tmp_path, *, role="wall", tolerance=0.05, gap=0.0):
         boundaries=[Boundary(name="casingWall", role="wall", body="fluid", select="rest", tolerance=tolerance)],
         fluid_volumes=[SimpleNamespace(name="flow", body="fluid")],
         simulations=[],
+        designs=list,
     )
     if role == "rotating_wall":
         contract.boundaries.insert(0, Boundary(name="bladeWall", role=role, body="fluid", select="touching", touching="blade"))

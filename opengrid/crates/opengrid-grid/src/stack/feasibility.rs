@@ -1,4 +1,4 @@
-//! The 3-D `openfoam` feasibility of a stack (D32 in 3-D, `algorithm-3d.md` §6, §11): OpenFOAM's
+//! The 3-D `openfoam` feasibility of a stack (D32 in 3-D, ARCHITECTURE.md §5.3, §7.3): OpenFOAM's
 //! `cellDeterminant` of planned cells extruded into prisms for the endwall and blade first layers
 //! (before generation), and per spanwise layer of the solved spans' cells for in-plane slivers
 //! under thick layers (before stacking: those slivers are cells of particular spans, which the
@@ -14,7 +14,7 @@ pub const DETERMINANT_THRESHOLD: f64 = 1e-3;
 pub const HEIGHT_MARGIN: f64 = 1.25;
 /// Geometric bisection steps of a prism height on `[1e-12, sqrt(area)]`.
 pub const HEIGHT_BISECTIONS: usize = 80;
-/// 3-D determinant caps of an orthogonal square pancake: interior, wall-adjacent (GUIDE §5.3).
+/// 3-D determinant caps of an orthogonal square pancake: interior, wall-adjacent (ARCHITECTURE.md §5.3).
 pub const CAP3_INTERIOR: f64 = 26.2;
 pub const CAP3_WALL: f64 = 46.7;
 /// Span offset of the section that sets the endwall cells' spanwise lines.
@@ -333,7 +333,7 @@ mod tests {
         let up = [Point3::new(0.0, 0.0, 1.0); 4];
         let cube = prism_determinant(square(1.0), up, 1.0, false, [false; 4]);
         assert!((cube - 1.0).abs() < 1e-14, "{cube}");
-        // A square pancake of aspect 26.2 sits at the interior threshold (GUIDE §5.3).
+        // A square pancake of aspect 26.2 sits at the interior threshold (ARCHITECTURE.md §5.3).
         let pancake = prism_determinant(square(CAP3_INTERIOR), up, 1.0, false, [false; 4]);
         assert!(
             (pancake / DETERMINANT_THRESHOLD - 1.0).abs() < 0.01,

@@ -1,4 +1,4 @@
-"""The clearance gap through the Python API (M6, order 052): a Rotor 37 tip-gap row with the hub
+"""The clearance gap through the Python API (ARCHITECTURE.md §7.4): a Rotor 37 tip-gap row with the hub
 split and the hub-leak strip given to the call, its counts, patches, record and manifest, the
 writers' markers, and the fail-closed refusals."""
 

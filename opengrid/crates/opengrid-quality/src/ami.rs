@@ -1,4 +1,4 @@
-//! AMI coverage of a polyMesh's `cyclicAMI` interface pairs (M7, order 065 §3.4): every face's
+//! AMI coverage of a polyMesh's `cyclicAMI` interface pairs (ARCHITECTURE.md §7.5): every face's
 //! weight sum, its overlap area with the other side over its own area, by exact convex clipping
 //! on the pair's common axial plane (the machine's station planes). checkMesh's verdict does not
 //! see broken coverage (order 065's unaligned control: `Mesh OK` with sums down to 0), so the audit

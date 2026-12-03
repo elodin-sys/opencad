@@ -1,4 +1,4 @@
-//! Global assembly of an `OH` grid into a [`SectionMesh`] (order-028 §9).
+//! Global assembly of an `OH` grid into a [`SectionMesh`] (ARCHITECTURE.md §7.2).
 //!
 //! Points: passage nodes `H[i, j]` (i-major, `j = 0..=J`, hole interior skipped), then ring nodes
 //! `R[k, l]` for `l = 0..L-1` (l-major, `k` inner); ring layer `L` is the hole boundary. Quads

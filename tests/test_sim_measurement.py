@@ -200,7 +200,7 @@ def test_stage35_peak_only_audit_uses_one_numerical_phase_and_preserves_prior_fi
     import sys
 
     from opencad.sim import su2
-    from opencad.truth.evidence import measurement_operator
+    from opencad.sim.measurement import check_records as measurement_operator
 
     base = tmp_path / "results/build123d/stage-35"
     level = base / "sim/stageRans/level-1"
@@ -262,7 +262,7 @@ def test_stage35_peak_only_audit_uses_one_numerical_phase_and_preserves_prior_fi
 
 
 def test_rotor_rake_binds_coordinates_that_select_the_measured_station(tmp_path):
-    from opencad.truth.evidence import measurement_operator
+    from opencad.sim.measurement import check_records as measurement_operator
 
     base = tmp_path / "results/build123d/rotor-37"
     level = base / "sim/rotorRans/level-1"

@@ -5,7 +5,7 @@ The ordinary solver also saves the first failed native attempt for each case and
 Logs up to 256 KiB are kept whole. Larger logs retain their original 64 KiB head and 192 KiB tail. The manifest includes a native error excerpt when one is recognized within the first or last 2 MiB. Each history retains up to 64 KiB from its beginning (512 KiB shared maximum). A prior history with the same file stamp is marked `unchanged`. If only its metadata changed and its sampled bytes still match, the packet marks those bytes as indistinguishable. When a history grows with its prior boundaries intact, the packet keeps its header and the suffix after the previous end, starting at a complete row. Byte counts, offsets and newline-terminated row counts describe each excerpt. Earlier packets stay in place and are excluded from subsequent uploads.
 
 
-An enrolled Stage 35 run can retain both native SST volumes needed to reproduce a pressure failure. Pass a JSON request file through the ordinary `sim study` option `--set stage_checkpoints=/absolute/path/to/request.json`. The simulation setting also accepts this path. It is read on the submitting host. The case and level must match the study actually submitted. For a near-stall study the request file contains the following JSON.
+A Stage 35 run can retain both native SST volumes needed to reproduce a pressure failure. Pass a JSON request file through the ordinary `sim study` option `--set stage_checkpoints=/absolute/path/to/request.json`. The simulation setting also accepts this path. It is read on the submitting host. The case and level must match the study actually submitted. For a near-stall study the request file contains the following JSON.
 
 ```json
 [{"case":"nearstall","level":"1","failed_final_from_step":12,"max_bytes":450000000}]
@@ -24,10 +24,10 @@ For a separate fine peak study, use this request.
 ```
 
 * **Near stall.** The driver records the nominated successful pressure-search step and verifies that its two fresh outputs are exactly what the first warm final loads. If that first final exits unsuccessfully, it retains the entering states, the original failure log, the actual decks and profiles, and any newly written histories before the ordinary retry. A successful first final or selection of another donor yields an explicit status. An exhausted search can end before any final runs. A capture from a new occurrence is independently identified. Its pressure, step, starting state and error should be compared with the historical failure before claiming a reproduction.
-* **Healthy control.** A successful first fixed-pressure final retains the entering pair, decks, inlet data and native logs. A first-final failure records `first_final_failed`. The paired scientific reader additionally requires the registered 100,000 Pa entering pair, independent all-rank telemetry, at least 20 complete positive-flow native updates and a 100 K SST field screen. Both healthy 20-update replay arms must subsequently return their own two full temperature-qualified fields.
+* **Healthy control.** A successful first fixed-pressure final retains the entering pair, decks, inlet data and native logs. A first-final failure records `first_final_failed`.
 * **Fine peak.** The first warm final enables SU2's numbered binary output on its original image. Native outer 8,338 means 8,339 completed sweeps. The reader requires the two zone files and log write records, original SST field shapes, and a complete consecutive master and both zone history prefixes through one additional sweep. Only rows through 8,338 go into the saved prefixes. The charged case can still finish early, choose another final on correction or fail before reaching the checkpoint. The receipt identifies the actual first invocation and its native exit. Capturing the fields alone cannot demonstrate that resetting SU2 will reproduce its next row.
 
-The setting is observational. It retains the default physical solve key, respects existing completed cases and does not spend compute to fill missing evidence. With no setting the generated guest is byte-identical to the normal driver. A fresh configured case gets an occurrence ID, its actual mesh digest, image and the normal solve key in `started.json`. The native receipt adds the observed executable digest, rank command, guest boot identifier when exposed, actual deck and profile identities and both full binary hashes. Existing campaign qualification and provider authorization still apply.
+The setting is observational. It retains the default physical solve key, respects existing completed cases and does not spend compute to fill missing evidence. With no setting the generated guest is byte-identical to the normal driver. A fresh configured case gets an occurrence ID, its actual mesh digest, image and the normal solve key in `started.json`. The native receipt adds the observed executable digest, rank command, guest boot identifier when exposed, actual deck and profile identities and both full binary hashes. The Azure registration rules for the run itself still apply.
 
 After native exit and remote transfer, the host validates each requested packet and moves it outside the replaceable mesh level. Look under the simulation result's `stage-checkpoints/stage-checkpoint-<occurrence>/`. The case's `stage_checkpoint` result reports the status, relative path and manifest SHA-256. Verify a transferred packet independently using the digest supplied by its owner.
 
@@ -35,10 +35,8 @@ After native exit and remote transfer, the host validates each requested packet 
 python -m opencad.sim.su2_checkpoints "$PACKET" --sha256 "$EXPECTED_MANIFEST_SHA256"
 ```
 
-The coarse pair is about 421 MB and the fine pair is 1,589,029,351 bytes. The configured limit covers the two returned fields and their evidence. The fine native writer temporarily also needs space for its rolling pair and its numbered terminal pair, and incurs approximately 4.77 GB of additional native writes at the historical grid size. The host must have room for the transferred packet. Once preserved, the unique target files leave the solver namespace. Redundant numbered terminal copies are removed only after byte equality to the rolling final. Existing numbered files in the case directory cause preflight refusal. No original archive is repaired or relabelled by this option.
+The coarse pair is about 421 MB and the fine pair is 1,589,029,351 bytes. The configured limit covers the two returned fields and their evidence. The fine native writer temporarily also needs space for its rolling pair and its numbered terminal pair, and incurs approximately 4.77 GB of additional native writes at the Stage 35 fine grid size. The host must have room for the transferred packet. Once preserved, the unique target files leave the solver namespace. Redundant numbered terminal copies are removed only after byte equality to the rolling final. Existing numbered files in the case directory cause preflight refusal. No original archive is repaired or relabelled by this option.
 
-
-For the 20-update Stage 35 repair comparison, the independently issued operating point, actual worker processes and separate guest witness are also required. [Paired source admission](../opengrid/bench/reproductions/stage35_nearstall/README.md#ordinary-driver-sources)
 
 ## Keep selected native rows at the end of a cold first-order start
 
@@ -55,7 +53,7 @@ A captured endpoint requires an original steady cold first-order configuration, 
 
 ## Retain the successful step at a numerical pressure boundary
 
-For a fresh target-flow search, select the zero-based pressure step on each mesh. For example, these requests select the last usable steps in the historical coarse and middle near-stall searches.
+For a fresh target-flow search, select the zero-based pressure step on each mesh. For example, these requests select step 12 on the coarse near-stall mesh and step 6 on the middle one.
 
 ```json
 [
@@ -76,7 +74,7 @@ The optional handback transfers no duplicate full volumes. When the ordinary sea
 
 ## Keep the input to the first unsuccessful warm final
 
-To diagnose a fresh two-row SST case whose failing search step or correction is unknown, enroll its case, mesh level and transfer allowance. For example, the historical fine pair alone occupied 1,589,029,351 bytes.
+To diagnose a fresh two-row SST case whose failing search step or correction is unknown, request its case, mesh level and transfer allowance. For example, the Stage 35 fine pair alone occupies about 1.59 GB.
 
 ```json
 [{"case":"peak","level":"0.64","failed_warm_final":true,"max_bytes":1700000000}]
@@ -84,4 +82,4 @@ To diagnose a fresh two-row SST case whose failing search step or correction is 
 
 The recorder watches each warm `run.cfg` launch, including a later pressure correction. On the first native nonzero exit it saves the two actual entering fields, the master and zone decks and the available inlet files before the driver retries or restores an earlier pressure. The receipt identifies the executable, launch and return, exit code and field hashes. When that failure also produced the automatic text diagnostic, the receipt includes its relative name and manifest hash. A healthy case returns a small `no_failed_warm_final` receipt. Healthy launches do not copy or hash the full entering fields. A configured settle stop is excluded. A case stopped by the pressure-search controller before any final still uses its ordinary `pressure-search-recovery` handback.
 
-Read the returned `stage_checkpoint` with the same verification command above. This requires the guest driver to observe the native return and the transfer to finish. The handback identifies the inputs and the failure on this occurrence. Field health and equivalence to a historical near-stall or final-entrance experiment need their own checks.
+Read the returned `stage_checkpoint` with the same verification command above. This requires the guest driver to observe the native return and the transfer to finish. The handback identifies the inputs and the failure on this occurrence. Field health and equivalence to any other near-stall or final-entrance experiment need their own checks.

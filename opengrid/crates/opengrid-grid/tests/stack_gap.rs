@@ -1,4 +1,4 @@
-//! The clearance gap of a stacked row (`opengrid_grid::stack::gap`, M6): analytic annular sectors
+//! The clearance gap of a stacked row (`opengrid_grid::stack::gap`): analytic annular sectors
 //! with a tip and a hub gap (exact periodics, the gap surfaces on their cylinders, positive
 //! hexahedra, the fluid volume, the patch contract and its face counts), the `su2` near-edge ring
 //! and its screen, bitwise A/B determinism, the endwall split and the hub-leak strip from the spec.
@@ -247,7 +247,7 @@ fn periodic_hub_preserves_a_healthy_analytic_sector_and_its_leak_strip() {
     assert_eq!(mesh.hub_leak, Some(record));
 }
 
-/// The gap is a per-row option: a declared clearance under `excluded` is the M5 row, and the gap
+/// The gap is a per-row option: a declared clearance under `excluded` is the plain stacked row, and the gap
 /// treatment of a case without a clearance plans no gap.
 #[test]
 fn a_row_without_a_meshed_clearance_is_the_m5_row() {
@@ -268,7 +268,7 @@ fn a_row_without_a_meshed_clearance_is_the_m5_row() {
     assert!(none.gap.is_none() && none.timings.gap.is_none());
 }
 
-/// The `openfoam` footprint choice (v4 §4) on Rotor 37 at factor ½ under the bound rule: the
+/// The `openfoam` footprint choice on Rotor 37 at factor ½ under the bound rule: the
 /// graded candidates from the law's count down to two, then the chunky footprint; their prisms are
 /// tested in decreasing planar weight up to the first that passes, and the plan's butterfly is the
 /// chosen one.

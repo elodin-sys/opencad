@@ -217,7 +217,10 @@ assembly pipeline section). `/create-cad designs/<asm>` then runs `assembly driv
 | edit | `edit.json` | each `edit_test`: rewrite the defining module's constant, export STEP, OCP deltas vs expectation, interface preservation; optional `sweep` (regeneration over N values) and `infeasible_deltas` (an assert must refuse them); baseline re-export hash unchanged |
 | ecr | `ecr/<label>/` | `python -m opencad ecr`: revised contract from a delta, the worker edits the part on its model thread, verify->gates re-run, preserved interfaces compared with the baseline STEP; an infeasible request must be refused with the KCL unchanged |
 | gates | `gate_feedback.json` | 12 gates with tier, evidence, failure meaning, permitted knob; retry record |
-| report | `report.html`, `report.md`, `contact-sheet.png`, `handoff/` | human review artefact and downstream package |
+| report | `report.html`, `report.md`, `contact-sheet.png`, `handoff/` | downstream package with a GLB viewer and measured gate results |
+
+After the final part or assembly handoff, `/create-cad` runs the [gallery build and review checks](.cursor/skills/create-cad/SKILL.md#refresh-the-design-gallery).
+The site reads the published design spec, gate feedback and handoff assets for each backend.
 
 Gates: A `contract_provenance`, `envelope`, `mass_properties`, `features`,
 `reference_fidelity`; B `export_agreement`, `edit_robustness`, `source_hygiene`;
@@ -268,7 +271,7 @@ run's vault back into the tree and re-pins.
 Truth classes: A physical measurement; B reference geometry published by the benchmark
 authors; C derived from published dimensions; D self-consistency; E illustrative.
 
-Current envelope (class, source kind → result):
+What representative cases prove (the full, current list with verdicts is [docs/validation-envelope.md](docs/validation-envelope.md)):
 
 | case | class | what it proves |
 |---|---|---|
@@ -314,23 +317,23 @@ distortion, blade loading) are recorded in the manifests and never scored by CAD
   every shell is closed: `export_integrity` judges watertightness per shell when
   `solid_count > 1` (`mesh.components_watertight`). The gear meshing sweep (`gears.mesh_motion`)
   is coarse-to-fine (12 parallel coarse poses, then the requested fine resolution around the
-  worst pose): 23 poses in about 70 s instead of 73 in 20 minutes, same verdict. Inspect and edit
+  worst pose), which keeps a full-pitch sweep to about a minute. Inspect and edit
   results are cached by the hashes of what they measure (`opencad.cache`, `OPENCAD_NO_CACHE=1`
   disables).
 - Snapshots, the GLB and the determinism re-export run after the gates (`pipeline.finish`), so
   the retry decision waits for two hosted calls (analyze, STEP + STL) instead of ten; the edit
   stage exports up to `OPENCAD_EDIT_WORKERS` variants concurrently, each in an engine slot, and
   measures them sequentially (the STEP reader is not thread-safe).
-- macOS does not enforce `RLIMIT_AS`: a build123d runner reached 41 GB under the 4 GiB limit (a
-  rear shell traced into 34,000 numeric literals), and four part lanes rebuilding such models for
-  their edit tests took the machine down. `resources.Watchdog` therefore polls each runner's RSS
-  (0.25 s) and kills it past the budget. Every CAD process descends from the editor's agent shell,
+- macOS does not enforce `RLIMIT_AS`, so a runner building traced geometry (tens of thousands of
+  numeric literals) can grow far past its address-space limit, and parallel part lanes can exhaust
+  the machine. `resources.Watchdog` therefore polls each runner's RSS (0.25 s) and kills it past
+  the budget. Every CAD process descends from the editor's agent shell,
   so an unbounded run shows as the editor holding the machine's memory.
 - OpenCascade planar sections through B-spline solids carry about 0.2 % area bias; the
   planar end faces are exact. When `BRepAlgoAPI_Common` is not done, `brep.section` falls
   back to `BRepAlgoAPI_Section` wires (`method`).
-- `codex exec` refuses a `--cd` outside a trusted project directory; spikes live under
-  `results/_spikes/`. A control-plane edit while `truth run` is in flight is invisible to
+- `codex exec` refuses a `--cd` outside a trusted project directory, so Codex scratch goes under
+  `results/_spikes/<name>`. A control-plane edit while `truth run` is in flight is invisible to
   that process (hot-reload); do not change `src/opencad` expecting the live interpreter
   to pick it up.
 
@@ -400,7 +403,7 @@ boolean and meshes the cut faces periodically; modal runs every nodal diameter))
 on the labelled fluid STL, MRF zone about the rotor axis (rotating walls outside it carry the rotor speed), simpleFoam k-omega SST, patch pressures, mass balance, torque, probes;
 `openfoam_compressible.py` is the bounded independent-cascade pilot: a worker-authored native Gmsh mesh, `gmshToFoam`,
 pressure- or mass-driven `rhoSimpleFoam`, cyclic/empty/wall patch construction and external convergence/conservation evidence;
-its first LS89 run is integration-complete but explicitly non-scorable because the transonic steady residuals did not converge;
+its LS89 result is not scorable, because the transonic steady residuals do not converge;
 `runtime.py` runs the image in Apple `container`, Docker as fallback; the container gets twice the mesh's memory estimate for
 snappyHexMesh's castellation peak and one retry at twice that after a kill; a finished case is reused while its inputs hash the
 same, also across a restart, which sets `sim/` aside as `sim.prev/` for the adapter to adopt from; a case whose inputs changed
@@ -448,9 +451,9 @@ under `results/build123d/<case>/measurement/`; it never reads `truth/` or overwr
 Solver interchange (`sim/interchange.py`) binds a solver-neutral frame, CGNS boundary roles/pairs, operating condition,
 measurement-operator hash, native-mesh provenance and raw-result files into separate case/result manifests. Meshio+h5py provide
 a tested tetrahedral CGNS round trip; other cell types are rejected rather than mislabeled. `python -m opencad.sim.interchange`
-writes the executable/license capability probe: no commercial entitlement is inferred from a binary. SU2 8.6's digest is retained
-beside 8.5: qualified for development cascades/single rotors by field/scalar parity, rejected for multizone stages after its
-Stage 35 interface defect worsened, so 8.5 remains the production default.
+writes the executable/license capability probe: no commercial entitlement is inferred from a binary. SU2 8.5 is the production default.
+SU2 8.6's digest is kept beside it, qualified for cascades and single rotors by field/scalar parity and not for multizone
+stages, where its Stage 35 interface defect is worse.
 
 Formal uncertainty (`sim/uq.py`, priors in `cfd/cfd-priors.yaml`) keeps input, numerical and model-form uncertainty distinct.
 SALib generates/analyzes Morris trajectories; stable branches alone feed OpenTURNS Gaussian-process regressions (with leave-one-out
@@ -473,7 +476,9 @@ region). One level gives no discretisation estimate (`resolved: null`). `python 
 opencad sim study <asm> <sim> --case <id> [--levels JSON] [--regions JSON] [--set k=v] [--dry-run]` runs one case's ladder into the
 same case directories (an amendment stating the same levels reuses them); `--dry-run` reports which runs a ladder would reuse.
 
-The build123d supplied-CAD validation arms of LS-89, Rotor 37 and Stage 35 require the campaign owner to submit new OpenGrid SU2 work. A direct `truth run` can reuse cached work. `truth score` reads the existing results. [Campaign commands](opengrid/bench/reproductions/CAMPAIGN-QUALIFICATION.md)
+The supplied-CAD validation arms of LS-89, Rotor 37 and Stage 35 are ordinary machine truth cases: a `truth run` submits
+new OpenGrid SU2 work, reuses cached work whose inputs hash the same, and `truth score` reads the existing results. What
+those runs have and have not shown is in [Future CFD campaign](#future-cfd-campaign).
 
 Machine truth cases (`manifest.yaml kind: machine`, `src/opencad/truth/machine.py`): `truth run` sequesters truth for the whole run,
 stages the arm's inputs as the draft request (the scored observable ids, not their values, go into the draft brief), drives
@@ -500,57 +505,124 @@ read them; `bench --tag <tag>` is the case × backend table with exclusive criti
 `next --watch --pid <pid>` blocks on the order files until one needs a worker (NEXT), a dispatched one stalls (STALE) or the
 pipeline exits (EXITED), so the drive loop survives a dead terminal (pipeline output goes to `results/_logs/<name>.log`).
 
-## Accepted CFD validation limitations
+## CFD conventions and accepted limitations
 
-Recorded 2 December 2026. These are closed for the design pipeline. A new
-machine is usable without them, and they are not reopened by another solver
-trial. Official scorecards stay as measured; this section does not relabel a
-row PASS.
+These conventions apply to every new machine; none of them is a pipeline gate to reopen with another solver trial.
+Official scorecards stay as measured; this section does not relabel a row PASS.
 
 - **LS-89 blade pressure, load, and outlet station.** The periodic momentum
-  balance fixes the load at the prescribed exit pressure, and the same six
-  outlet taps miss on every grid without a shot-linked channel map. Accepted
-  as a source and model-form gap. New vane designs use the periodic
-  calculation. The rig-record list in `cfd/ls89-rig-record-request.md`
-  is optional evidence, not a pipeline gate.
+  balance fixes the load at the prescribed exit pressure, and the six outlet
+  taps miss on every grid without a shot-linked channel map: an accepted
+  source and model-form gap. New vane designs use the periodic calculation.
 - **LS-89 laboratory heat.** The numerical heat ladder with
-  `VAN_ALBADA_EDGE` is the pipeline result (three-grid means 576.37 / 577.04 /
-  578.65 W/(m²·K), GCI 1.49% against 5%; fine restart drift 0.000017% against
-  0.25%). Agreement with a laminar leading-edge measurement is an accepted
+  `VAN_ALBADA_EDGE` is the pipeline result (GCI 1.49% against 5%).
+  Disagreement with a laminar leading-edge measurement is an accepted
   fully turbulent SST limitation.
 - **LS-89 blade-Mach stations.** The engineering check is
   `max(5% of local Mach, 0.005 Mach)`. Isolated nonmonotone knots may leave
   the three-level GCI ill-conditioned; that report is kept and is not a gate.
-- **Stage 35 design flow.** A new stage is placed on its own choke curve.
-  Back pressure from 100 to 90 kPa moved a retained inlet flow by +0.00553%,
-  so a rig mass-flow target on that characteristic is not a design point.
-  Report flow as a fraction of computed choke, and keep the settled
-  pressure-bracket requirement. The deleted 100 kPa fine-final packets
-  (`nearstall-first-final`, `pressure-repeat`, `final-entrance-packet`) are
-  unrecoverable history and are not required again.
-- **Stage 35 and Rotor 37 near stall.** A stall point is optional for a new
-  design. The historical Rotor 37 near-stall pressure spread (1.33% against a
-  0.50% campaign limit) and the unfinished mass-flow-outlet ramp do not block
-  a design-point run.
-- **Rotor 37 casing.** Adiabatic walls are the design default. The retained
-  near-casing gas is at least 2.32 K above the measured band, with midspan in
-  band. No metal temperature is on file, so no casing term is added to
-  `u_input`. The isothermal control remains available and unused.
+- **Stage design flow.** A new stage is placed on its own choke curve, so a
+  rig mass-flow target on a choked characteristic is not a design point.
+  Report flow as a fraction of computed choke, and keep the pressure-bracket
+  requirement.
+- **Near stall.** A stall point is optional for a new compressor design and
+  does not block a design-point run.
+- **Rotor casing.** Adiabatic walls are the design default. Without a measured
+  metal temperature no casing term is added to `u_input`; the isothermal
+  casing sensitivity is available ([Rotor 37 casing](cfd/rotor37-casing-envelope.md)).
 - **Rotor 37 efficiency reference.** Compare efficiency with
   `nasa-rotor37-18-radius-rake@2`, which reads about +0.45 to +0.50 points
-  against the whole-plane reduction on the retained meshes. The remaining
-  gap to the published 86.72% is an accepted RANS bias. The rake does not
-  rewrite the stored official scorecard by itself.
+  against the whole-plane reduction. The remaining gap to the published
+  86.72% is an accepted RANS bias. The rake does not rewrite the stored
+  official scorecard by itself.
 - **Fine-grid residual.** Scored monitors that are stationary over three
-  repeating cycles are sufficient. A 1,000-fold density-residual drop is not
-  required when that cycle test passes. The retained Rotor 37 fine-peak
-  example ran for 13.95 cycles with a 448-update period and R² at least 0.996.
-- **Sliding mesh, BabyJet, Delft, writers.** Dissipation uses the discrete
-  viscous operator, and the 1% drift limit applies after a developed window.
-  Numerical kinetic-energy loss is its own reported term. Interface
-  conservation is judged on a converged history. The 2 December writer panel
-  had no writer-rate noise failure. The historical BabyJet power gap and the
-  deleted sliding case are not rerun.
+  repeating cycles are sufficient; a 1,000-fold density-residual drop is not
+  required when that cycle test passes.
+- **Sliding mesh.** Dissipation uses the discrete viscous operator, and the 1%
+  drift limit applies after a developed window. Numerical kinetic-energy loss
+  is its own reported term. Interface conservation is judged on a converged
+  history.
+
+## Future CFD campaign
+
+The turbomachinery CFD stack is accepted as it stands: OpenGrid meshes, the patched SU2 8.5 build
+(`docker/su2/patches/8.5.0-oc1`, pinned in `src/opencad/sim/su2.py`) and the adapters in `src/opencad/sim`. It is proven
+up to the point below. Nothing admits or refuses a run beforehand; the rules for expensive runs are the
+[cloud core and short diagnostic checks](.cursor/skills/create-assembly/SKILL.md#cloud-cores-and-short-diagnostics). The
+next campaign designs its own qualification and tooling. This section says where it starts and how to judge it.
+
+### What is proven
+
+- **Meshes.** Every OpenGrid mesh is audited against its target solver's own acceptance checks (literal OpenFOAM
+  `checkMesh`, SU2's element checks and dry run), and a specification the profile cannot meet is refused before generation.
+- **Solver build.** Patch set `oc1` on SU2 v8.5.0: periodic momentum rotation and Giles boundary states on multigrid coarse
+  levels, sliding-mesh duals for quadrilateral faces and periodic images, the mixing-plane counter, compressor loss output
+  and send-buffer fixes, static station temperature output, resuming a steady Giles pressure ramp, opt-in mixing-plane and
+  SST-k restart checkpointing, and on-demand FGMRES storage. Features that need a configuration key or environment
+  variable are inert by default.
+- **Scored predictions** ([validation envelope](docs/validation-envelope.md)). Geometry checks pass on all three machines
+  (LS-89 2/2, Rotor 37 6/6, Stage 35 8/8). Rotor 37 passes choke mass flow (-0.6 %) and the total-temperature ratio at peak
+  and near stall, each resolved by its mesh ladder.
+- **Numerics.** The LS-89 heat ladder with `VAN_ALBADA_EDGE` resolves (GCI 1.49 % against 5 %). With the opt-in restart
+  checkpoint a two-row Stage 35 restart reproduces the uninterrupted update
+  ([coupled restart](docker/su2/hb368/stage35-coupled-restart.md)). On OpenFOAM, BabyJet-T1's torque, power and mass flow
+  resolve across three OpenGrid meshes.
+
+### What is open
+
+| Machine | Open item | State on record |
+|---|---|---|
+| Rotor 37 | Peak efficiency | FAIL at -2.1 % (z 2.73), mesh-resolved: a model-form bias, see the conventions above |
+| Rotor 37 | Pressure ratio at peak, near stall and across the span | -2.2 % to -2.6 %, not resolved by the mesh ladder |
+| Rotor 37 | Near-casing total temperature | Above the rig band at matched flow with adiabatic walls ([casing model](cfd/rotor37-casing-envelope.md)) |
+| Stage 35 | Every peak prediction | Unresolved; the scorecard is INCOMPLETE |
+| Stage 35 | Near stall | No prediction: the coarse near-stall solve aborts |
+| Stage 35 | Restart robustness | Blade-tip temperatures fall below the 100 K floor within the first updates of a restart (below 0 K on the fine mesh by the sixth); the fine-peak outlet pressure leaves its ±250 Pa band |
+| Stage 35 | Whole-stage mass balance | +0.58 % against a 0.4 % limit on the restart comparison |
+| LS-89 | Isentropic Mach, MUR43 and MUR47 | FAIL (z 4.2 and 7.8), mesh-resolved: the source and model-form gap in the conventions above |
+| LS-89 | Heat transfer, MUR235 | Unresolved on the scorecard, which predates the resolving ladder |
+
+Other known gaps: the LS-89 outlet-tap and Stage 35 two-probe measurement operators are incomplete while their source
+details are unpublished; SU2 8.6 is not qualified for multizone stages; the compressible OpenFOAM cascade pilot does not
+converge on LS-89; BabyJet's nominal point is unsteady, so steady MRF does not resolve its volume flow or pressure rise.
+
+### Improvement opportunities
+
+1. **Stage 35 restart.** Find why near-tip cells go unphysical after a restart (limiter, CFL schedule, wall treatment,
+   restart state) and make the 100 K floor hold on every mesh level. Nothing else on Stage 35 can resolve until it does.
+2. **Pressure-ratio resolution.** Rotor 37 and Stage 35 pressure ratios move with the mesh. Refine where the ladder says
+   the answer lives (tip clearance, near-casing, shock) and settle the terminal-convergence rule per operating point.
+3. **Model form.** The Rotor 37 efficiency bias and near-casing temperature are RANS and wall-condition questions: the
+   isolated `SA_OPTIONS= ROTATION`, entropy-fix and isothermal-casing arms exist; a measured casing temperature would
+   turn a sensitivity into a prior.
+4. **LS-89 sources.** A shot-linked channel map for the outlet taps and a transition model for the laminar leading-edge
+   heat measurement address the two accepted gaps.
+5. **Independent solver.** A second converged solver on the same cases separates solver error from model error.
+6. **SU2 8.6.** Moving the stage cases needs its multizone interface defect resolved first.
+
+### How to approach and validate it
+
+1. **Name the claim before the run.** Which prediction, at which operating case, against which limit.
+2. **Reproduce before repairing.** Use the smallest input that shows the failure: a saved history for a scheduling
+   decision, the checkpoint just before the first bad reading for a solver failure, the scorer for an accuracy question.
+   Keep the native error, the update index, the decks and that checkpoint.
+3. **Change one cause.** Rerun the identical input and a healthy control. Hold the control to parity and the repaired
+   quantity to its physical limit, at the same solver update and again at the next saved interval, since an improvement
+   that holds for five updates can reverse by twelve.
+4. **Climb three tiers of evidence.** Mesh: the solver's own checks accept it. Solver and ladder: three levels finish and
+   the observable converges within the refinement tolerance with conservation inside its ceilings. Truth: the scorer's
+   verdict with every required prediction resolved. A prediction is evidence only when its ladder resolves it and
+   `docs/validation-envelope.json` covers its solver and quantity.
+5. **Keep truth sealed.** Tune against development operating cases only and log every change made in response to a case
+   in `truth/calibration-log.yaml`; held-out operating cases are scored, never tuned against.
+6. **Build tooling on committed inputs.** A diagnostic tool reads committed fixtures (Git LFS for bulk) and the outputs
+   of the run it judges, or a private Azure archive named by an `azure_restore` receipt. It never reads scratch
+   (`results/_spikes/<name>`), which is pruned.
+
+Acceptance limits already set for these comparisons, to carry forward: Stage 35 between-row mass and energy mismatch up to
+0.20 %, tangential momentum 0.12 % and axial momentum 0.10 %; Rotor 37 peak thermal mass balance within 0.21 % of inlet
+flow at a corrected inlet flow of 20.299 to 20.321 kg/s; LS-89 MUR235 mean heat transfer within 5.6 % grid uncertainty;
+Stage 35 outlet pressure within ±250 Pa of its target; every field point above 100 K.
 
 ## Open residuals
 
@@ -564,6 +636,6 @@ required observable.
   greedy by centre distance.
 - A computed KCL constant (`span = 100mm + 65mm`) still defeats the Zoo parameter rewriter.
 - A blockout cannot be promoted to the deliverable without a model session.
-- No CI runs `pytest` and `truth validate`.
+- CI runs only the site-publishing tests; the full `pytest` suite and `truth validate` run locally.
 - Corpus gaps: class A (CMM or scan), sweep/loft/helix, mates, an adversarial same-volume wrong part, fillet-heavy
   and organic B-rep, sheet metal, PMI and GD&T.

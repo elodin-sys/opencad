@@ -66,8 +66,8 @@ def gap_row() -> opengrid.RowMesh:
 
 @pytest.fixture(scope="module")
 def manifests(cli, gap_row, tmp_path_factory) -> dict[str, dict]:
-    """Every fixture's manifest: the polyMesh checks, the section and cascade pipelines, an M5 row
-    (both profiles) and the M6 gap row."""
+    """Every fixture's manifest: the polyMesh checks, the section and cascade pipelines, a stacked row
+    (both profiles) and a clearance-gap row."""
     root = tmp_path_factory.mktemp("manifests")
     out = {}
     for name in POLY_MESHES:

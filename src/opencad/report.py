@@ -6,11 +6,13 @@ import base64
 import html
 import json
 import shutil
+from importlib.resources import files as package_files
 from pathlib import Path
 from typing import Any
 
 from opencad.io import dump_json, provenance, sha256_file, sha256_tree
 from opencad.orchestrator import Ctx
+from opencad.site.templates import part_handoff
 
 
 def _img_b64(path: Path) -> str:
@@ -21,7 +23,8 @@ def _img_b64(path: Path) -> str:
 
 
 def contact_sheet(ctx: Ctx, snaps: dict[str, str], out: Path, cell_w: int = 640) -> Path | None:
-    from opencad.render import ALL_ORDER, sheet as compose
+    from opencad.render import ALL_ORDER
+    from opencad.render import sheet as compose
 
     def _path(v: Any) -> Path | None:
         return Path(v) if isinstance(v, (str, Path)) else None
@@ -124,7 +127,7 @@ def build(ctx: Ctx, feedback: dict[str, Any]) -> dict[str, Any]:
     prov = provenance()
     verdict = "PASS" if feedback["ok"] else "FAIL"
 
-    view_lines = [f"![contact sheet](contact-sheet.png)" if sheet else "(no snapshots)"]
+    view_lines = ["![contact sheet](contact-sheet.png)" if sheet else "(no snapshots)"]
     view_lines += [f"- `{k}`: `{snaps[k]}`" for k in ("front", "back", "left", "right-side", "top", "bottom", "iso", "iso2", "iso-below", "all", "symmetry") if k in snaps]
     if snaps.get("symmetry"):
         view_lines += ["", f"![symmetry heatmap]({snaps['symmetry']})"]
@@ -132,7 +135,7 @@ def build(ctx: Ctx, feedback: dict[str, Any]) -> dict[str, Any]:
     md = [f"# {c.name} — opencad report", "", f"**Verdict: {verdict}** — {feedback['summary']['pass']} gates pass, {feedback['summary']['fail']} fail, {feedback['summary']['not_applicable']} not applicable. "
           f"Release status: `{c.release_status}`. This report establishes agreement between the {lang_id} model, its exports and the contract"
           + (" and the reference model" if dev.get("reference") else "") + ". It is not physical or engineering validation.", "",
-          f"Intent: {c.intent}", "", "## Views", "", *view_lines, "",
+          f"Intent: {c.intent}", "", "[Open handoff viewer and gate results](handoff/viewer.html)", "", "## Views", "", *view_lines, "",
           "## Measured vs expected", "", _md_table(rows, ["check", "expected", "measured", "tolerance", "verdict"]), "",
           "## Gates", "", _md_table(gate_rows, ["tier", "gate", "title", "verdict", "evidence"]), "",
           "## Contract parameters and provenance", "", _md_table(prov_rows, ["parameter", "value", "provenance", "tolerance", "source / formula / rationale"]), "",
@@ -159,6 +162,7 @@ def build(ctx: Ctx, feedback: dict[str, Any]) -> dict[str, Any]:
 <p><b>Verdict: {v(verdict)}</b> — {feedback['summary']['pass']} gates pass, {feedback['summary']['fail']} fail, {feedback['summary']['not_applicable']} not applicable. Release status <code>{c.release_status}</code>.
 This report establishes agreement between the {html.escape(lang_id)} model, its exports and the contract{' and the reference model' if dev.get('reference') else ''}. It is <b>not</b> physical or engineering validation.</p>
 <p>{html.escape(c.intent)}</p>
+<p><a href="handoff/viewer.html">Open handoff viewer and gate results</a></p>
 <h2>Views</h2>{f'<img src="{_img_b64(sheet)}" alt="contact sheet">' if sheet else '<p>no snapshots</p>'}{sections_imgs}
 {f'<h3>blockout checkpoint</h3><img src="{_img_b64(Path(blk_img))}" alt="blockout">' if blk_img else ''}
 <h2>Measured vs expected</h2><table><thead><tr><th>check</th><th>expected</th><th>measured</th><th>tolerance</th><th>verdict</th></tr></thead><tbody>{rows_html}</tbody></table>
@@ -174,6 +178,20 @@ This report establishes agreement between the {html.escape(lang_id)} model, its 
 
     handoff = write_handoff(ctx, exp, ins, feedback, threads, engine_total)
     return {"ok": True, "report_html": str(ctx.results_dir / "report.html"), "report_md": str(ctx.results_dir / "report.md"), "contact_sheet": str(sheet) if sheet else None, "handoff": handoff, "verdict": verdict}
+
+
+def write_part_viewer(handoff: Path, title: str, glb: str | None, feedback: dict[str, Any]) -> Path:
+    """Refresh just the portable presentation from the current export and its gate verdict."""
+    runtime = handoff / "model-viewer.min.js"
+    if glb:
+        asset = package_files("opencad.site").joinpath("static", runtime.name)
+        with asset.open("rb") as source, runtime.open("wb") as dest:
+            shutil.copyfileobj(source, dest)
+    else:
+        runtime.unlink(missing_ok=True)
+    viewer = handoff / "viewer.html"
+    viewer.write_text(part_handoff(title, glb, feedback), encoding="utf-8")
+    return viewer
 
 
 def write_handoff(ctx: Ctx, exp: dict[str, Any], ins: dict[str, Any], feedback: dict[str, Any], threads: dict[str, Any], engine_total: int | None) -> dict[str, Any]:
@@ -219,4 +237,5 @@ def write_handoff(ctx: Ctx, exp: dict[str, Any], ins: dict[str, Any], feedback: 
         "physical_validation": "not performed", "engineering_review": "not performed",
     })
     dump_json(hd / "provenance.json", prov)
-    return {"dir": str(hd), "files": files, "properties": str(hd / "properties.json"), "faces": str(hd / "faces.json"), "provenance": str(hd / "provenance.json")}
+    viewer = write_part_viewer(hd, c.name, files.get("glb", {}).get("file"), feedback)
+    return {"dir": str(hd), "files": files, "properties": str(hd / "properties.json"), "faces": str(hd / "faces.json"), "provenance": str(hd / "provenance.json"), "viewer": str(viewer)}

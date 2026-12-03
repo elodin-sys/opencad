@@ -1,10 +1,11 @@
 """Discover every design with a handoff, render its card, and write the static site: index, one page per design and backend,
 model-viewer pages over the handoff GLBs, and the preferred backend's print files as downloads. Large files are hard-linked
-into the output. The site reads only committed results: handoff/ and gate_feedback.json (see the root .gitignore)."""
+into the output. Public result inputs are handoff/ and gate_feedback.json (see the root .gitignore)."""
 
 from __future__ import annotations
 
 import csv
+import fcntl
 import hashlib
 import json
 import math
@@ -12,11 +13,14 @@ import os
 import re
 import shutil
 import subprocess
+from collections.abc import Iterator
 from concurrent.futures import ProcessPoolExecutor
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from html.parser import HTMLParser
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
@@ -126,9 +130,29 @@ def load_overrides(path: Path) -> dict[str, dict[str, Any]]:
     return {k: v or {} for k, v in out.items()}
 
 
+def _gallery_inputs(repo: Path) -> set[Path] | None:
+    """Match the Pages checkout while also including new, git-eligible designs in a local preview."""
+    if not (repo / ".git").exists():
+        return None
+    patterns = (
+        ":(glob)results/*/*/gate_feedback.json",
+        ":(glob)designs/*/assembly.yaml",
+        ":(glob)designs/*/contract.yaml",
+    )
+    try:
+        listed = subprocess.check_output(
+            ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *patterns],
+            cwd=repo,
+        )
+    except (OSError, subprocess.CalledProcessError) as exc:
+        raise SiteBuildError(f"could not determine publishable design inputs in {repo}: {exc}") from exc
+    return {repo / os.fsdecode(p) for p in listed.split(b"\0") if p}
+
+
 def discover(repo: Path, overrides: dict[str, dict[str, Any]]) -> list[Design]:
     designs: dict[str, Design] = {}
     validation_designs = {arm["design"] for _, m in _validation_manifests(repo) for arm in m.get("arms") or []}
+    eligible = _gallery_inputs(repo)
     results = repo / "results"
     for bdir in (
         sorted(p for p in results.iterdir() if p.is_dir() and not p.name.startswith(("_", ".")))
@@ -139,9 +163,12 @@ def discover(repo: Path, overrides: dict[str, dict[str, Any]]) -> list[Design]:
             name = rdir.name
             o = overrides.get(name, {})
             ddir = repo / "designs" / name
-            spec_path = next((p for p in (ddir / "assembly.yaml", ddir / "contract.yaml") if p.is_file()), None)
             fb_path = rdir / "gate_feedback.json"
-            if o.get("hidden") or spec_path is None or not fb_path.is_file():
+            if o.get("hidden") or (eligible is not None and fb_path not in eligible):
+                continue
+            specs = (ddir / "assembly.yaml", ddir / "contract.yaml")
+            spec_path = next((p for p in specs if (eligible is None or p in eligible) and p.is_file()), None)
+            if spec_path is None or not fb_path.is_file():
                 continue
             res = Result(bdir.name, rdir, json.loads(fb_path.read_text()))
             if not any(p.suffix in (".glb", ".stl") for p in res.handoff()):
@@ -277,17 +304,12 @@ def _validation_run(
         )
     }
     solvers.update(r["solver"] for r in rows)
-    shadow_path = repo / "cfd" / "validation-shadow" / f"{manifest['id']}.json"
-    shadow = json.loads(shadow_path.read_text()) if shadow_path.is_file() else None
-    if shadow and (shadow.get("backend") != backend or shadow.get("arm") != (card.get("arm") or arm.get("id"))):
-        shadow = None
     return {
         "backend": backend,
         "arm": card.get("arm") or arm.get("id"),
         "design": design,
         "scorecard": card,
         "rows": rows,
-        "shadow": shadow,
         "flow": (repo / "results" / backend / design / "handoff" / "flow.html").is_file(),
         "solver": ", ".join(sorted(solvers - {"unknown"})) or "unknown",
         "verdict": card.get("verdict") or "not run",
@@ -354,16 +376,36 @@ def _place(src: Path, dst: Path) -> Path:
     return dst
 
 
-def _reset(out: Path, repo: Path) -> None:
+@contextmanager
+def _site_output(out: Path, repo: Path) -> Iterator[Path]:
+    """Build and check beside the current gallery, then install it. Serialize concurrent rebuilds in this directory."""
+    if out.is_symlink():
+        raise SiteBuildError(f"refusing to replace a symlink: {out}")
     out = out.resolve()
     if out == repo.resolve() or repo.resolve().is_relative_to(out):
         raise SiteBuildError(f"refusing to replace {out}: it contains the repository")
-    if out.exists():
-        if any(out.iterdir()) and not (out / MARKER).exists():
+    out.parent.mkdir(parents=True, exist_ok=True)
+    directory = os.open(out.parent, os.O_RDONLY)
+    try:
+        fcntl.flock(directory, fcntl.LOCK_EX)
+        if out.exists() and (not out.is_dir() or (any(out.iterdir()) and not (out / MARKER).is_file())):
             raise SiteBuildError(f"{out} is not empty and holds no previous site build ({MARKER})")
-        shutil.rmtree(out)
-    out.mkdir(parents=True)
-    (out / MARKER).write_text("generated by python -m opencad.site build\n")
+        with TemporaryDirectory(dir=out.parent, prefix=f".{out.name}-") as scratch:
+            staging = Path(scratch) / "site"
+            staging.mkdir()
+            (staging / MARKER).write_text("generated by python -m opencad.site build\n")
+            yield staging
+            previous = Path(scratch) / "previous"
+            if out.exists():
+                out.rename(previous)
+            try:
+                staging.rename(out)
+            except OSError:
+                if previous.exists():
+                    previous.rename(out)
+                raise
+    finally:
+        os.close(directory)
 
 
 def viewer_files(r: Result, name: str) -> list[Path]:
@@ -585,14 +627,45 @@ def check_links(out: Path) -> list[str]:
 
 
 def build_site(
-    repo: Path, out: Path, *, manifest: Path | None = None, cache: Path = CARD_CACHE, jobs: int = 4
+    repo: Path,
+    out: Path,
+    *,
+    manifest: Path | None = None,
+    cache: Path = CARD_CACHE,
+    jobs: int = 4,
+    require_review: tuple[str, str] | None = None,
 ) -> list[Design]:
     repo = repo.resolve()
-    designs = discover(repo, load_overrides(manifest or repo / "site" / "designs.yaml"))
+    with _site_output(out, repo) as staging:
+        designs = discover(repo, load_overrides(manifest or repo / "site" / "designs.yaml"))
+        if require_review:
+            name, backend = require_review
+            result = next((d.results[backend] for d in designs if d.name == name and backend in d.results), None)
+            if result is None:
+                raise SiteBuildError(
+                    f"no public review for {name}/{backend}: check visibility, spec, gates and handoff mesh"
+                )
+            if not result.feedback.get("gates"):
+                raise SiteBuildError(f"{name}/{backend} has no gate results to present")
+            model = next((p for p in viewer_files(result, name) if p.suffix == ".glb"), None)
+            if model:
+                with model.open("rb") as f:
+                    header = f.read(12)
+                if (
+                    header[:8] != b"glTF\x02\x00\x00\x00"
+                    or int.from_bytes(header[8:12], "little") != model.stat().st_size
+                ):
+                    raise SiteBuildError(f"invalid handoff GLB: {model}; check the export and Git LFS checkout")
+            elif result.ok:
+                raise SiteBuildError(f"{name}/{backend} passed its gates but has no handoff GLB to display")
+        if not designs:
+            raise SiteBuildError(f"no design under {repo / 'results'} has gate feedback and a handoff mesh")
+        _write_site(repo, staging, designs, cache, jobs)
+    return designs
+
+
+def _write_site(repo: Path, out: Path, designs: list[Design], cache: Path, jobs: int) -> None:
     validation = discover_validation(repo)
-    if not designs:
-        raise SiteBuildError(f"no design under {repo / 'results'} has gate feedback and a handoff mesh")
-    _reset(out, repo)
     assets = out / "assets"
     assets.mkdir()
     (assets / "site.css").write_text(t.CSS)
@@ -619,4 +692,3 @@ def build_site(
     bad = check_links(out)
     if bad:
         raise SiteBuildError("broken links in the built site:\n  " + "\n  ".join(bad[:20]))
-    return designs

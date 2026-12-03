@@ -158,7 +158,7 @@ pub struct QualityTargets {
     pub max_periodic_mismatch_m: f64,
 }
 
-/// Consuming solver whose hard gates judge a mesh (GUIDE §5.3, D31). The
+/// Consuming solver whose hard gates judge a mesh (ARCHITECTURE.md §5.3, D31). The
 /// gate and threshold constant sets live in `opengrid-quality`.
 #[derive(
     Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
@@ -285,15 +285,16 @@ impl WallDeviation {
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ClearanceTreatment {
     /// The blade span between root and tip only: a declared gap lies outside the domain, whose
-    /// endwall there is the blade's own tip (or root) surface (M5).
+    /// endwall there is the blade's own tip (or root) surface.
     Excluded,
-    /// The declared gap meshed (M6, D52): the passage array and the O-ring continue through the
+    /// The declared gap meshed (D52): the passage array and the O-ring continue through the
     /// gap, the blade footprint is a hexahedral butterfly, and the gap layers follow the D30 law
-    /// (their count follows the spacing). A row whose case declares no clearance is the M5 row.
+    /// (their count follows the spacing). A row whose case declares no clearance is the plain
+    /// stacked row.
     Gap {},
 }
 
-/// The hub-leak strip (order 050 §4, legacy `passage.leak_strip`): the narrowest band of the
+/// The hub-leak strip (ARCHITECTURE.md §7.4): the narrowest band of the
 /// stationary hub ending at `z_end_m` (where the rotating hub begins) whose free nodes, those on
 /// no wall face, carry at least the leak gap's area over the band. It becomes patch `hub_leak`
 /// (type `patch`); the band starts one gap wide and widens upstream by a quarter gap, and the row
@@ -306,7 +307,7 @@ pub struct HubLeak {
     pub gap_m: f64,
 }
 
-/// Fillets declared at the blade–endwall junctions of a stacked row (FR-13, order 067 §6): the
+/// Fillets declared at the blade–endwall junctions of a stacked row (FR-13, D106): the
 /// radius at the hub and at the casing (a shrouded or hub-cantilevered row), each optional. The
 /// planner honours them by making the O-ring at least `r_f + 2 h₁` thick at every span within
 /// `r_f` of that endwall (`h₁` the blade's first layer), so the fillet surface lies inside the
@@ -344,7 +345,7 @@ pub enum EndwallFirstLayer {
     D32Margin { margin: f64 },
 }
 
-/// The 3-D blade-row form of the spec (M5): span-consistent `OH` sections on the stream surfaces
+/// The 3-D blade-row form of the spec: span-consistent `OH` sections on the stream surfaces
 /// between the blade's root and tip, solved warm from their neighbours and stacked into hexahedra
 /// (D46). The blade wall takes `spacing` and its `first_layer_rule` (`d32_margin`: the 3-D bound
 /// of the planned blade faces); the passage takes the rest of `spacing`.
@@ -362,7 +363,7 @@ pub struct RowSpec {
     pub interior_stations_m: Vec<f64>,
     /// On a failed 3-D D32 sliver test where thinner layers help, re-plan and rebuild with the
     /// estimated spanwise spacing until one passes: the passing rebuild is the mesh, its span cap
-    /// recorded (order 067 §3), and a refusal names the confirmed estimate; off, the row is
+    /// recorded (D73), and a refusal names the confirmed estimate; off, the row is
     /// refused with the unconfirmed estimate and nothing is rebuilt.
     pub confirm_refusal: bool,
     /// Axial ranges `[z0, z1]` (m) of the rotating hub: hub faces whose centroid lies in one keep
@@ -820,7 +821,7 @@ mod tests {
             "{text}"
         );
         assert_eq!(serde_json::from_str::<MeshSpec>(&text).unwrap(), gap);
-        // M5's placeholder layer count is not a field: the count follows the spacing (D30).
+        // A gap layer count is not a field: the count follows the spacing (D30).
         let placeholder = text.replace(r#"{"kind":"gap"}"#, r#"{"kind":"gap","layers":16}"#);
         assert!(serde_json::from_str::<MeshSpec>(&placeholder).is_err());
         let mut reversed = gap.clone();

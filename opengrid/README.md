@@ -1,61 +1,51 @@
 # OpenGrid
 
 Open-source structured meshing for turbomachinery blade rows: deterministic, CAD-faithful,
-exactly periodic, solver-audited, scriptable from Python, built in Rust (PyO3). The open
-counterpart to TurboGrid/AutoGrid for OpenFOAM and SU2 users.
+exactly periodic, solver-audited, scriptable from Python, built in Rust (PyO3). OpenGrid is the
+production mesher for opencad's supported SU2 and OpenFOAM blade-row meshes:
 
-Status: incubating inside opencad (`opengrid/`). M0 and M1 passed: exact OpenFOAM metrics, the
-native `checkMesh` oracle, fresh-process telemetry and the pinned abi3 PyO3 wheel. M2 passed:
-canonical blade geometry for eight rows. Stage 35's supplied blade surfaces fold near the trailing
-edge, so its sections carry a declared, bounded regularization (D36). M3, under the v0.4
-re-baseline ([`GUIDE.md`](GUIDE.md) §11, D28–D45), passed its exit tests. There is one
-conventional O-H template, with a solved periodic line, an elliptic solver kernel and two
-solver-specific quality profiles (`openfoam`, `su2`). A feasibility check refuses
-aspect-ratio-infeasible specs before generation. On the 16-section development set, `su2` passes
-16/16 and `openfoam` 16/16 (literal `checkMesh`). LS-89 meshes in about 0.8 s. That is 8–13×
-slower than the legacy H-grid measured at equal counts (the earlier "legacy 36 s" figure was wrong) but
-0.3–1.2 % of each level's solve, which is the 2-D speed gate the owner set (D44). M4 passed. It delivered the OpenFOAM, SU2 and CGNS writers and the
-solver round trips. With the first default switch (DS-1) done, opencad's 2-D cascades mesh
-through OpenGrid (parity accepted, D45), and the legacy H-grid builder is deleted. M5 passed: a 3-D single row without clearance, stacked from per-stream-surface `OH` sections
-under one span-consistent layout (D46).
-- LSRR S1 gets literal `Mesh OK` at 0.73 / 1.40 / 2.78 M cells, and Rotor 37's SU2 meshes are
-  accepted up to 6.9 M cells.
-- Generation runs 3.2× faster than the legacy 3-D mesher.
-- The pipeline stays within 3.6 GiB.
+- 2-D cascades (`opencad.sim.su2`, through `opengrid.mesh_cascade`);
+- single rotors and stage rows, with tip and hub clearances and SU2 multizone mixing planes
+  (`opencad.sim.su2`, through `opengrid.intake` and `opengrid.mesh_row`);
+- OpenFOAM fluid domains that declare `blade_rows`, as sectors or full annuli with disconnected
+  `cyclicAMI` row interfaces (`opencad.sim.openfoam`, through `opengrid.mesh_machine`).
 
-M6 added tip and hub clearances, M7 added multirow machines, and M8 covered benchtop geometry and
-the full annulus. All three passed. OpenCAD now uses OpenGrid for its supported SU2 and OpenFOAM
-blade-row meshes. The M9 validation campaign and M10 productization are in progress. OpenGrid stays in this repository while the team evaluates it in regular OpenCAD use. [Milestones and exit evidence](MILESTONES.md)
+Every mesh is generated from a sealed geometry authority, audited against the consuming solver's
+own quality rules, written natively for that solver and recorded in a hash-sealed manifest.
+[`ARCHITECTURE.md`](ARCHITECTURE.md) is the single reference: guarantees and quality gates, the
+architecture, every algorithm stage, the Python API ([§11](ARCHITECTURE.md#11-python-api)) and the
+CLI ([§12](ARCHITECTURE.md#12-cli)).
 
-**Stage 35 blade-tip temperatures remain unqualified.** In a public development case, two rotor-blade surface points became implausibly cold on each OpenGrid mesh. The lowest temperature fell from 40.7 K on the coarse mesh to 1.47 K on the finest, despite agreement on overall stage performance. The three legacy-mesh runs had minima of 148–190 K. The OpenGrid points were within 3.15 µm of the supplied CAD blade. The legacy blade surface lay about 64 µm from those locations. An alternative solver limiter removed the two extreme values after 201 steps, but it shifted inlet and outlet flow by about 0.3%, outside the comparison limit. An older legacy mesh also produced implausible temperatures at a different location near the hub. [Temperature and surface comparison](../results/_spikes/opengrid/_recovery-review/hb368-rollout/operator/report-pair-final/terminal-outlet-fields/order082-peak/REPORT.md) · [CAD distance](../results/_spikes/opengrid/_recovery-review/hb368-rollout/operator/report-pair-final/terminal-outlet-fields/order082-peak/cad-surface-review/result.md) · [Matched 201-step solver test](../results/_spikes/opengrid/_recovery-review/m9-takeover/operating-point-check/choke-pressure/stage35/README.md#the-201-step-limiter-comparison) · [Earlier hub measurements](../results/_spikes/opengrid/_recovery-review/m9-takeover/stage35-terminal-routing/giles-flow-control-mguauq2v/inlet-pressure-prototype/compressor-feasibility/REPORT.md)
-
-On the mature Stage 35 coarse peak, changing one SU2 setting recovered the two cold blade points in eight updates. The stock minimum was 37.30 K and the candidate minimum was 104.79 K. All 4,493,957 candidate points cleared the 100 K floor at the endpoint. Both runs missed the pressure band on the first update. On the fine peak, eight more stock updates retained three cold points (minimum 0.836 K). The changed limiter stopped after four updates. Its temperature outcome remains open. [Fine-grid comparison](../results/_spikes/opengrid/_recovery-review/m9-takeover/failure-reproductions-20261129/stage35/followon-terminal/fine-tip-crosscheck/fine-limiter-recovery/comparator/coordinator-issue-20261130T2033Z/RESULT.md) [Measured temperatures, pressure and wall clock](../results/_spikes/opengrid/_recovery-review/m9-takeover/failure-reproductions-20261129/stage35/tip-local-flux/mature-limiter-audit/peak-prevention/mature-cloud/either-tip/platform-json/native-refusal/coordinator-issue-20261130T1951Z/RESULT.md) · [File-only replay](bench/reproductions/stage35_five_update/README.md#replay-recovery-from-the-mature-coarse-peak)
-
-- [`GUIDE.md`](GUIDE.md): product vision, the full record of the axjet → babyjet → babyjet-t1 →
-  LSRR → structured-mesher attempts and what they taught us, requirements, quality gates,
-  Rust/PyO3 architecture, validation tiers, and the milestone roadmap.
-- [`MILESTONES.md`](MILESTONES.md): progress tracker with per-milestone exit-test checklists.
-
-Ultimate success: OpenGrid meshes carry the synthetic cascade, the three CFD truth cases
-(`ls-89`, `rotor-37`, `stage-35`), `babyjet` and `babyjet-t1` through opencad's simulation ladders
-to resolved predictions with `independent_native_mesh: true`, without quality exceptions.
+OpenGrid meshes are a prerequisite for CFD evidence, not evidence of prediction accuracy. Which
+solver and quantity predictions are validated is recorded in opencad's
+[validation envelope](../docs/validation-envelope.md).
 
 ## Install
 
-From the OpenCAD root, `uv sync --locked` installs the local editable OpenGrid dependency. After changing Rust sources in an existing checkout, rebuild the native extension and reconcile its editable installation from the OpenCAD root.
+From the opencad root, `uv sync --locked` installs OpenGrid as an editable path dependency
+(`opengrid = { path = "opengrid", editable = true }` in [`pyproject.toml`](../pyproject.toml)).
+After changing Rust sources, rebuild the native extension and reconcile the editable install, in
+this order:
 
 ```sh
 (cd opengrid && just develop)
 uv sync --locked
 ```
 
-A repeated sync alone can report that all packages are current while newly generated meshes still use the previous native code. OpenCAD includes the extension checksum in its mesh cache key, so the next mesh request detects the rebuild. [OpenCAD dependency](../pyproject.toml) · [Native build recipe](Justfile)
+A repeated sync alone can report every package current while the extension still holds the
+previous native code. opencad includes the extension's checksum in its mesh cache key, so the next
+mesh request after a rebuild regenerates its mesh. `just develop` and `just wheel` set the
+path-remapping build flags (see [`Justfile`](Justfile)), so the extension's bytes do not depend on
+the checkout path; a bare `maturin develop` embeds local paths.
 
-The primary project’s release build normalizes local compiler paths so that different checkouts can produce identical native bytes. The default Python build after automatic cache invalidation produced a different extension checksum on the same sources. [Reversible native build comparison](../results/_spikes/opengrid/_recovery-review/m10-release-candidate/default-hub-editable-20261130/sync-cache-key-20261130/RESULT.md)
+The wheel installs the Python package and the `opengrid` command for CPython 3.10 or newer (abi3).
+Install it by file path: the public PyPI name `opengrid` belongs to an unrelated
+building-analysis project. Building, verifying and installing the wheel:
+[ARCHITECTURE §6.7](ARCHITECTURE.md#67-build-install-and-editable-sync).
 
-The wheel installs both the Python package and the `opengrid` command for CPython 3.10 or newer on its target platform. Install this project's wheel by file path. The public PyPI name `opengrid` belongs to a building-analysis project. [PyPI listing](https://pypi.org/project/opengrid/)
-
-To build and install from a clean source checkout, use its OpenGrid directory (the directory containing this README). You need uv, Git LFS, `just`, the Rust toolchain pinned in `rust-toolchain.toml`, CMake and a native compiler.
+To build from a clean checkout of this directory you need uv, Git LFS (the LSRR source STEP files),
+`just`, the Rust toolchain pinned in [`rust-toolchain.toml`](rust-toolchain.toml), CMake and a
+native compiler:
 
 ```sh
 uv sync --locked --no-install-project
@@ -67,13 +57,13 @@ uv pip install --python "$OPENGRID_VENV/bin/python" ./dist/opengrid-*.whl
 opengrid --version
 ```
 
-The macOS arm64 wheel bundles the command-line tool and the Python extension. See the local distribution record for the current download in this checkout, its checksum, and the tests that were run against the installed package. [Local wheel and verification](docs/local-distribution.md)
+NumPy is the runtime dependency. CAD extraction with `opengrid.cad` also needs OCP
+(OpenCascade). The native checks run the pinned OpenFOAM v2412 and SU2 8.5 images recorded in
+[`tests/fixtures/solver-images.json`](tests/fixtures/solver-images.json) in a container runtime.
 
-NumPy is the runtime dependency. CAD extraction with `opengrid.cad` also requires OCP (OpenCascade). The native checks use pinned OpenFOAM and SU2 containers.
+### Development and tests
 
-### Standalone development and test inputs
-
-For an editable Python extension and the test dependencies, run these commands in the OpenGrid source directory.
+For an editable extension with the test dependencies, from this directory:
 
 ```sh
 uv sync --locked --extra tests --no-install-project
@@ -83,38 +73,30 @@ just develop
 just test
 ```
 
-`just develop` builds the extension in place. Use `cargo run --release -p opengrid-cli -- <verb>` to try CLI changes from this checkout, or install the wheel as above for the `opengrid` command. Both `just develop` and `just wheel` set the build flags that make the extension reproducible across checkout paths.
+Inside opencad, `OPENGRID_VENV` defaults to the parent's `.venv`. Use
+`cargo run --release -p opengrid-cli -- <verb>` to try CLI changes without installing the wheel.
 
-The fast suite checks the hashes of all bundled development sources. Inside OpenCAD,
-`just test` also checks the original source files. In a standalone checkout, set
-`OPENGRID_AUTHORITY_ROOT` to the directory holding the original `designs/` and
-`results/` inputs recorded in case provenance to include that check. To run it on its own,
-use `just authorities`. It requires every referenced external file and verifies its SHA-256. The sealed case files
-and the benchmark inputs live in this checkout. The LSRR source STEP files use Git LFS.
-For `just native`, provision the platform and both image digests listed in
-`tests/fixtures/solver-images.json` using a supported container runtime.
+| Recipe | What it runs |
+|---|---|
+| `just test` | Rust workspace tests and the fast pytest suite (`not native and not perf and not authority`); inside opencad, or with `OPENGRID_AUTHORITY_ROOT` set, also `just authorities` |
+| `just authorities` | Verifies every external source file named in case provenance by SHA-256 (needs the original `designs/` and `results/` inputs; set `OPENGRID_AUTHORITY_ROOT` in a standalone checkout) |
+| `just native` | The native-oracle suite: stock `checkMesh` and the SU2 dry run in the pinned images |
+| `just lint` | `cargo fmt --check`, `clippy -D warnings`, `cargo machete` |
+| `just bench [suite]` | The timed bench suite and its comparison against the accepted baselines |
+| `just devset`, `devset-gap`, `devset-machine`, `devset-benchtop` | The development sets with their native oracles (`opengrid devset-3d` for the 3-D rows) |
+| `just view <mesh> <output>` | The review viewer |
+| `just develop`, `just wheel` | The editable extension; the abi3 wheel in `dist/` |
 
-## Reproduce a failed simulation
-
-The fine Stage 35 compressor case reproduced a four-update solver failure in 110.83 seconds on 368 cores. Replaying the saved native evidence takes 0.055 seconds on a laptop. [Command and measured tip temperatures](bench/reproductions/stage35_five_update/README.md) · [Cloud time by phase](../results/_spikes/opengrid/_recovery-review/m9-takeover/failure-reproductions-20261129/stage35/followon-terminal/fine-tip-crosscheck/fine-limiter-recovery/candidate-failure-capture-v2/coordinator-20261130T2123Z/RESULT.md)
-
-From the OpenCAD root, run `python3 -IB opengrid/bench/reproductions/public_cases.py`. It needs only Python and replays one known failure on each of the three machines in about 0.05 seconds. An exit code of 1 means a measured quantity missed its original limit. Before a long run, check the proposed fix on the smallest case that reproduces the fault and one that already passes. Full validation requires all 24 short checks and their healthy comparisons to pass on the same release. [Commands, current failures and missing inputs](docs/failure-reproductions.md) · [Full-campaign qualification](bench/reproductions/CAMPAIGN-QUALIFICATION.md)
-
-The fine Stage 35 failure at a smaller step size can be replayed from five saved native updates in 0.078 s. The same input set exercises all 24 short checks in 23.29 s. The solver reached 7.75 K at one blade point before it stopped. Full validation remains open. [Replay the five-update failure](../results/_spikes/opengrid/_recovery-review/m9-takeover/failure-reproductions-20261129/stage35/followon-terminal/fine-tip-crosscheck/fine-limiter-recovery/release-control-readback/README.md) · [All 24 short checks](../results/_spikes/opengrid/_recovery-review/m9-takeover/failure-reproductions-20261129/stage35/followon-terminal/fine-tip-crosscheck/fine-limiter-recovery/fixed-cfl10/coordinator-20261130T2205Z/check-all.json)
-
-Stage 35 reproduced the previous five complete updates. At the sixth update, the fine-grid solver recorded a nonfinite turbulent kinetic energy residual at one rotor fluid point, 1.33 µm from a cold blade tip. Its stored turbulence value and time step were finite. The solver ran 117.70 s on 368 cores. The complete allocation took 11 min 56 s and an estimated $3.94. [Native diagnosis and timing](../results/_spikes/opengrid/_recovery-review/m9-takeover/failure-reproductions-20261129/stage35/followon-terminal/fine-tip-crosscheck/fine-limiter-recovery/rhs-location/target-time-recovery/coordinator-20261130T2306Z/RESULT.md) The 47 closed allocations leave 41.643 Stage 35 and 78.926 Rotor 37 VM-hours under separate 100-hour ceilings. [Independent expense review](../results/_spikes/opengrid/_recovery-review/m9-takeover/campaign-ledger-refresh/per-machine/closed-stage-target-time-recovery-20261130/review.json) The short release inventory still has 8 passes, 13 failures and 3 missing inputs. The full public validation remains on hold.
-
-The preceding Stage 35 hardware preflight stopped before the 4.2 GB case upload. The original solver completed the small healthy check in 46.26 s on 368 cores. The instrumented solver timed out after 41.16 s and the fault check never ran. Azure cleanup and the allocation took 7 min 10 s and an estimated $2.37. The five-update failure was the last compressor result at that point. [Measured outcome and times](../results/_spikes/opengrid/_recovery-review/m9-takeover/failure-reproductions-20261129/stage35/followon-terminal/fine-tip-crosscheck/fine-limiter-recovery/rhs-location/coordinator-20261130T2245Z/RESULT.md)
+The bundled development sources (cases, fixtures, LSRR authority files) live in this directory;
+the fast suite checks their hashes.
 
 ## Quick start
 
-Run both examples from the OpenGrid source directory (`opengrid/` inside OpenCAD). The wheel
-provides the `opengrid` command below. With OpenCAD’s editable installation, use
-`cargo run --release -p opengrid-cli --` before each verb. For example, the mesh check becomes
-`cargo run --release -p opengrid-cli -- check out/s1 --profile su2`.
+Run from this directory. With opencad's editable install, prefix each verb with
+`cargo run --release -p opengrid-cli --`.
 
-This example meshes one LSRR blade row, writes the solver files, checks the mesh under the
-SU2 profile named in its specification, and builds an offline viewer.
+This meshes one LSRR blade row, writes the solver files, checks the mesh under the SU2 profile its
+specification names, and builds an offline viewer:
 
 ```sh
 opengrid predict --case cases/lsrr/s1.json --spec cases/lsrr/s1-su2-3d.json --factor 0.5
@@ -124,12 +106,13 @@ opengrid check out/s1 --profile su2
 opengrid view out/s1 --output out/s1/view --quality    # open out/s1/view/view.html
 ```
 
-Read `quality.verdict` in the JSON printed by `check`. For this 214,272-cell mesh the SU2
-verdict is `PASS`. To see how the solver requirements differ, run
-`opengrid check out/s1 --profile openfoam`. It reports `FAIL` on cell determinants and face
-tetrahedra. Both completed audits exit 0. [Mesh check output](docs/api.md#opengrid-check)
+Read `quality.verdict` in the JSON that `check` prints. This 214,272-cell mesh passes the `su2`
+profile. Under `opengrid check out/s1 --profile openfoam` the same mesh reports `FAIL` on cell
+determinants and face tetrahedra: a wall-resolved boundary layer is an SU2 mesh (see
+[Profiles](#profiles)). A completed audit exits 0 whatever its verdict.
+[`opengrid check`](ARCHITECTURE.md#opengrid-check)
 
-To generate the same 214,272-cell mesh from Python, set the refinement factor to 0.5 in the mesh specification.
+The same mesh from Python:
 
 ```python
 import json
@@ -147,56 +130,87 @@ row.write_su2("out/s1-py/mesh.su2", "out/s1-py/config.cfg")
 ```
 
 Machines (`MachineSpec`: rows, stations, passages per row) mesh with `opengrid mesh-machine` or
-`opengrid.mesh_machine`; `just devset-machine` and `just devset-benchtop` compose the development
-machines, Stage 35, the LSRR sector and the BabyJet full annuli.
+`opengrid.mesh_machine`; `just devset-machine` and `just devset-benchtop` build Stage 35, the LSRR
+sector and the BabyJet and BabyJet-T1 full annuli.
 
 ## Verbs
 
 `predict`, `mesh`, `check`, `write`, `diff`, `repeat`, `replicate`, `mesh-machine`, `view`,
 `schema`, `spec`, `case`, `loop`, the development sets (`devset`, `devset-3d`, `devset-gap`,
-`devset-machine`, `devset-benchtop`) and `bench` (`run`, `compare`, `report`, `ledger`,
-`milestone-entry`). [`docs/api.md`](docs/api.md) documents each verb and the whole Python API,
-and tests keep it in step with the code.
+`devset-machine`, `devset-benchtop`) and `bench` (`run`, `compare`, `report`, `set-entry`).
+[`ARCHITECTURE.md`](ARCHITECTURE.md) §11 and §12 document the whole Python API and each verb;
+tests keep them in step with the code.
 
 ## Profiles
 
-A quality profile is a solver's acceptance contract (GUIDE §2.4): `openfoam` gates on literal
-`checkMesh` (`Mesh OK`, its non-orthogonality, skewness and determinant rows, computed exactly by
-OpenGrid and confirmed by the stock binary); `su2` gates on SU2 8.5's element checks (no
-nonpositive, nonconvex or distorted elements) and its dry run. A spec names its profile; `--profile`
-or `profile=` re-audits under the other. A spec the profile cannot meet is refused before
-generation (`InfeasibleSpecError`, a `refusal.json`), never silently relaxed.
+A quality profile is the consuming solver's acceptance contract ([ARCHITECTURE §5.3](ARCHITECTURE.md#53-quality-gates)):
 
-## Where results go
+- `openfoam` gates on literal `Mesh OK` from stock `checkMesh -allGeometry -allTopology` (v2412):
+  non-orthogonality errors, skewness, cell determinant, interpolation weight, face pyramids, face
+  tetrahedra, concave cells and volume ratio, computed exactly by OpenGrid and confirmed by the
+  stock binary.
+- `su2` gates on SU2 8.5's element checks (no nonpositive, nonconvex or distorted elements) and its
+  dry run; the OpenFOAM rows are reported, not gated.
 
-Every run writes to the `--output` directory it is given and nowhere else: `manifest.json` (the
-sealed run record: inputs and their hashes, versions, counts, the quality verdict, per-stage
-`perf`), the mesh record (`row-mesh.json` with `points.npy` and `cells.npy`, or the section's
-record; `machine.json` for a machine), `quality.json`, the native formats when asked
-(`constant/polyMesh`, `mesh.su2` with `config.cfg`, `mesh.cgns`), the native transcripts, and
-`set-<name>.npy` bulk evidence with `--bulk-evidence`. The records' schemas are in `schemas/`.
-`view` writes `view.glb`, `view.html` and `view.json`. `just bench` writes runs under
-`OPENGRID_BENCH_OUTPUT_ROOT`; accepted rates live in `bench/baseline.json`, and `just ledger`
-renders them into [`docs/performance.md`](docs/performance.md).
+Both profiles also gate boundary fidelity to the CAD (QT-6), exact periodicity, closure,
+determinism and the cell budget. A spec names its profile; `--profile` or `profile=` re-audits
+under the other. A spec the profile cannot meet is refused before generation
+(`InfeasibleSpecError`, a `refusal.json`), never relaxed. There is no quality override flag.
 
-## Layout and docs
+## Outputs
 
-`crates/opengrid-{geom,topo,grid,quality,io,py,cli}` hold everything (meshing, quality,
-OpenFOAM/SU2/CGNS I/O, the native oracle runner, manifest, CLI, the review viewer);
-`python/opengrid/` is the PyO3 binding, the OCP CAD extractor (`cad`) and the opencad row intake
-(`intake`) only; plus `schemas/` (generated from the Rust types), `cases/`, `bench/`, `tests/` and
-`docs/`. Algorithms: [`docs/algorithm.md`](docs/algorithm.md). API and CLI:
-[`docs/api.md`](docs/api.md). Cost ledger: [`docs/performance.md`](docs/performance.md).
+Every run writes to the `--output` directory it is given and nowhere else:
 
-Adoption is aggressive by decision (GUIDE §11): OpenGrid becomes opencad's default mesher class by
-class as soon as parity, quality and speed pass (cascades at M4, rotors at M6, stages at M7,
-OpenFOAM blade-row domains at M8), and each switch deletes the legacy path it replaces.
+- `manifest.json`: the sealed run record (inputs and their hashes, versions, counts, the quality
+  verdict with metric extrema and failed-set hashes, per-stage `perf`);
+- the mesh record: `row-mesh.json` with `points.npy` and `cells.npy` for a row, the section record
+  for a 2-D section, `machine.json` for a machine;
+- `quality.json`, and `refusal.json` when the spec is refused;
+- with `--write-formats`, the native formats: `constant/polyMesh`, `mesh.su2` with `config.cfg`,
+  `mesh.cgns`;
+- with `--native`, the solver transcripts; with `--bulk-evidence`, every failed or noted set as
+  `set-<name>.npy`.
 
-Speed is measured, not assumed (GUIDE §6.10): every run writes per-stage telemetry into its
-manifest, `just bench` compares every order against the accepted baseline and a per-milestone
-drift budget, and a generated cost ledger (`docs/performance.md`) prices the complexity each
-milestone adds.
+The record schemas are in [`schemas/`](schemas). `view` writes `view.glb`, `view.html` and
+`view.json`. `just bench` writes its runs under `OPENGRID_BENCH_OUTPUT_ROOT` (default:
+`bench-runs/` in the Cargo target directory); accepted rates live in
+[`bench/baseline.json`](bench/baseline.json) ([ARCHITECTURE §6.10](ARCHITECTURE.md#610-performance-telemetry)).
 
-Licence: Apache-2.0, the Elodin licence text ([`LICENSE`](LICENSE); the same file sits at the
-opencad root). Rules of the host repository (`../AGENTS.md`) apply: no commits or pushes by
-agents, `truth/` is scorer-only, no edits to `src/opencad` while a pipeline segment runs.
+## Limits
+
+- OpenGrid meshes annular and cascade blade rows only: one topology (`OH`: an O-ring around each
+  blade in a pitch-periodic passage), tip and hub clearance gaps, multirow machines joined by
+  interface patch pairs. It does not mesh arbitrary bodies, cavities, volutes or fillet surfaces
+  (a declared fillet radius is a clearance the wall layers must hold, not meshed geometry).
+- Wall-resolved boundary layers cannot pass the OpenFOAM cell-determinant check; under `openfoam`
+  `predict` refuses such a spec and reports the smallest feasible first layer.
+- Pitch-changing machines (one passage per row with unequal pitches) are SU2 mixing-plane meshes
+  only; the pinned OpenFOAM image has no mixing plane. Rows are joined by patch pairs, never a
+  conformal common lattice.
+- Native checks of the largest meshes need a large container: about 1.8 GiB per million cells for
+  the SU2 dry run and 1.2 GiB for `checkMesh` (the runner sizes the container from the cell count).
+- Stage 35 blade-tip temperatures computed on OpenGrid meshes are not qualified. That and the other
+  open solver-side items are listed in opencad's
+  [Future CFD campaign](../ARCHITECTURE.md#future-cfd-campaign).
+
+## Layout
+
+| Path | Contents |
+|---|---|
+| `crates/opengrid-geom` | Curves, blade surfaces, stream surfaces, the sealed authorities (`BladeRowSpec`, `SyntheticCascade`, `PlanarLoop`) |
+| `crates/opengrid-topo` | `MachineSpec` and machine kinds |
+| `crates/opengrid-grid` | Spacing laws, TFI, the elliptic solver, the `OH` template, row stacking, clearance gaps, machines |
+| `crates/opengrid-quality` | Solver-exact OpenFOAM rows, SU2 element checks, QT-6 fidelity, AMI coverage, profiles |
+| `crates/opengrid-io` | OpenFOAM, SU2 and CGNS writers and readers, manifest, semantic hashing, `perf` telemetry |
+| `crates/opengrid-py` | The PyO3 extension |
+| `crates/opengrid-cli` | The `opengrid` command, native oracle runner, development sets, bench, viewer |
+| `python/opengrid/` | The binding, the OCP CAD extractor (`cad`), opencad's row intake (`intake`) and the opt-in SU2 tip refinement |
+| `schemas/` | JSON schemas generated from the Rust types |
+| `cases/` | Public geometry authorities, mesh specs and development-set definitions |
+| `bench/` | Bench fixture suites, accepted baselines, the synthetic-cascade flow preflight |
+| `tests/` | pytest suites and golden fixtures ([provenance](tests/fixtures/SOURCES.md)) |
+| `ARCHITECTURE.md` | Design, algorithms, Python API and CLI reference |
+
+Licence: Apache-2.0 ([`LICENSE`](LICENSE); the same file sits at the opencad root). The host
+repository's rules ([`../AGENTS.md`](../AGENTS.md)) apply: agents make no commits or pushes,
+`truth/` is scorer-only, and `src/opencad` is not edited while a pipeline segment runs.

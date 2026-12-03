@@ -2,7 +2,7 @@
 //!
 //! A target spacing `h(s) = min(cap, min_L(h_L + (g - 1)|s - s_L|))` over marks `(s_L, h_L)` is
 //! linear between breakpoints, so the interval count `F = ∫ ds / h` of each piece is closed form
-//! and node placement at equal increments of `F` inverts it exactly (order-028 §4.1).
+//! and node placement at equal increments of `F` inverts it exactly (ARCHITECTURE.md §7.2).
 
 use crate::planar::{cumsum, pairwise_sum};
 

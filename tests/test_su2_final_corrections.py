@@ -157,7 +157,7 @@ def test_second_pressure_correction_cannot_replace_an_improved_first_return(tmp_
 
 
 def test_leaking_rotor_pressure_search_uses_the_upstream_meter(tmp_path, monkeypatch):
-    native = Path(__file__).resolve().parents[1] / "opengrid/bench/reproductions/rotor37_restart_history/pressure-hold.csv.gz"
+    native = Path(__file__).resolve().parent / "fixtures/pressure-search/rotor-37-pressure-hold.csv.gz"
     history = gzip.decompress(native.read_bytes())
     assert hashlib.sha256(history).hexdigest() == "9559221b47bdf3ee5b57f03044d7b341b8e3385065a16fc5ad3b8220d734e8b9"
     (tmp_path / "history.csv").write_bytes(history)

@@ -1,4 +1,4 @@
-//! The stacked hexahedral mesh (`algorithm-3d.md` §8): the layout's fixed 2-D numbering, the
+//! The stacked hexahedral mesh (ARCHITECTURE.md §7.3): the layout's fixed 2-D numbering, the
 //! spans mapped back to 3-D with the periodic side overwritten by the exact rotation, VTK
 //! hexahedra between consecutive spans and the typed patches in their fixed order.
 

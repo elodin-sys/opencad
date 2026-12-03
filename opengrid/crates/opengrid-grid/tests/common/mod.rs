@@ -86,7 +86,7 @@ fn blade_row(relative: &str, span: f64) -> OhSection {
 
 /// The development-set sections the way production obtains them: analytic evaluation with the
 /// dense 16,385-point sampling, or `BladeRowSpec::canonical_section` at the stored span, with the
-/// order-028 pitch and stations (`sections/sections.json`).
+/// reference pitch and stations (`order-028-reference/*/section.json`).
 pub fn section(id: &str) -> OhSection {
     match id {
         "syn-finite" => {

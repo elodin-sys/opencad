@@ -315,7 +315,7 @@
       "oneOf": [
         {
           "additionalProperties": false,
-          "description": "The blade span between root and tip only: a declared gap lies outside the domain, whose\nendwall there is the blade's own tip (or root) surface (M5).",
+          "description": "The blade span between root and tip only: a declared gap lies outside the domain, whose\nendwall there is the blade's own tip (or root) surface.",
           "properties": {
             "kind": {
               "const": "excluded",
@@ -329,7 +329,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "The declared gap meshed (M6, D52): the passage array and the O-ring continue through the\ngap, the blade footprint is a hexahedral butterfly, and the gap layers follow the D30 law\n(their count follows the spacing). A row whose case declares no clearance is the M5 row.",
+          "description": "The declared gap meshed (D52): the passage array and the O-ring continue through the\ngap, the blade footprint is a hexahedral butterfly, and the gap layers follow the D30 law\n(their count follows the spacing). A row whose case declares no clearance is the plain\nstacked row.",
           "properties": {
             "kind": {
               "const": "gap",
@@ -457,12 +457,12 @@
       "oneOf": [
         {
           "const": "balanced",
-          "description": "About its landmarks, on the side with the shorter wall arclength beyond them (v5 §3's\nrule), so a round edge's end stays centred (order 067 E1).",
+          "description": "About its landmarks, on the side with the shorter wall arclength beyond them, so a round\nedge's end stays centred (E1, D73).",
           "type": "string"
         },
         {
           "const": "parity",
-          "description": "On the side chosen by the parity of the difference and then by the longer core side (the\nrule before order 067); a row whose balanced ends part from these and whose audit fails\nis rebuilt with them (`opengrid_quality::row::retry_parity_ends`).",
+          "description": "On the side chosen by the parity of the difference and then by the longer core side (the\nparity-ends fallback); a row whose balanced ends part from these and whose audit fails\nis rebuilt with them (`opengrid_quality::row::retry_parity_ends`).",
           "type": "string"
         }
       ]
@@ -477,7 +477,7 @@
     },
     "FilletSpec": {
       "additionalProperties": false,
-      "description": "Fillets declared at the blade–endwall junctions of a stacked row (FR-13, order 067 §6): the\nradius at the hub and at the casing (a shrouded or hub-cantilevered row), each optional. The\nplanner honours them by making the O-ring at least `r_f + 2 h₁` thick at every span within\n`r_f` of that endwall (`h₁` the blade's first layer), so the fillet surface lies inside the\nring's wall layers, and refuses the row when R3's cap does not admit that thickness. The fillet\nsurface itself is not meshed: the wall stays the blade section.",
+      "description": "Fillets declared at the blade–endwall junctions of a stacked row (FR-13, D106): the\nradius at the hub and at the casing (a shrouded or hub-cantilevered row), each optional. The\nplanner honours them by making the O-ring at least `r_f + 2 h₁` thick at every span within\n`r_f` of that endwall (`h₁` the blade's first layer), so the fillet surface lies inside the\nring's wall layers, and refuses the row when R3's cap does not admit that thickness. The fillet\nsurface itself is not meshed: the wall stays the blade section.",
       "properties": {
         "hub_radius_m": {
           "description": "Fillet radius at the hub junction (m).",
@@ -644,7 +644,7 @@
       ]
     },
     "FootprintCandidate": {
-      "description": "One candidate of the `openfoam` footprint choice (v4 §4): its inner ring, its smallest planar\ninterpolation weight ([`footprint_min_weight`]) and the sliver test of its planned gap prisms at\nthe determinant threshold, `None` when a heavier candidate passed before it was reached.",
+      "description": "One candidate of the `openfoam` footprint choice (ARCHITECTURE.md §7.4): its inner ring, its smallest planar\ninterpolation weight ([`footprint_min_weight`]) and the sliver test of its planned gap prisms at\nthe determinant threshold, `None` when a heavier candidate passed before it was reached.",
       "properties": {
         "inner_layers": {
           "format": "uint",
@@ -660,7 +660,7 @@
           "type": "number"
         },
         "noses": {
-          "description": "Its nose blocks (order 097).",
+          "description": "Its nose blocks.",
           "format": "uint",
           "minimum": 0,
           "type": "integer"
@@ -684,7 +684,7 @@
       "type": "object"
     },
     "FootprintChoice": {
-      "description": "The `openfoam` footprint choice (v4 §4): the graded footprint with `L_f = law_layers, …, 2`\ninner layers, then the chunky one, in candidate order; the chosen is the one with the largest\nweight whose planned gap prisms all pass (the earliest on a tie), else the chunky footprint.\nThe candidates' prisms are tested in decreasing weight up to the first that passes.",
+      "description": "The `openfoam` footprint choice (ARCHITECTURE.md §7.4): the graded footprint with `L_f = law_layers, …, 2`\ninner layers, then the chunky one, in candidate order; the chosen is the one with the largest\nweight whose planned gap prisms all pass (the earliest on a tie), else the chunky footprint.\nThe candidates' prisms are tested in decreasing weight up to the first that passes.",
       "properties": {
         "candidates": {
           "items": {
@@ -698,7 +698,7 @@
           "type": "integer"
         },
         "gap_cap_m": {
-          "description": "The gap layers' spacing cap the chosen candidate passes with, when no candidate passes\nunder the row's span cap (order 067 E6); omitted when unused.",
+          "description": "The gap layers' spacing cap the chosen candidate passes with, when no candidate passes\nunder the row's span cap (E6, D73); omitted when unused.",
           "format": "double",
           "type": [
             "number",
@@ -1020,7 +1020,7 @@
       "type": "object"
     },
     "HubLeak": {
-      "description": "The hub-leak strip (order 050 §4, legacy `passage.leak_strip`): the narrowest band of the\nstationary hub ending at `z_end_m` (where the rotating hub begins) whose free nodes, those on\nno wall face, carry at least the leak gap's area over the band. It becomes patch `hub_leak`\n(type `patch`); the band starts one gap wide and widens upstream by a quarter gap, and the row\nis refused when it reaches the inlet.",
+      "description": "The hub-leak strip (ARCHITECTURE.md §7.4): the narrowest band of the\nstationary hub ending at `z_end_m` (where the rotating hub begins) whose free nodes, those on\nno wall face, carry at least the leak gap's area over the band. It becomes patch `hub_leak`\n(type `patch`); the band starts one gap wide and widens upstream by a quarter gap, and the row\nis refused when it reaches the inlet.",
       "properties": {
         "gap_m": {
           "description": "The leak gap between the stationary and the rotating hub (m).",
@@ -1210,7 +1210,7 @@
           "type": "boolean"
         },
         "flow_extremes": {
-          "description": "Most upstream and most downstream vertices along the inlet flow: the legacy\n`split_profile` LE and TE, and the rule's anchors.",
+          "description": "Most upstream and most downstream vertices along the inlet flow (the axial extremes): the\nrule's anchors.",
           "items": {
             "format": "uint",
             "minimum": 0,
@@ -1318,7 +1318,7 @@
         },
         {
           "const": "row",
-          "description": "A stacked blade row generated by the 3-D pipeline (M5).",
+          "description": "A stacked blade row generated by the 3-D pipeline.",
           "type": "string"
         }
       ]
@@ -1583,7 +1583,7 @@
       "type": "object"
     },
     "NearEdge": {
-      "description": "The near-edge screen of a footprint (v5 §4, D64), recorded and not gated: ρ(k), the depth of\nthe inner ring's first cell `(k, 0)` across the blade edge (its planar area over its wall\ninterval) over the gap's first layer at the blade end. At the LE apex (the LE end's wall node\nfarthest from the TE end's midpoint) and its minimum over the ends' cells: `(k, 0)` for every\nwall node `k` of an end, `c3 … c0` at the LE and `c1 … c2` at the TE; each cell runs from its\nnode to the next, so an end's last cell is the first beyond `c0` or `c2`, the range order 061\nvalidated the screen on (the first strictly smaller value wins, LE before TE).",
+      "description": "The near-edge screen of a footprint (D64, ARCHITECTURE.md §7.4), recorded and not gated: ρ(k), the depth of\nthe inner ring's first cell `(k, 0)` across the blade edge (its planar area over its wall\ninterval) over the gap's first layer at the blade end. At the LE apex (the LE end's wall node\nfarthest from the TE end's midpoint) and its minimum over the ends' cells: `(k, 0)` for every\nwall node `k` of an end, `c3 … c0` at the LE and `c1 … c2` at the TE; each cell runs from its\nnode to the next, so an end's last cell is the first beyond `c0` or `c2`, the range the screen\nwas validated on (the first strictly smaller value wins, LE before TE).",
       "properties": {
         "apex": {
           "$ref": "#/$defs/NearEdgeCell"
@@ -1620,7 +1620,7 @@
       "type": "object"
     },
     "NoseHeights": {
-      "description": "The planar gap prisms the nose's pattern search judges a footprint quad by (order 097): the\ngap's thicker wall-adjacent layer with its wall face left out and, when the gap has interior\nlayers, the thickest of them with every face.",
+      "description": "The planar gap prisms the nose's pattern search judges a footprint quad by: the\ngap's thicker wall-adjacent layer with its wall face left out and, when the gap has interior\nlayers, the thickest of them with every face.",
       "properties": {
         "interior_m": {
           "format": "double",
@@ -1640,7 +1640,7 @@
       "type": "object"
     },
     "NoseRecord": {
-      "description": "A nose block of the footprint (order 097, [`nose_block`]).",
+      "description": "A nose block of the footprint ([`nose_block`]).",
       "properties": {
         "apex": {
           "description": "The apex wall node, its wedge angle (degrees) and the apex cell's far corner (local node).",
@@ -1851,7 +1851,7 @@
       "type": "object"
     },
     "QualityProfile": {
-      "description": "Consuming solver whose hard gates judge a mesh (GUIDE §5.3, D31). The\ngate and threshold constant sets live in `opengrid-quality`.",
+      "description": "Consuming solver whose hard gates judge a mesh (ARCHITECTURE.md §5.3, D31). The\ngate and threshold constant sets live in `opengrid-quality`.",
       "oneOf": [
         {
           "const": "openfoam",
@@ -1940,13 +1940,13 @@
       "type": "object"
     },
     "RowSpec": {
-      "description": "The 3-D blade-row form of the spec (M5): span-consistent `OH` sections on the stream surfaces\nbetween the blade's root and tip, solved warm from their neighbours and stacked into hexahedra\n(D46). The blade wall takes `spacing` and its `first_layer_rule` (`d32_margin`: the 3-D bound\nof the planned blade faces); the passage takes the rest of `spacing`.",
+      "description": "The 3-D blade-row form of the spec: span-consistent `OH` sections on the stream surfaces\nbetween the blade's root and tip, solved warm from their neighbours and stacked into hexahedra\n(D46). The blade wall takes `spacing` and its `first_layer_rule` (`d32_margin`: the 3-D bound\nof the planned blade faces); the passage takes the rest of `spacing`.",
       "properties": {
         "clearance": {
           "$ref": "#/$defs/ClearanceTreatment"
         },
         "confirm_refusal": {
-          "description": "On a failed 3-D D32 sliver test where thinner layers help, re-plan and rebuild with the\nestimated spanwise spacing until one passes: the passing rebuild is the mesh, its span cap\nrecorded (order 067 §3), and a refusal names the confirmed estimate; off, the row is\nrefused with the unconfirmed estimate and nothing is rebuilt.",
+          "description": "On a failed 3-D D32 sliver test where thinner layers help, re-plan and rebuild with the\nestimated spanwise spacing until one passes: the passing rebuild is the mesh, its span cap\nrecorded (D73), and a refusal names the confirmed estimate; off, the row is\nrefused with the unconfirmed estimate and nothing is rebuilt.",
           "type": "boolean"
         },
         "endwall_first_layer": {
@@ -2068,7 +2068,7 @@
       "type": "object"
     },
     "SectorCounts": {
-      "description": "Cells of the row's passage replicated into the half and the full annulus (sector prediction;\nreplication itself is M7).",
+      "description": "Cells of the row's passage replicated into the half and the full annulus (sector prediction;\nreplication itself is the machine pipeline's).",
       "properties": {
         "full_annulus_cells": {
           "format": "uint",
@@ -2249,7 +2249,7 @@
       "type": "object"
     },
     "SpanCap": {
-      "description": "The blade region's span cap under `openfoam` (order 067 §3): when the per-layer sliver test\nfails and thinner layers help, the row is re-planned at the passing spanwise spacing a rebuild\nconfirmed instead of being refused, as D32 re-plans a first layer.",
+      "description": "The blade region's span cap under `openfoam` (D73): when the per-layer sliver test\nfails and thinner layers help, the row is re-planned at the passing spanwise spacing a rebuild\nconfirmed instead of being refused, as D32 re-plans a first layer.",
       "properties": {
         "cap_s": {
           "format": "double",
@@ -2347,7 +2347,7 @@
               "type": "null"
             }
           ],
-          "description": "The clearance gap: its layers, fractions and spacings, the `openfoam` bound, the footprint\nand the gap cells' sliver test (M6)."
+          "description": "The clearance gap: its layers, fractions and spacings, the `openfoam` bound, the footprint\nand the gap cells' sliver test."
         },
         "hub_leak": {
           "anyOf": [
@@ -2426,7 +2426,7 @@
               "type": "null"
             }
           ],
-          "description": "The `openfoam` span cap the build applied (order 067 §3)."
+          "description": "The `openfoam` span cap the build applied (D73)."
         },
         "span_spacing_m": {
           "format": "double",

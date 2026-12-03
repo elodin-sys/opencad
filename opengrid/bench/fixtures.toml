@@ -1,12 +1,10 @@
 schema_version = 1
 
-# The suite grows with the milestone that introduces each geometry class.
-# Paths are relative to the OpenGrid repository root.  Baselines are created
-# by M1; M0 freezes only the first fixture and its absolute budget.
+# One or more fixtures per geometry class (ARCHITECTURE.md §6.10). Paths are relative to the
+# OpenGrid repository root; accepted rates live in bench/baseline.json.
 
 [[fixture]]
 id = "order-097-poly-mesh-metrics"
-introduced = "M1"
 kind = "openfoam-poly-mesh"
 path = "tests/fixtures/order-097/constant/polyMesh"
 operation = "quality"
@@ -23,7 +21,6 @@ notes = "Exact-metric evaluation only; native checkMesh container time is record
 
 [[fixture]]
 id = "synthetic-cascade-oh-f1.00"
-introduced = "M3a"
 kind = "oh-section"
 path = "cases/synthetic-cascade"
 case = "cases/synthetic-cascade/case.json"
@@ -41,7 +38,6 @@ notes = "The OH template (D28) on the sharp synthetic section through every pipe
 
 [[fixture]]
 id = "synthetic-cascade-oh-f1.41"
-introduced = "M3a"
 kind = "oh-section"
 path = "cases/synthetic-cascade"
 case = "cases/synthetic-cascade/case.json"
@@ -59,7 +55,6 @@ notes = "Middle synthetic ladder factor: every spacing divided by f, growth to t
 
 [[fixture]]
 id = "synthetic-cascade-oh-f2.00"
-introduced = "M3a"
 kind = "oh-section"
 path = "cases/synthetic-cascade"
 case = "cases/synthetic-cascade/case.json"
@@ -77,7 +72,6 @@ notes = "Fine synthetic ladder factor, bounded below 100000 cells."
 
 [[fixture]]
 id = "synthetic-cascade-writers-f2.00"
-introduced = "M4"
 kind = "writers"
 path = "cases/synthetic-cascade"
 case = "cases/synthetic-cascade/case.json"
@@ -94,7 +88,6 @@ notes = "Writer rates: OpenFOAM, SU2 and CGNS of the f = 2 synthetic OH section,
 
 [[fixture]]
 id = "ls-89-vane-oh-f1.00"
-introduced = "M3"
 kind = "oh-section"
 path = "cases/ls-89"
 case = "cases/ls-89/vane.json"
@@ -108,11 +101,10 @@ write_repeats = 4
 budget_wall_s = 5.0
 budget_peak_rss_mib = 8192.0
 expected_cells = 20810
-notes = "LS-89 at the legacy spacing (cases/ls-89/mesh-spec.json) through the CLI pipeline; the legacy H-grid took about 36 s."
+notes = "LS-89 at opencad's cascade spacing (cases/ls-89/mesh-spec.json) through the CLI pipeline."
 
 [[fixture]]
 id = "ls-89-vane-oh-python-f1.00"
-introduced = "M3"
 kind = "oh-python"
 path = "cases/ls-89"
 case = "cases/ls-89/vane.json"
@@ -129,7 +121,6 @@ notes = "LS-89 through opengrid.mesh_section in a fresh interpreter (the binding
 
 [[fixture]]
 id = "devset-f1.00"
-introduced = "M3"
 kind = "devset"
 path = "cases/devset.toml"
 operation = "pipeline"
@@ -143,7 +134,6 @@ notes = "The development set at factor 1 (16 sections, S-su2 and S-foam: 32 mesh
 
 [[fixture]]
 id = "lsrr-s1-oh3d-f0.50"
-introduced = "M5"
 kind = "stack-3d"
 path = "cases/lsrr"
 case = "cases/lsrr/s1.json"
@@ -160,7 +150,6 @@ notes = "LSRR S1 S-foam-3d stacked at factor 0.5 (D46) through the 3-D pipeline:
 
 [[fixture]]
 id = "ls-89-legacy-loop-python-f1.00"
-introduced = "M4"
 kind = "cascade-python"
 path = "tests/fixtures/ls-89-legacy-loop"
 case = "tests/fixtures/ls-89-legacy-loop/loop.json"
@@ -173,11 +162,10 @@ detached_control = false
 budget_wall_s = 5.0
 budget_peak_rss_mib = 8192.0
 expected_cells = 20434
-notes = "The frozen LS-89 legacy loop through opengrid.mesh_cascade in a fresh interpreter, as the DS-1 adapter calls it (the cut loop in mm, the legacy Spacing, stations -55/103 mm, pitch 57.5 mm, level 1); rates are judged for smooth_2d and audit_exact as in the LS-89 Python fixture; the binding always records, so there is no detached control."
+notes = "The stored LS-89 loop through opengrid.mesh_cascade in a fresh interpreter, as opencad's cascade adapter calls it (the cut loop in mm, the cascade Spacing, stations -55/103 mm, pitch 57.5 mm, level 1); rates are judged for smooth_2d and audit_exact as in the LS-89 Python fixture; the binding always records, so there is no detached control."
 
 [[fixture]]
 id = "rotor-37-gap-oh3d-f0.50"
-introduced = "M6"
 kind = "stack-3d"
 path = "cases/rotor-37"
 case = "cases/rotor-37/rotor.json"
@@ -190,11 +178,10 @@ detached_control = false
 budget_wall_s = 16.1
 budget_peak_rss_mib = 8192.0
 expected_cells = 316810
-notes = "Rotor 37 S-su2-3d with its 0.356 mm tip gap (M6, D52, D54, D64: construction v5, the near-edge footprint; v4 built 321,994 cells) at factor 0.5 through the 3-D pipeline and its three writers: the stack, the gap's planning (plan_gap), the butterfly and the gap's assembly (assemble_gap) as their own stages, the audits and the writers. The gap stages take milliseconds at this size, so they keep their wall times without a judged rate. The butterfly's price is the rate delta against rotor-37-oh3d-f0.50, the same row with the clearance excluded. The budget is NFR-3's 60 s per 1.2 M cells."
+notes = "Rotor 37 S-su2-3d with its 0.356 mm tip gap (D52, D54, D64: construction v5, the near-edge footprint) at factor 0.5 through the 3-D pipeline and its three writers: the stack, the gap's planning (plan_gap), the butterfly and the gap's assembly (assemble_gap) as their own stages, the audits and the writers. The gap stages take milliseconds at this size, so they keep their wall times without a judged rate. The butterfly's price is the rate delta against rotor-37-oh3d-f0.50, the same row with the clearance excluded. The budget is NFR-3's 60 s per 1.2 M cells."
 
 [[fixture]]
 id = "rotor-37-oh3d-f0.50"
-introduced = "M6"
 kind = "stack-3d"
 path = "cases/rotor-37"
 case = "cases/rotor-37/rotor.json"
@@ -207,11 +194,10 @@ detached_control = false
 budget_wall_s = 11.5
 budget_peak_rss_mib = 8192.0
 expected_cells = 230010
-notes = "Rotor 37 S-su2-3d with the clearance excluded (the M5 row) at factor 0.5: the reference for the butterfly's price in rotor-37-gap-oh3d-f0.50 (same law, stations and writers)."
+notes = "Rotor 37 S-su2-3d with the clearance excluded (the plain stacked row) at factor 0.5: the reference for the butterfly's price in rotor-37-gap-oh3d-f0.50 (same law, stations and writers)."
 
 [[fixture]]
 id = "stage35-multizone-f0.50"
-introduced = "M7"
 kind = "machine"
 path = "cases/devset-machine.toml"
 machine = "stage35"
@@ -223,11 +209,10 @@ detached_control = false
 budget_wall_s = 43.3
 budget_peak_rss_mib = 8192.0
 expected_cells = 866586
-notes = "Stage 35 (M7, D69): rotor and stator each built and audited, one passage each, the station nodes snapped onto the 43.75 mm interface, each zone audited as composed and streamed into one SU2 multizone file with its mixing-plane dry run. The rows' stages are summed by name; replicate, the interface build, the zone assembly, the composed audits and the writer are their own stages. The budget is NFR-3's 60 s per 1.2 M cells."
+notes = "Stage 35 (D69): rotor and stator each built and audited, one passage each, the station nodes snapped onto the 43.75 mm interface, each zone audited as composed and streamed into one SU2 multizone file with its mixing-plane dry run. The rows' stages are summed by name; replicate, the interface build, the zone assembly, the composed audits and the writer are their own stages. The budget is NFR-3's 60 s per 1.2 M cells."
 
 [[fixture]]
 id = "lsrr-sector-f0.445"
-introduced = "M7"
 kind = "machine"
 path = "cases/devset-machine.toml"
 machine = "lsrr-sector"
@@ -239,11 +224,10 @@ detached_control = false
 budget_wall_s = 600.0
 budget_peak_rss_mib = 8192.0
 expected_cells = 3952858
-notes = "LSRR's exact 11/14/14 sector (180°, S2's outlet at 826.95 mm) at the M7 window level: three rows built and audited, 39 passages replicated, two interface pairs (plane, extents, arcs, AMI weight sums), one OpenFOAM region with cyclicAMI noOrdering pairs and the rotor's cell zone, audited whole and written. The budget is NFR-3's 10 min for the sector; replicate's linearity is judged on lsrr-r1-replicate-f0.445."
+notes = "LSRR's exact 11/14/14 sector (180°, S2's outlet at 826.95 mm) at factor 0.445, inside the 1–4 M-cell window: three rows built and audited, 39 passages replicated, two interface pairs (plane, extents, arcs, AMI weight sums), one OpenFOAM region with cyclicAMI noOrdering pairs and the rotor's cell zone, audited whole and written. The budget is NFR-3's 10 min for the sector; replicate's linearity is judged on lsrr-r1-replicate-f0.445."
 
 [[fixture]]
 id = "stage35-ds3-l1"
-introduced = "M7"
 kind = "machine"
 path = "bench/stage35-ds3/machine.json"
 operation = "pipeline"
@@ -253,11 +237,10 @@ detached_control = false
 budget_wall_s = 120.0
 budget_peak_rss_mib = 8192.0
 expected_cells = 4380059
-notes = "Stage 35 in DS-3's production configuration (M7): opencad's sealed level-1 rows (rotor 36 blades with its hub-leak strip, stator 46; S-su2-3d, 2 µm first layer, 1.5 mm span spacing, tip gaps meshed) between -25, 43.5 and 110 mm, one passage each, through the machine pipeline into one SU2 multizone file. The rows' stages are summed by name; replicate, the interface build, the zone assembly and the writer are their own stages. The budget is GUIDE §8's 120 s for Stage 35 multizone."
+notes = "Stage 35 in opencad's production configuration: its sealed level-1 rows (rotor 36 blades with its hub-leak strip, stator 46; S-su2-3d, 2 µm first layer, 1.5 mm span spacing, tip gaps meshed) between -25, 43.5 and 110 mm, one passage each, through the machine pipeline into one SU2 multizone file. The rows' stages are summed by name; replicate, the interface build, the zone assembly and the writer are their own stages. The budget is 120 s."
 
 [[fixture]]
 id = "lsrr-r1-replicate-f0.445"
-introduced = "M7"
 kind = "replicate"
 path = "cases/devset-machine.toml"
 machine = "lsrr-sector"
@@ -271,11 +254,10 @@ detached_control = false
 budget_wall_s = 20.0
 budget_peak_rss_mib = 8192.0
 expected_cells = 102880
-notes = "M7's linearity check: LSRR R1 built as the exact sector builds it, then replicate at every count from 1 to 14 passages, each its own stage (replicate_p01 … replicate_p14) batched to at least 14 copies; bench compare judges §6.10's law from 2 to 14 passages: the time per call within 5 % of T = a + bp (D38) and passages/s within 10 %; one passage's is recorded against them, not judged. Each call is timed alone and freed outside the timer, the counts in turns, after one untimed call at every count (a first call of its size maps new allocator regions)."
+notes = "The replicate linearity check: LSRR R1 built as the exact sector builds it, then replicate at every count from 1 to 14 passages, each its own stage (replicate_p01 … replicate_p14) batched to at least 14 copies; bench compare judges ARCHITECTURE.md §6.10's law from 2 to 14 passages: the time per call within 5 % of T = a + bp (D38) and passages/s within 10 %; one passage's is recorded against them, not judged. Each call is timed alone and freed outside the timer, the counts in turns, after one untimed call at every count (a first call of its size maps new allocator regions)."
 
 [[fixture]]
 id = "babyjet-t1-annulus-f0.50"
-introduced = "M8"
 kind = "machine"
 path = "cases/devset-benchtop.toml"
 machine = "babyjet-t1"
@@ -287,4 +269,4 @@ detached_control = false
 budget_wall_s = 81.5
 budget_peak_rss_mib = 8192.0
 expected_cells = 1630900
-notes = "BabyJet-T1 as the full annulus (M8, D73) at opencad's adapter law: the Candidate-A nozzle (9 vanes), the rotor with its 3 mm tip gap (10 blades) and the plate/1 supports (4), each row built and audited, every passage replicated to 360°, two disconnected cyclicAMI noOrdering pairs with their ami_pairs evidence and the rotor's cell zone, audited whole and written as one OpenFOAM region. The budget is NFR-3's 60 s per 1.2 M cells."
+notes = "BabyJet-T1 as the full annulus (D73) at opencad's adapter law: the Candidate-A nozzle (9 vanes), the rotor with its 3 mm tip gap (10 blades) and the plate/1 supports (4), each row built and audited, every passage replicated to 360°, two disconnected cyclicAMI noOrdering pairs with their ami_pairs evidence and the rotor's cell zone, audited whole and written as one OpenFOAM region. The budget is NFR-3's 60 s per 1.2 M cells."

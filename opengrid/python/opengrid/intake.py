@@ -1,10 +1,10 @@
-"""Row intake (DS-2): a sealed ``BladeRowSpec`` from opencad's extracted row geometry.
+"""Row intake: a sealed ``BladeRowSpec`` from opencad's extracted row geometry.
 
 ``opencad.sim.su2.rotor_geometry`` returns, for one blade row, its frame (``origin``, ``axis`` and
 the angle reference ``u``, ``v``), the flow path's sampled hub and casing r(z), the rotating hub's
 z ranges, the tip clearance or hub gap, the blade count and 26 blade sections at stream-surface
 fractions, each a closed (z, r, θ) polyline cut from the tessellated reference blade
-(``docs/ds2-row-intake.md``). :func:`row_spec_from_geometry` turns that output into a sealed spec
+(``ARCHITECTURE.md`` §7.1). :func:`row_spec_from_geometry` turns that output into a sealed spec
 the stacked-row mesher reads, with no case constants:
 
 1. **Frame.** The spec is stored in the canonical frame the mesher requires (axis +z through the
@@ -87,7 +87,7 @@ SPAN_EXTRAPOLATION_LIMIT = 0.045
 """The stacked-row mesher's Newton range beyond [0, 1] (``NEWTON_SPAN_RANGE``)."""
 FIDELITY_SCREEN_MM = 0.1
 FIDELITY_SCREEN_CHORDS = 1.0e-3
-"""QT-6's fidelity screen min(0.1 mm, 0.1 % chord) (GUIDE §5.3), the bound on each cut vertex's
+"""QT-6's fidelity screen min(0.1 mm, 0.1 % chord) (ARCHITECTURE.md §5.3), the bound on each cut vertex's
 radial projection onto its stream surface."""
 BRIDGE_ROUNDS = 4
 COINCIDENT_DEFLECTIONS = 0.01
@@ -1049,7 +1049,7 @@ def _authority_text(frame: Mapping[str, Any], fractions: np.ndarray, width: floa
 
 
 def read_rotor_geometry(directory: Path | str) -> dict[str, Any]:
-    """A frozen ``rotor_geometry`` output (``tests/fixtures/opencad-rows/<row>/``) as the mapping
+    """A stored ``rotor_geometry`` output (``tests/fixtures/opencad-rows/<row>/``) as the mapping
     :func:`row_spec_from_geometry` reads, with the fixture's call, positions and sources."""
     directory = Path(directory)
     meta = json.loads((directory / "geometry.json").read_text(encoding="utf-8"))
@@ -1086,7 +1086,7 @@ def read_rotor_geometry(directory: Path | str) -> dict[str, Any]:
 
 
 def intake_fixture(directory: Path | str, *, name: str | None = None) -> RowIntake:
-    """:func:`row_spec_from_geometry` on a frozen fixture, with its stations, leak and sources."""
+    """:func:`row_spec_from_geometry` on a stored fixture, with its stations, leak and sources."""
     geometry = read_rotor_geometry(directory)
     leak = geometry["hub_leakage"]
     return row_spec_from_geometry(

@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Frozen reference for the enclosure-base fast regression case (CadQuery; evaluator-only geometry).
+"""Pinned reference for the enclosure-base fast regression case (CadQuery; evaluator-only geometry).
 
 Source: CadQuery documentation, "A Parametric Enclosure" (`doc/examples.rst` at master commit
 17846d631e26e8deee0fee43bd6daa1c5c5dbee2, 2023-10-22), CadQuery Apache-2.0. `build()` below is the upstream code through

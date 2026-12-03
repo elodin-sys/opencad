@@ -1,9 +1,9 @@
-//! The machine pipeline (M7; order 065's construction, D69, and order 066's station rule, D72).
+//! The machine pipeline (ARCHITECTURE.md §7.5: the construction, D69, and the station rule, D72).
 //!
 //! 1. **Datums** (stage `plan_machine`, sectors only): each row planned without station angles
 //!    gives its own station angles at its probe spans; each interface's datum is given or the
 //!    minimal-shift angle of both rows, each machine end's given or the midrange of its row.
-//! 2. **Rows**: each row built and audited as M5/M6 build it, between its stations with the
+//! 2. **Rows**: each row built and audited as a stacked row (with its clearance), between its stations with the
 //!    representative of each datum nearest its own mid-span angle fixed there.
 //! 3. **`replicate`**: the passage copied into its share, copies chained from the first datum; the
 //!    station nodes snapped onto their planes.
@@ -205,7 +205,7 @@ pub struct MachineRowRecord {
     pub cells: usize,
     pub levels: usize,
     pub spans: usize,
-    /// Spans whose 2-D solve ended unconverged (after order 066's re-solve).
+    /// Spans whose 2-D solve ended unconverged (after the D72 re-solve).
     pub unconverged_spans: Vec<usize>,
     pub verdict: QualityVerdict,
     pub failed_gates: Vec<String>,
@@ -251,7 +251,7 @@ pub struct InterfaceRecord {
     pub weights: Option<InterfaceWeights>,
 }
 
-/// One OpenFOAM interface pair (`cyclicAMI noOrdering`) as DS-4's `openfoam_sliding` checks
+/// One OpenFOAM interface pair (`cyclicAMI noOrdering`) as opencad's `openfoam_sliding` checks
 /// read it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct AmiPair {

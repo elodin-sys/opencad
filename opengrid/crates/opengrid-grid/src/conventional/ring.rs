@@ -1,5 +1,5 @@
 //! O-ring of wall layers: layer plan (R3), marching, re-entrant wedges, the bridge over concave
-//! stretches, the outer-layer fairing and the throat check (order-028 §5, order 047).
+//! stretches, the outer-layer fairing and the throat check (ARCHITECTURE.md §7.2, D48).
 
 use serde::{Deserialize, Serialize};
 

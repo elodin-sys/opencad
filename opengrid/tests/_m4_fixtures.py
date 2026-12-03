@@ -1,4 +1,4 @@
-"""Analytic hexahedral fixtures for the M4 exporter tests, built in test code.
+"""Analytic hexahedral fixtures for the exporter and checkMesh-row tests, built in test code.
 
 Every block is a structured (i, j, k) lattice whose index directions are
 right-handed in space, so each VTK hexahedron has positive volume unless a

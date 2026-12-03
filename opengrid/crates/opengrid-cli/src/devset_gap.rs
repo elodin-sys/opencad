@@ -1,4 +1,4 @@
-//! The clearance development set as a product command (WA-15, M6, D52): every row of
+//! The clearance development set as a product command (WA-15, D52): every row of
 //! `cases/devset-gap.toml` with its declared tip or hub gap meshed, in both configurations at
 //! factor 1 and on its ladders (D47), through the stacked-row pipeline, written in every native
 //! format and judged by its profile's native oracle (`openfoam`: the literal stock `checkMesh`
@@ -825,7 +825,7 @@ mod tests {
         if std::env::var("OPENGRID_WRITE_GOLDEN").as_deref() == Ok("1") {
             let golden = serde_json::json!({
                 "schema_version": 1,
-                "note": "Clearance rows of cases/devset-gap.toml that pass their native oracle at factor 0.5 (construction v5: order 053's v4 with order 055's endwall marks and order 061's su2 near-edge footprint), through the product path (spec, StackParams::from_spec, plan, build, RowMesh): semantic hashes with coordinates at 1e-12 chord (AR-8) and, for the writing platform, the raw SHA-256 of the points' bits. Re-sealed by order 068 (the M7 port of order 066, D72): the spanwise fidelity marks (F2.2) and the wall-node planner's corner grading and row cusps (F4) change BabyJet-T1 S-su2-3d, and the clustered-break endwall trigger (F3) and F4 change the three Stage 35 rows, each keeping its verdict; LSRR R1, Rotor 37 and BabyJet-T1 S-foam-3d are unchanged. Re-sealed by order 072 (the M8 port of order 067, D73): order 067's balanced ends (E1) change both BabyJet-T1 rows (S-foam-3d 223,304 to 215,324 cells, S-su2-3d 509,886 to 509,436), each passing its native oracle (checkMesh Mesh OK, SU2 accepted); LSRR R1, whose balanced ends fail, is rebuilt with the parity ends and stays order 068's mesh; the other rows are unchanged. Order 097 (the Stage 35 rotor's nose block) adds Stage 35 rotor S-foam-3d, whose footprint takes one nose block at its 15° apex (145,821 cells, 3 gap layers) and now passes checkMesh (Mesh OK); the other rows are unchanged. Regenerated 2026-12-02 from the current product path when the clearance golden no longer matched the mesher (LSRR R1 S-foam-3d factor 0.5 was the first cell-count mismatch). Regenerate with OPENGRID_WRITE_GOLDEN=1 cargo test --release -p opengrid-cli golden_hashes_of_the_clearance_rows.",
+                "note": "Clearance rows of cases/devset-gap.toml that pass their native oracle at factor 0.5 (clearance construction v5, ARCHITECTURE.md §7.4), through the product path (spec, StackParams::from_spec, plan, build, RowMesh): semantic hashes with coordinates at 1e-12 chord (AR-8) and, for the writing platform, the raw SHA-256 of the points' bits. Regenerate with OPENGRID_WRITE_GOLDEN=1 cargo test --release -p opengrid-cli golden_hashes_of_the_clearance_rows.",
                 "rows": rows,
             });
             fs::write(&path, serde_json::to_string_pretty(&golden).unwrap() + "\n").unwrap();

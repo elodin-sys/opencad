@@ -60,7 +60,7 @@ const REPLICATE_JUDGED_FROM: usize = 2;
 /// `replicate`'s time per call follows T(p) = a + bp (a, b >= 0) within this at every judged
 /// count p, as D38's law for TFI (a superlinear cost fails it).
 const REPLICATE_FIT_LIMIT: f64 = 0.05;
-/// M7's flatness: passages/s over the judged counts within this, (fastest − slowest) / slowest.
+/// The replicate flatness: passages/s over the judged counts within this, (fastest − slowest) / slowest.
 const REPLICATE_FLATNESS_LIMIT: f64 = 0.10;
 const DEFAULT_PEAK_RSS_MIB: f64 = 8.0 * 1024.0;
 
@@ -68,7 +68,7 @@ const DEFAULT_PEAK_RSS_MIB: f64 = 8.0 * 1024.0;
 /// wall measures the solver image, not OpenGrid.
 const GATE_EXCLUDED_STAGES: [(&str, &str); 1] = [(
     "oracle_native",
-    "container wall time of the pinned solver image; recorded, never gated (GUIDE §6.10)",
+    "container wall time of the pinned solver image; recorded, never gated (ARCHITECTURE.md §6.10)",
 )];
 
 fn gate_excluded(stage: &str) -> bool {
@@ -187,7 +187,6 @@ struct Suite {
 #[derive(Debug, Clone, Deserialize)]
 struct Fixture {
     id: String,
-    introduced: String,
     kind: String,
     path: PathBuf,
     operation: String,
@@ -296,7 +295,6 @@ impl std::ops::DerefMut for BenchSample {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FixtureRun {
     pub id: String,
-    pub introduced: String,
     #[serde(default = "default_true")]
     pub detached_control: bool,
     pub budget_wall_s: f64,
@@ -788,7 +786,7 @@ const SECTION_SCRIPT: &str = "import json, sys\n\
     mesh = opengrid.mesh_section(open(case).read(), json.dumps(spec))\n\
     open(out, 'w').write(json.dumps(json.loads(mesh.metadata_json())['perf']))\n";
 
-/// A cut loop through `opengrid.mesh_cascade` as the DS-1 adapter calls it: the sealed loop (for
+/// A cut loop through `opengrid.mesh_cascade` as opencad's cascade adapter calls it: the sealed loop (for
 /// its name and provenance), the adapter's inputs (the cut loop file, unit, stations, pitch, legacy
 /// spacing and profile), the OpenGrid factor (level `1 / factor`), the record path.
 const CASCADE_SCRIPT: &str = "import json, os, sys\n\
@@ -1120,7 +1118,7 @@ fn replicate_stage(passages: usize) -> String {
 
 /// One machine row (`path`, `machine`, `row`) built as the machine builds it, then `replicate` at
 /// every passage count from 1 to `passages`, each count its own stage (`replicate_pNN`) batched to
-/// at least `passages` copies: the samples of M7's linearity check. Each call is timed alone and
+/// at least `passages` copies: the samples of the replicate linearity check. Each call is timed alone and
 /// its copy freed outside the timer, after one untimed call at every count, so no timed call is
 /// the first of its size (a first call maps the allocator's new regions, up to 75 % slower per
 /// passage; in a fresh process the first replication instead lands in pages the input parse
@@ -1303,7 +1301,7 @@ fn execute_fixture(
         return Err(BenchError::Fixture {
             fixture: fixture.id.clone(),
             message: format!(
-                "M1 supports only openfoam-poly-mesh/quality, got {}/{}",
+                "the poly-mesh metric fixture supports only openfoam-poly-mesh/quality, got {}/{}",
                 fixture.kind, fixture.operation
             ),
         });
@@ -1311,7 +1309,7 @@ fn execute_fixture(
     if fixture.threads != 1 {
         return Err(BenchError::Fixture {
             fixture: fixture.id.clone(),
-            message: "the gated M1 fixture must use one thread".to_string(),
+            message: "the gated poly-mesh metric fixture must use one thread".to_string(),
         });
     }
     let input = InputCounts {
@@ -1478,7 +1476,6 @@ fn summarize(fixture: &Fixture, samples: Vec<BenchSample>) -> FixtureRun {
     }
     FixtureRun {
         id: fixture.id.clone(),
-        introduced: fixture.introduced.clone(),
         detached_control: fixture.detached_control,
         budget_wall_s: fixture.budget_wall_s,
         budget_peak_rss_mib: fixture.budget_peak_rss_mib,
@@ -1757,9 +1754,9 @@ pub struct Acceptance {
     pub summary: BaselineSummary,
 }
 
-/// The milestone-entry pointer moved to an acceptance already in the history, and why.
+/// The entry-baseline pointer moved to an acceptance already in the history, and why.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct MilestoneEntryChange {
+pub struct EntryChange {
     pub from_run_sha256: String,
     pub to_run_sha256: String,
     pub order: String,
@@ -1770,10 +1767,10 @@ pub struct MilestoneEntryChange {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct MachineBaseline {
     pub current_accepted_run_sha256: String,
-    pub milestone_entry_run_sha256: String,
+    pub entry_run_sha256: String,
     pub acceptances: Vec<Acceptance>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub milestone_entry_changes: Vec<MilestoneEntryChange>,
+    pub entry_changes: Vec<EntryChange>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -1872,7 +1869,7 @@ fn pooled_overhead(rows: &[InstrumentationOverhead]) -> Option<PooledOverhead> {
 }
 
 /// The standard error of `attached / detached - 1` from the two runs' relative MADs.
-/// The suite's sub-second fixtures spread by 1-2 % per sample (M10's clone benches), so
+/// The suite's sub-second fixtures spread by 1-2 % per sample (measured on fresh clones), so
 /// one fixture's overhead moves by more than the 1 % limit from run to run: 17 fixtures read
 /// -1.18 to +1.64 % across five runs, each run failing a different one.
 fn overhead_standard_error(attached: &FixtureRun, detached: &FixtureRun) -> f64 {
@@ -1910,7 +1907,7 @@ pub struct SectionRateScaling {
     pub verdict: String,
 }
 
-/// A `replicate` fixture's linearity (M7): its time per call against the passage count and its
+/// A `replicate` fixture's linearity: its time per call against the passage count and its
 /// passages/s spread, both judged from two passages up; one passage's is recorded beside them.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ReplicateScaling {
@@ -1936,7 +1933,7 @@ pub struct ReplicateScaling {
     pub verdict: String,
 }
 
-/// A machine fixture's interface build, its own stage (M7).
+/// A machine fixture's interface build, its own stage.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct InterfaceStage {
     pub fixture: String,
@@ -2607,7 +2604,7 @@ fn score(
             .and_then(|machines| machines.get(machine_class(fixture)))
         {
             let accepted = history.acceptance(&history.current_accepted_run_sha256)?;
-            let milestone = history.acceptance(&history.milestone_entry_run_sha256)?;
+            let entry = history.acceptance(&history.entry_run_sha256)?;
             add_regressions(
                 &mut comparison,
                 fixture,
@@ -2619,8 +2616,8 @@ fn score(
             add_regressions(
                 &mut comparison,
                 fixture,
-                &milestone.summary,
-                "milestone_entry",
+                &entry.summary,
+                "entry",
                 0.25,
                 d127,
             );
@@ -2932,11 +2929,7 @@ fn valid_date(value: &str) -> bool {
             .is_ok_and(|day| (1..=31).contains(&day))
 }
 
-fn append_acceptance(
-    history: &mut MachineBaseline,
-    acceptance: Acceptance,
-    reset_milestone_entry: bool,
-) {
+fn append_acceptance(history: &mut MachineBaseline, acceptance: Acceptance, reset_entry: bool) {
     let run_hash = acceptance.run_sha256.clone();
     if !history
         .acceptances
@@ -2946,8 +2939,8 @@ fn append_acceptance(
         history.acceptances.push(acceptance);
     }
     history.current_accepted_run_sha256 = run_hash.clone();
-    if reset_milestone_entry || history.milestone_entry_run_sha256.is_empty() {
-        history.milestone_entry_run_sha256 = run_hash;
+    if reset_entry || history.entry_run_sha256.is_empty() {
+        history.entry_run_sha256 = run_hash;
     }
 }
 
@@ -2960,7 +2953,7 @@ pub struct CompareOptions<'a> {
     /// Accept only these fixtures (every fixture when empty); the others keep
     /// their baselines and are judged against them.
     pub accept_fixtures: &'a [String],
-    pub reset_milestone_entry: bool,
+    pub reset_entry: bool,
     pub order: Option<&'a str>,
     pub reason: Option<&'a str>,
     pub date: Option<&'a str>,
@@ -3054,7 +3047,7 @@ pub fn compare(options: CompareOptions<'_>) -> Result<Comparison, BenchError> {
                 .or_default()
                 .entry(machine_class(fixture).to_string())
                 .or_default();
-            append_acceptance(history, acceptance, options.reset_milestone_entry);
+            append_acceptance(history, acceptance, options.reset_entry);
         }
         write(options.baseline_path, serde_json::to_vec_pretty(&baseline)?)?;
     }
@@ -3064,9 +3057,9 @@ pub fn compare(options: CompareOptions<'_>) -> Result<Comparison, BenchError> {
     Ok(comparison)
 }
 
-/// Points `fixture`'s milestone entry (the drift reference) at the acceptance of `run_sha256` on
+/// Points `fixture`'s entry baseline (the drift reference) at the acceptance of `run_sha256` on
 /// every machine class whose history holds it, recording the change; returns those classes.
-pub fn set_milestone_entry(
+pub fn set_entry(
     baseline_path: &Path,
     fixture: &str,
     run_sha256: &str,
@@ -3090,15 +3083,15 @@ pub fn set_milestone_entry(
         if history.acceptance(run_sha256).is_err() {
             continue;
         }
-        if history.milestone_entry_run_sha256 != run_sha256 {
-            history.milestone_entry_changes.push(MilestoneEntryChange {
-                from_run_sha256: history.milestone_entry_run_sha256.clone(),
+        if history.entry_run_sha256 != run_sha256 {
+            history.entry_changes.push(EntryChange {
+                from_run_sha256: history.entry_run_sha256.clone(),
                 to_run_sha256: run_sha256.to_string(),
                 order: order.to_string(),
                 reason: reason.to_string(),
                 date: date.to_string(),
             });
-            history.milestone_entry_run_sha256 = run_sha256.to_string();
+            history.entry_run_sha256 = run_sha256.to_string();
         }
         classes.push(machine.clone());
     }
@@ -3121,13 +3114,13 @@ fn html_escape(value: &str) -> String {
 
 fn render_report(run: &BenchRun, baseline: &Baseline) -> (String, String) {
     let mut markdown = String::from(
-        "# OpenGrid performance ledger\n\nGenerated deterministically by `opengrid bench report`; raw runs remain the authority.\n\n",
+        "# OpenGrid bench report\n\nGenerated deterministically by `opengrid bench report`; raw runs remain the authority.\n\n",
     );
     let mut html = String::from(
         "<!doctype html><meta charset=\"utf-8\"><title>OpenGrid performance</title>\
          <style>body{font:14px system-ui;max-width:1100px;margin:2rem auto}table{border-collapse:collapse}\
          th,td{border:1px solid #ccc;padding:.4rem;text-align:right}th:first-child,td:first-child{text-align:left}</style>\
-         <h1>OpenGrid performance ledger</h1>",
+         <h1>OpenGrid bench report</h1>",
     );
     for (id, fixture) in &run.fixtures {
         let history = baseline
@@ -3139,10 +3132,9 @@ fn render_report(run: &BenchRun, baseline: &Baseline) -> (String, String) {
                 .acceptance(&history.current_accepted_run_sha256)
                 .ok()
         });
-        let entry = history
-            .and_then(|history| history.acceptance(&history.milestone_entry_run_sha256).ok());
+        let entry = history.and_then(|history| history.acceptance(&history.entry_run_sha256).ok());
         markdown.push_str(&format!(
-            "## `{id}`\n\nTotal median: {:.6} s (MAD {:.2}%). Peak RSS: {:.3} MiB. Budget: {:.3} s / {:.0} MiB. Current acceptance: `{}` — {}. Milestone entry: `{}` ({}).\n\n\
+            "## `{id}`\n\nTotal median: {:.6} s (MAD {:.2}%). Peak RSS: {:.3} MiB. Budget: {:.3} s / {:.0} MiB. Current acceptance: `{}` — {}. Entry baseline: `{}` ({}).\n\n\
              | Stage | Rate | Median | MAD | Accepted |\n|---|---:|---:|---:|---:|\n",
             fixture.total_wall_s.median,
             100.0 * fixture.total_wall_s.relative_mad,
@@ -3220,14 +3212,14 @@ fn render_report(run: &BenchRun, baseline: &Baseline) -> (String, String) {
             .flatten()
             .flat_map(|(machine, history)| {
                 history
-                    .milestone_entry_changes
+                    .entry_changes
                     .iter()
                     .map(move |change| (machine, change))
             })
             .collect::<Vec<_>>();
         if !changes.is_empty() {
-            markdown.push_str("### Milestone entry changes\n\n| Machine class | Date | Order | From run | To run | Reason |\n|---|---|---|---|---|---|\n");
-            html.push_str("<h3>Milestone entry changes</h3><table><tr><th>Machine class</th><th>Date</th><th>Order</th><th>From run</th><th>To run</th><th>Reason</th></tr>");
+            markdown.push_str("### Entry baseline changes\n\n| Machine class | Date | Order | From run | To run | Reason |\n|---|---|---|---|---|---|\n");
+            html.push_str("<h3>Entry baseline changes</h3><table><tr><th>Machine class</th><th>Date</th><th>Order</th><th>From run</th><th>To run</th><th>Reason</th></tr>");
             for (machine, change) in changes {
                 markdown.push_str(&format!(
                     "| `{machine}` | {} | `{}` | `{}` | `{}` | {} |\n",
@@ -3275,7 +3267,6 @@ mod tests {
     fn fixture() -> Fixture {
         Fixture {
             id: "fixture".to_string(),
-            introduced: "M1".to_string(),
             kind: "openfoam-poly-mesh".to_string(),
             path: PathBuf::new(),
             operation: "quality".to_string(),
@@ -3389,9 +3380,9 @@ mod tests {
                     "machine".to_string(),
                     MachineBaseline {
                         current_accepted_run_sha256: "old".to_string(),
-                        milestone_entry_run_sha256: "old".to_string(),
+                        entry_run_sha256: "old".to_string(),
                         acceptances: vec![old],
-                        milestone_entry_changes: Vec::new(),
+                        entry_changes: Vec::new(),
                     },
                 )]),
             )]),
@@ -4068,7 +4059,7 @@ mod tests {
             baseline_path: &baseline_path,
             accept: true,
             accept_fixtures: &selected,
-            reset_milestone_entry: false,
+            reset_entry: false,
             order: Some("order"),
             reason: Some("test first fixture acceptance"),
             date: Some("2026-11-26"),
@@ -4092,10 +4083,7 @@ mod tests {
         assert_eq!(stored.fixtures["fixture"], initial.fixtures["fixture"]);
         let first = &stored.fixtures["fresh"]["machine"];
         assert_eq!(first.acceptances.len(), 1);
-        assert_eq!(
-            first.current_accepted_run_sha256,
-            first.milestone_entry_run_sha256
-        );
+        assert_eq!(first.current_accepted_run_sha256, first.entry_run_sha256);
         assert!(!stored.fixtures.contains_key("unselected"));
     }
 
@@ -4277,7 +4265,7 @@ mod tests {
         assert_eq!(history.acceptances.len(), 2);
         assert_eq!(history.acceptances[0].reason, "original reason");
         assert_eq!(history.current_accepted_run_sha256, "new");
-        assert_eq!(history.milestone_entry_run_sha256, "old");
+        assert_eq!(history.entry_run_sha256, "old");
 
         let run = run(true, &[1.0; 5], &[1.0; 5], 128.0);
         let first = render_report(&run, &baseline);
@@ -4294,7 +4282,7 @@ mod tests {
         fs::create_dir_all(suite.parent().unwrap()).unwrap();
         let fixture = |id: &str| {
             format!(
-                "[[fixture]]\nid = \"{id}\"\nintroduced = \"M1\"\nkind = \"openfoam-poly-mesh\"\n\
+                "[[fixture]]\nid = \"{id}\"\nkind = \"openfoam-poly-mesh\"\n\
                  path = \".\"\noperation = \"quality\"\nthreads = 1\nrepeats = 3\n\
                  budget_wall_s = 2.0\nnotes = \"\"\n"
             )
@@ -4357,7 +4345,7 @@ mod tests {
     }
 
     #[test]
-    fn milestone_entry_moves_only_to_an_accepted_run_and_is_recorded() {
+    fn entry_baseline_moves_only_to_an_accepted_run_and_is_recorded() {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("baseline.json");
         let mut baseline = baseline();
@@ -4368,21 +4356,20 @@ mod tests {
             .get_mut("machine")
             .unwrap();
         append_acceptance(history, acceptance("new", "later reason"), false);
-        history.milestone_entry_run_sha256 = "stale".to_string();
+        history.entry_run_sha256 = "stale".to_string();
         history.acceptances.push(acceptance("stale", "stale entry"));
         fs::write(&path, serde_json::to_vec_pretty(&baseline).unwrap()).unwrap();
 
         let refuse = |run: &str| {
-            set_milestone_entry(&path, "fixture", run, "037-order", "reason", "2026-11-13")
-                .unwrap_err()
+            set_entry(&path, "fixture", run, "037-order", "reason", "2026-11-13").unwrap_err()
         };
         assert!(matches!(refuse("unknown"), BenchError::BaselineHistory(_)));
         assert!(matches!(
-            set_milestone_entry(&path, "fixture", "old", "037-order", "reason", "13/11/2026"),
+            set_entry(&path, "fixture", "old", "037-order", "reason", "13/11/2026"),
             Err(BenchError::AcceptanceRefused(_))
         ));
 
-        let classes = set_milestone_entry(
+        let classes = set_entry(
             &path,
             "fixture",
             "new",
@@ -4394,12 +4381,12 @@ mod tests {
         assert_eq!(classes, vec!["machine"]);
         let written: Baseline = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
         let history = &written.fixtures["fixture"]["machine"];
-        assert_eq!(history.milestone_entry_run_sha256, "new");
+        assert_eq!(history.entry_run_sha256, "new");
         assert_eq!(history.current_accepted_run_sha256, "new");
         assert_eq!(history.acceptances.len(), 3);
         assert_eq!(
-            history.milestone_entry_changes,
-            vec![MilestoneEntryChange {
+            history.entry_changes,
+            vec![EntryChange {
                 from_run_sha256: "stale".to_string(),
                 to_run_sha256: "new".to_string(),
                 order: "037-order".to_string(),
@@ -4408,7 +4395,7 @@ mod tests {
             }]
         );
         let report = render_report(&run(true, &[1.0; 5], &[1.0; 5], 128.0), &written).0;
-        assert!(report.contains("Milestone entry: `001-m1-rust-foundation`"));
+        assert!(report.contains("Entry baseline: `001-m1-rust-foundation`"));
         assert!(report.contains("| `machine` | 2026-11-13 | `037-order` | `stale` | `new` |"));
     }
 }

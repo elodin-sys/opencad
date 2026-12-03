@@ -1,4 +1,4 @@
-//! Quality profiles (GUIDE §5.3, D31): one constant set per consuming solver.
+//! Quality profiles (ARCHITECTURE.md §5.3, D31): one constant set per consuming solver.
 
 pub use opengrid_topo::QualityProfile;
 use opengrid_topo::QualityTargets;
@@ -64,7 +64,7 @@ pub const SOLVER_THRESHOLDS: ProfileThresholds = ProfileThresholds {
     periodic_mismatch_m: 1.0e-9,
 };
 
-/// GUIDE §5.3 default targets, for audits that have no spec (a bare polyMesh).
+/// ARCHITECTURE.md §5.3 default targets, for audits that have no spec (a bare polyMesh).
 pub const DEFAULT_TARGETS: QualityTargets = QualityTargets {
     max_non_orthogonality_deg: 65.0,
     max_skewness: 2.0,

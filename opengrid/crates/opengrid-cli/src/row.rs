@@ -1,6 +1,6 @@
-//! The stacked blade-row pipeline (M5, D46): `predict`, `mesh`, `check`, `write` and `repeat` for a
+//! The stacked blade-row pipeline (D46): `predict`, `mesh`, `check`, `write` and `repeat` for a
 //! spec in the 3-D form, through `opengrid_grid::stack`. Every stage is a `tracing` span with its
-//! wall time, work and rate in `perf` (GUIDE §6.3, §6.10): `normalize`, `plan_3d_row`,
+//! wall time, work and rate in `perf` (ARCHITECTURE.md §6.3, §6.10): `normalize`, `plan_3d_row`,
 //! `plan_3d_layout`, `plan_3d_probes`, `plan_3d_first_layer`, `section`, `plan_span`, `passage`,
 //! `smooth_2d` (per span, ns per node-sweep), `stack`, `sliver`, `confirm`, `record`,
 //! `audit_independent`, `audit_fidelity`, `audit_exact` and the writers. There is no `project`
@@ -150,7 +150,7 @@ pub struct PlanSummary {
     pub stations_m: [f64; 2],
     pub blade_height_min_m: f64,
     pub span_spacing_m: f64,
-    /// The `openfoam` span cap the build applied (order 067 §3).
+    /// The `openfoam` span cap the build applied (D73).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub span_cap: Option<stack::SpanCap>,
     pub counts: stack::StackCounts,

@@ -1,4 +1,4 @@
-"""D59 `independent_native_mesh`: the writer, the scorer's rerun (container faked), the verdict and the shadow wiring."""
+"""D59 `independent_native_mesh`: the writer, the scorer's rerun (container faked) and the verdict."""
 
 import hashlib
 import json
@@ -8,10 +8,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from opencad.truth import evidence, native_mesh, policy
+from opencad.truth import native_mesh
 
-ROOT = Path(__file__).resolve().parents[1]
-POLICY = ROOT / "cfd" / "validation-policy.yaml"
 GIB = 1 << 30
 PERIODIC = "( periodic1, periodic2, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0, 0.0575, 0 )"
 SU2_OK = "All volume elements are correctly oriented.\nMatched 3 points with a max distance of: 1.2e-17.\nExit Success (SU2_CFD)\n"
@@ -277,63 +275,12 @@ def test_an_unfinished_solve_is_refused(tmp_path):
         native_mesh.record(solve)
 
 
-def _card(**row):
-    return {"case": "rotor-37", "arm": "supplied-cad", "backend": "build123d", "verdict": "FAIL",
-            "checks": [{"required": True, "ok": True}],
-            "performance": [{"id": "efficiencyPeak", "quantity": "isentropic_efficiency", "required": True, "status": "scored",
-                             "resolved": True, "simulation": "rotorRans", "case": "peak", "prediction": 0.879,
-                             "reference": 0.879, "u_meas": 0.005, **row}]}
-
-
-@pytest.mark.parametrize("generator", ["opengrid", "gmsh"])
-def test_the_shadow_lists_independent_native_mesh_only_when_its_evidence_is_false(tmp_path, generator):
-    results = tmp_path / "results"
-    _su2_level(results / "sim" / "rotorRans" / "level-1", generator=generator)
-    _su2_level(results / "sim" / "rotorRans" / "level-0.8", nelem=3)
-    card = _card()
-    runner = FakeRunner()
-    assembled = evidence.assemble(card, results, docs=tmp_path / "docs", repo=tmp_path, runner=runner,
-                                  scratch=tmp_path / "scratch", machine=64 * GIB)
-    key = assembled["keys"]["independent_native_mesh"]
-    assert key["value"] is (generator == "opengrid") and len(assembled["native_mesh"]) == 2 and len(runner.calls) == 2
-    card_path = tmp_path / "card.json"
-    card_path.write_text(json.dumps(card))
-    out = policy.write_shadow(card_path, POLICY, tmp_path / "shadow.json", evidence.flags(assembled),
-                              evidence_record={"keys": assembled["keys"]})
-    shadow = json.loads(out.read_text())
-    assert ("independent_native_mesh" in shadow["confidence_release"]["blockers"]) is (generator != "opengrid")
-    assert shadow["evidence"]["keys"]["independent_native_mesh"]["producer"].startswith("opencad.truth.native_mesh")
-    assert {"independent_solver_converged", "method_freeze_hash", "untouched_benchmark_after_freeze"} <= set(
-        shadow["confidence_release"]["blockers"])
-    assert assembled["keys"]["independent_solver_converged"]["reason"] == "no_producer"
-    if generator != "opengrid":
-        assert key["reason"] == "not_opengrid" and list(key["detail"]) == ["sim/rotorRans/level-1/peak"]
-
-
 def test_one_rerun_serves_every_solve_of_the_same_mesh(tmp_path):
     level = tmp_path / "results" / "sim" / "rotorRans" / "level-1"
     _su2_level(level)
-    other = level / "nearstall"
-    shutil.copytree(level / "peak", other)
-    runner = FakeRunner()
-    card = _card()
-    card["performance"].append({**card["performance"][0], "id": "efficiencyStall", "case": "nearstall"})
-    assembled = evidence.assemble(card, tmp_path / "results", docs=tmp_path, repo=tmp_path, runner=runner,
-                                  scratch=tmp_path / "s", machine=64 * GIB)
-    assert assembled["keys"]["independent_native_mesh"]["value"] and len(runner.calls) == 1
-    assert assembled["native_mesh"][1]["rerun"]["reused_from"] == assembled["native_mesh"][0]["solve_dir"]
-
-
-def test_release_key_producers_read_status_not_reference_values(tmp_path):
-    held = evidence.required_resolved(_card(status="unresolved", resolved=False))
-    assert not held["value"] and held["detail"] == ["efficiencyPeak: unresolved"]
-    assert evidence.required_resolved(_card())["value"]
-    assert evidence.measurement_operator(tmp_path)["reason"] == "no_operator_record"
-    assert evidence.method_freeze(tmp_path, tmp_path)["reason"] == "no_freeze"
-    docs = tmp_path / "docs"
-    docs.mkdir()
-    (docs / "method-freeze.json").write_text(json.dumps({"frozen": False, "blockers": ["policy_adopted"]}))
-    (docs / "holdout-registry.yaml").write_text("benchmarks:\n  rotor-67: {status: quarantined}\n")
-    assert evidence.method_freeze(docs, tmp_path)["reason"] == "not_frozen"
-    held = evidence.untouched_benchmark(docs, tmp_path)
-    assert not held["value"] and held["detail"] == {"rotor-67": "quarantined"}
+    shutil.copytree(level / "peak", level / "nearstall")
+    runner, cache = FakeRunner(), {}
+    first = native_mesh.evidence(level / "peak", cache=cache, runner=runner, scratch=tmp_path / "s", machine=64 * GIB)
+    second = native_mesh.evidence(level / "nearstall", cache=cache, runner=runner, scratch=tmp_path / "s", machine=64 * GIB)
+    assert first["independent_native_mesh"] and second["independent_native_mesh"] and len(runner.calls) == 1
+    assert second["rerun"]["reused_from"] == first["solve_dir"]

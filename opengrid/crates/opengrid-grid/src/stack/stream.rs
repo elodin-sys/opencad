@@ -1,5 +1,5 @@
 //! Stream surfaces of revolution, their conformal `(m′, θ)` planes and the blade section on each
-//! (`algorithm-3d.md` §1, §2).
+//! (ARCHITECTURE.md §7.3).
 
 use std::f64::consts::PI;
 use std::sync::Arc;

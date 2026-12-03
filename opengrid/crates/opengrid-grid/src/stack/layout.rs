@@ -1,4 +1,4 @@
-//! The span-consistent envelope layout of a row (`algorithm-3d.md` §4), planned in one pass:
+//! The span-consistent envelope layout of a row (ARCHITECTURE.md §7.3), planned in one pass:
 //! every control span's wall, corner frame and marks are evaluated once, and a change of the first
 //! layer re-plans only what depends on it (the probe rings and passage counts).
 

@@ -40,8 +40,8 @@ def config(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
             {
                 "id": "map-calibration",
                 "version": 1,
-                "status": "frozen-for-development",
-                "frozen_at": "2026-11-15",
+                "status": "development",
+                "issued": "2026-11-15",
                 "scope": "compressor-map fixture",
                 "method_identity": {
                     "image": f"{IMAGE}@{DIGEST}",

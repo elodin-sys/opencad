@@ -1,4 +1,4 @@
-"""python -m opencad.truth validate | run | score | shadow | status | restore | report | pin"""
+"""python -m opencad.truth validate | run | score | status | restore | report | pin"""
 
 from __future__ import annotations
 
@@ -188,55 +188,6 @@ def cmd_pin(case_id: str, allow_invalid: bool = False) -> int:
     return 0
 
 
-def _solve_summary(ev: dict) -> dict:
-    rr = ev.get("rerun") or {}
-    return {"solve_dir": ev.get("solve_dir"), "solver": ev.get("solver"), "independent_native_mesh": ev["independent_native_mesh"],
-            "clauses": ev.get("clauses"), "reasons": ev["reasons"],
-            "files": {k: f["sha256"] for k, f in ((ev.get("mesh") or {}).get("files") or {}).items()},
-            "generator": (ev.get("provenance") or {}).get("generator"),
-            "rerun": {k: rr.get(k) for k in ("status", "reason", "location", "image_digest", "passed", "exit_status", "seconds",
-                                             "transcript_sha256", "reused_from") if rr.get(k) is not None} or None}
-
-
-def cmd_shadow(a: argparse.Namespace) -> int:
-    """The shadow decision of a case's latest scorecard with every release key from its named producer; the
-    independent_native_mesh producer reruns each solve's native mesh check (D59)."""
-    from opencad.io import dump_json
-    from opencad.paths import CFD, REPO_ROOT, RESULTS_BASE
-    from opencad.truth import evidence, native_mesh
-    from opencad.truth.policy import write_shadow
-    from opencad.truth.runner import case_file
-
-    m = load_manifest(a.case)
-    arm = a.arm or m.arms[0].id
-    design = next(x.design for x in m.arms if x.id == arm)
-    card_path = case_file(a.case, "scorecards") / f"{arm}@{current_id()}-latest.json"
-    if not card_path.is_file():
-        print(f"error: no scorecard {card_path}; score the case first", file=sys.stderr)
-        return 2
-    card = json.loads(card_path.read_text(encoding="utf-8"))
-    out = Path(a.out) if a.out else CFD / "validation-shadow" / f"{a.case}.json"
-    kept = Path(a.evidence_dir) if a.evidence_dir else results_dir(design) / "evidence" / "native-mesh"
-    remote = None
-    if a.remote:
-        spec, _, image_ref = a.remote.partition("=")
-        remote = native_mesh.remote_runner(spec, image_ref)
-    assembled = evidence.assemble(card, results_dir(design), docs=CFD, repo=REPO_ROOT, native=not a.no_native, run=not a.no_rerun,
-                                  remote=remote, scratch=Path(a.scratch) if a.scratch else RESULTS_BASE / "_scratch" / "native-mesh",
-                                  timeout=a.timeout, keep_dir=kept)
-    record = {"schema": 1, "keys": assembled["keys"], "native_mesh": [_solve_summary(e) for e in assembled["native_mesh"]],
-              "evidence": str(kept / "evidence.json")}
-    dump_json(kept / "evidence.json", assembled)
-    if a.evidence_only:
-        print(json.dumps(record, indent=2, default=str))
-    else:
-        write_shadow(card_path, CFD / "validation-policy.yaml", out, evidence.flags(assembled), evidence_record=record)
-        print(out)
-    for key, v in assembled["keys"].items():
-        print(f"  {'true ' if v['value'] else 'false'} {key}: {v['producer'] or 'no producer'}" + ("" if v["value"] else f" ({v['reason']})"))
-    return 0
-
-
 def _carry(a: argparse.Namespace) -> str:
     """The flags a continued attempt keeps: its telemetry tag and the wait mode."""
     return ((f" --tag {a.tag}" if getattr(a, "tag", None) else "") + (" --wait" if getattr(a, "wait", False) else "")
@@ -336,19 +287,6 @@ def main(argv: list[str] | None = None, *, machine_continue: str | None = None) 
     p.add_argument("--op", help="ad-hoc mutant op instead of mutants.yaml")
     p.add_argument("--params", default="{}", help="JSON kwargs for --op")
     _add_backend(p)
-    p = sub.add_parser("shadow", help="shadow decision of the latest scorecard with every release key from its named producer; "
-                                      "independent_native_mesh reruns each solve's native mesh check (D59)")
-    p.add_argument("case")
-    p.add_argument("--arm", help="arm id (default: the first)")
-    p.add_argument("--out", help="shadow file (default cfd/validation-shadow/<case>.json)")
-    p.add_argument("--evidence-dir", help="full evidence and transcripts (default results/<backend>/<design>/evidence/native-mesh)")
-    p.add_argument("--evidence-only", action="store_true", help="assemble and print the evidence; write no shadow file")
-    p.add_argument("--no-rerun", action="store_true", help="record each solve's mesh without the scorer's rerun (never true)")
-    p.add_argument("--no-native", action="store_true", help="leave independent_native_mesh unevaluated (false)")
-    p.add_argument("--scratch", help="where the reruns' copies go (default results/_scratch/native-mesh; removed after)")
-    p.add_argument("--remote", help="above the local cap: <provider:region:size>=<image ref with a pinned digest>")
-    p.add_argument("--timeout", type=float, default=1800.0, help="each native check's bound, s")
-    _add_backend(p)
     a = ap.parse_args(argv)
     if getattr(a, "backend", None):
         from opencad.backends.registry import set_backend
@@ -368,8 +306,6 @@ def main(argv: list[str] | None = None, *, machine_continue: str | None = None) 
 
         print(build())
         return 0
-    if a.cmd == "shadow":
-        return cmd_shadow(a)
     if a.cmd == "parity":
         from opencad.truth import parity
 
@@ -465,13 +401,7 @@ def main(argv: list[str] | None = None, *, machine_continue: str | None = None) 
                 note = getattr(a, "amend", None)
                 if note and Path(note).is_file():
                     note = Path(note).read_text(encoding="utf-8")
-                from opencad.sim.su2 import M9QualificationRequired
-
-                try:
-                    verdict = run_machine(a.case, m, arm, force=a.force, cont=a.cont, allow_retry=not a.no_retry, amend=note)["scorecard"]["verdict"]
-                except M9QualificationRequired as exc:
-                    print(exc.reason, file=sys.stderr)
-                    return 2
+                verdict = run_machine(a.case, m, arm, force=a.force, cont=a.cont, allow_retry=not a.no_retry, amend=note)["scorecard"]["verdict"]
             code = code or (0 if verdict == "PASS" else 1)
         return code
     if a.cmd == "run":

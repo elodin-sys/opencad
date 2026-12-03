@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Frozen reference for the bearing-housing fast regression case (build123d; evaluator-only geometry).
+"""Pinned reference for the bearing-housing fast regression case (build123d; evaluator-only geometry).
 
 Source: build123d `examples/cast_bearing_unit.py` at dev commit cdaf1caa4c72436ebfe0907e1fb05e246d568cbc (2025-05-25),
 Copyright 2025 Gumyr, Apache-2.0. `build()` below is the upstream modelling block verbatim; only the viewer call

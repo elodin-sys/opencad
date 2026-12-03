@@ -1,4 +1,4 @@
-//! A machine's composed meshes (M7, D69): each row's replicated passage as a zone named by
+//! A machine's composed meshes (D69): each row's replicated passage as a zone named by
 //! opencad's `su2.zone_markers`, written as one SU2 multizone file with its mixing-plane dry run,
 //! or assembled into one OpenFOAM region whose row interfaces are `cyclicAMI noOrdering` pairs,
 //! with a cell zone per rotating row.

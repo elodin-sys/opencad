@@ -19,7 +19,7 @@ A gear set and a turbine share that build. The contract decides which evidence t
 
 ![Building an OpenCAD assembly: the gear set and the turbine share the part pipeline, then follow motion or flow](docs/diagrams/build-activity.svg)
 
-For a slow or failing turbomachinery simulation, start with the [short failure reproductions](opengrid/docs/failure-reproductions.md). They use saved solver measurements to show which failure to reproduce, which comparison already passes, and when a full validation run is justified.
+The turbomachinery CFD stack (OpenGrid meshes on a patched SU2 8.5) is proven up to a point: what it has shown, what is still open, and how the next campaign should qualify changes are in [Future CFD campaign](ARCHITECTURE.md#future-cfd-campaign).
 
 ```
 /initialize-cad <name> "<intent>" @docs @drawings @tables @reference.stl   # says part or assembly, drafts, runs the blockouts
@@ -59,8 +59,8 @@ python -m opencad preflight --backend cadquery  # or build123d / freecad / prism
    as a work order (exit 75 + a `NEXT {...}` line) that the orchestrating agent runs with a
    `cad-worker` Task before re-running `drive`. New Tasks inherit the coordinator's model and reasoning effort by default.
 3. Review `results/<backend>/my-plate/report.html`, the gate table in `gate_feedback.json`, the source in
-   `parts/<backend>/my-plate/`, and the STEP/STL/GLB plus `properties.json`, `faces.json`,
-   `provenance.json` in `results/<backend>/my-plate/handoff/`.
+   `parts/<backend>/my-plate/`, and the interactive `viewer.html` beside the STEP/STL/GLB and sidecars
+   in `results/<backend>/my-plate/handoff/`.
 
 Headless equivalents: `python -m opencad stage-bundle | draft | check-bundle | publish |
 blockout | drive | run | next | telemetry | <stage>`. `python -m opencad --help`.
@@ -77,20 +77,32 @@ blockout | drive | run | next | telemetry | <stage>`. `python -m opencad --help`
    the report.
 3. Once reporting finishes, open `results/<backend>/my-mixer/report.html`, the animated viewer `handoff/assembly.html`, and `package/`. The report stage writes the handoff after simulation and gate checks. If a run stops during simulation, its verified CAD can already exist before the viewer is published. [Handoff writer](src/opencad/assembly/report.py#L94)
 
+## Design gallery
+
+For each new or corrected handoff, `/create-cad` rebuilds the local gallery and returns the selected backend's review
+page with its GLB viewer, gate results and downloads. To refresh an existing design from the repository root, run
+`.venv/bin/python -m opencad.site build --out _site --require-review <name> <backend>`. The gallery card leads to
+`_site/d/<name>/<backend>/index.html` through the backend tabs. To preview the interactive pages locally, serve
+`_site` with `python -m http.server --bind 127.0.0.1 --directory _site`. GitHub Pages deploys the versioned inputs
+from `main`. [Handoff and gallery procedure](.cursor/skills/create-cad/SKILL.md#refresh-the-design-gallery) · [Deployment workflow](.github/workflows/deploy-site.yml)
+
 ## Validation corpus
 
-`truth/cases/` holds the pinned validation corpus: the NASA/Driver–Seegmiller
+`truth/cases/` holds the pinned validation corpus. Part cases: the NASA/Driver–Seegmiller
 backward-facing-step flow passage (class C, text), the NIST AM Bench AMB2022-01 bridge
 (class B; drawing-only and mesh-input), the SPLEEN C1 turbine blade (class B, table and
 notes, plus a v1 `not_matching` CAD), the chiral-keyplate (class D, calibration), the NASA
-TMR axisymmetric transonic bump (class C, inch-native text and surface points; first
-revolve), and the improvement-campaign ladder: the NIST additive-manufacturing test
-artifact (class B, 69 feature observables), the Prusa MINI extruder front (class B,
-functional interfaces, plus a change-request case), the Raspberry Pi 5 two-piece enclosure
-(class C, design to requirements, three change-request cases and an infeasible request),
-the Voron Stealthburner duct (class B, interior passages and wall thickness), a spur-gear
-pair (class C, tooth counts, involute profile and a meshing sweep), and five held-out Fusion
-360 Gallery joint sets (reconstruction and assembly tasks). `python -m opencad.truth validate`
+TMR axisymmetric transonic bump (class C, inch-native text and surface points), the NIST
+additive-manufacturing test artifact (class B, 69 feature observables), the Prusa MINI
+extruder front (class B, functional interfaces, plus a change-request case), the Raspberry
+Pi 5 two-piece enclosure (class C, design to requirements, three change-request cases and an
+infeasible request), the Voron Stealthburner duct (class B, interior passages and wall
+thickness), the fast-regression pair (bearing housing, enclosure base), a spur-gear pair
+(class C, tooth counts, involute profile and a meshing sweep), and five held-out Fusion 360
+Gallery joint sets (reconstruction and assembly tasks). Machine cases: mechanisms scored
+against analytical references (gear trains, planetary set, four-bar, crank-slider, rack and
+pinion) and machines scored against measurements (fans, pumps, a journal bearing, a disc
+brake, a Stirling engine, and the LS-89, Rotor 37 and Stage 35 turbomachinery cases). `python -m opencad.truth validate`
 checks pins and leakage; `run` sequesters truth, drives the two skills headlessly through
 worker turns (`--continue` after each handback), restores, scores; `ecr` does the same for a change request on a passing design;
 `assemble` runs a held-out Fusion 360 assembly task, placing supplied parts (not the machine pipeline above; `assembly-check` is its local critic; every scored

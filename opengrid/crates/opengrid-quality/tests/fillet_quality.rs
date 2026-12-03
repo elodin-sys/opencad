@@ -1,4 +1,4 @@
-//! The quality of a ring a declared fillet thickened (FR-13, order 067 §6): the analytic annular
+//! The quality of a ring a declared fillet thickened (FR-13, D106): the analytic annular
 //! sector with a hub fillet between its planned ring and R3's cap, planned, built and audited under
 //! each profile, holds every hard gate the plain sector holds.
 

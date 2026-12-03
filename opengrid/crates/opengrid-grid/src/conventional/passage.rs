@@ -1,4 +1,4 @@
-//! Passage array: counts, crossing columns and the TFI initial grid (order-028 §6, §7).
+//! Passage array: counts, crossing columns and the TFI initial grid (ARCHITECTURE.md §7.2).
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

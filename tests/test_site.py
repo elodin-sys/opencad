@@ -3,6 +3,7 @@
 import html
 import json
 import re
+import subprocess
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -265,11 +266,36 @@ def repo(tmp_path):
     return root
 
 
+def test_required_backend_review_keeps_last_gallery_on_failure(repo, tmp_path):
+    from opencad.site.build import MARKER, SiteBuildError, build_site
+
+    out = tmp_path / "gallery"
+    out.mkdir()
+    (out / MARKER).touch()
+    (out / "index.html").write_text("previous gallery")
+    args = {"jobs": 1, "cache": tmp_path / "cache"}
+    with pytest.raises(SiteBuildError, match="no public review for bracket/freecad"):
+        build_site(repo, out, require_review=("bracket", "freecad"), **args)
+    # A Git LFS pointer has the expected filename, but cannot load in the viewer.
+    model = repo / "results/build123d/bracket/handoff/bracket.glb"
+    model.write_text("version https://git-lfs.github.com/spec/v1\n")
+    with pytest.raises(SiteBuildError, match="invalid handoff GLB"):
+        build_site(repo, out, require_review=("bracket", "build123d"), **args)
+    model.unlink()
+    with pytest.raises(SiteBuildError, match="no handoff GLB"):
+        build_site(repo, out, require_review=("bracket", "build123d"), **args)
+    # A broken machine viewer detected at the final link check also preserves the previous site.
+    (repo / "results/build123d/rig/handoff/assembly-clips.glb").unlink()
+    with pytest.raises(SiteBuildError, match="broken links"):
+        build_site(repo, out, require_review=("bracket", "zoo"), **args)
+    assert (out / "index.html").read_text() == "previous gallery"
+
+
 def test_build_publishes_sections_viewers_downloads_and_backend_tabs(repo, tmp_path):
     from opencad.site.build import build_site, check_links
 
     out = tmp_path / "site"
-    designs = build_site(repo, out, cache=tmp_path / "cache", jobs=1)
+    designs = build_site(repo, out, cache=tmp_path / "cache", jobs=1, require_review=("bracket", "build123d"))
     assert {(d.name, d.section) for d in designs} == {
         ("rig", "machine"),
         ("bracket", "part"),
@@ -365,26 +391,6 @@ def _table_rows(page: str) -> list[list[str]]:
 def test_validation_pages_publish_scores_envelope_and_series(repo, tmp_path):
     from opencad.site.build import build_site, check_links, discover_validation
 
-    shadow_dir = repo / "cfd" / "validation-shadow"
-    shadow_dir.mkdir(parents=True)
-    (shadow_dir / "validation-case.json").write_text(
-        json.dumps(
-            {
-                "case": "validation-case",
-                "arm": "experiment",
-                "backend": "build123d",
-                "legacy_verdict": "INCOMPLETE",
-                "shadow_decision": "HOLD",
-                "official": False,
-                "policy": {"id": "cfd-evidence-v1", "version": 1, "status": "shadow"},
-                "performance": [
-                    {"id": "pressure", "required": True, "decision": "PASS", "reason": "contained"},
-                    {"id": "torque", "required": True, "decision": "HOLD", "reason": "unresolved"},
-                ],
-                "confidence_release": {"ok": False, "blockers": ["independent_solver_converged"]},
-            }
-        )
-    )
     validation = discover_validation(repo)
     assert [case["id"] for case in validation["cases"]] == ["validation-case"]
     case = validation["cases"][0]
@@ -467,8 +473,6 @@ def test_validation_pages_publish_scores_envelope_and_series(repo, tmp_path):
     assert len(band.get("points").split()) == 6
     assert len([node for node in svg.iter() if node.get("class") == "reference-error"]) >= 3
     assert "m/s" in " ".join(svg.itertext())
-    assert "Prospective policy shadow" in detail and "cfd-evidence-v1" in detail
-    assert "official legacy verdict remains" in detail and "independent_solver_converged" in detail
     assert check_links(out) == []
 
 
@@ -579,3 +583,19 @@ def test_the_output_must_be_a_previous_build_or_empty(repo, tmp_path):
     with pytest.raises(SiteBuildError, match="contains the repository"):
         build_site(repo, repo.parent, cache=tmp_path / "cache", jobs=1)
     assert (out / "keep.txt").exists()
+
+
+def test_local_discovery_respects_git_visibility_and_includes_new_handoffs(repo):
+    from opencad.site.build import discover
+
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    (repo / ".gitignore").write_text("private-*\n/results/zoo/bracket/\n/designs/plate/\n")
+    private = "private-new-variant"
+    (repo / "designs" / private).mkdir()
+    (repo / "designs" / private / "contract.yaml").write_text("intent: Private design")
+    # An ignored verdict must be skipped before the site attempts to parse it.
+    (_result(repo, "build123d", private) / "gate_feedback.json").write_text("invalid JSON")
+
+    designs = {d.name: d for d in discover(repo, {})}
+    assert set(designs) == {"rig", "bracket", "validation-fan"}
+    assert set(designs["bracket"].results) == {"build123d"}

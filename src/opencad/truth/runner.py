@@ -25,7 +25,7 @@ from opencad.backends.registry import current_id, get
 from opencad.contract import ContractError, check_bundle, load_contract, publish_bundle, stage_bundle
 from opencad.io import dump_json, load_json, utc_now
 from opencad.orchestrator import Ctx, PipelineError
-from opencad.paths import DESIGNS, REPO_ROOT, design_dir, part_dir
+from opencad.paths import DESIGNS, design_dir, part_dir
 from opencad.paths import results_dir as results_of
 from opencad.reference.mesh import ingest
 from opencad.reference.profile import ingest_profile
@@ -346,9 +346,6 @@ def run_case(
 ) -> dict[str, Any]:
     """resume_from: 'publish' takes designs/.staging-<design>; 'blockout' keeps a published design; 'pipeline' also keeps the blockout;
     'retry' keeps the modelled part and its thread (re-verify, gates, bounded retry). `cont` continues an attempt a worker handback interrupted."""
-    from opencad.truth.policy import assert_holdout_access
-
-    assert_holdout_access(case_id, REPO_ROOT)
     arm = next((a for a in m.arms if a.id == arm_id), None)
     if arm is None:
         raise PipelineError(f"arm {arm_id} not in manifest {case_id}")

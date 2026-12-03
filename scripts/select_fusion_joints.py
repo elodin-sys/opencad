@@ -1,7 +1,7 @@
 #!/usr/bin/env python
-"""Preselect held-out Fusion 360 Gallery joint sets (Phase 6) and stage their files.
+"""Preselect held-out Fusion 360 Gallery joint sets and stage their files.
 
-Seeded, criteria-based, decided before the pipeline is frozen: single RevoluteJointType joint between
+Seeded and criteria-based, decided before any pipeline work on these cases: single RevoluteJointType joint between
 two cylindrical (non-planar) faces, both bodies' OBJ meshes watertight, both STEPs read as one solid,
 sizes between 10 and 250 mm after the cm -> mm scale, modest face counts. Writes
 truth/cases/_fusion360-selection.yaml and stages STEP/OBJ/JSON under ~/.cache/opencad/downloads/fusion360/selected/.

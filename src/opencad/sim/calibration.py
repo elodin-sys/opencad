@@ -42,7 +42,7 @@ class Calibration(Strict):
     id: str
     version: int
     status: str
-    frozen_at: str
+    issued: str
     scope: str
     supersedes: dict[str, Any] | None = None
     method_identity: dict[str, Any]

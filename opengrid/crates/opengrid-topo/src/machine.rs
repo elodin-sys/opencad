@@ -1,4 +1,4 @@
-//! The machine specification (FR-2, M7, D69): blade rows composed into a machine, one passage per
+//! The machine specification (FR-2, D69): blade rows composed into a machine, one passage per
 //! row (pitch-changing), a common sector or the full annulus, joined by patch pairs on axial
 //! station planes. The machine's kind follows from each row's passages and blade count; rotation
 //! comes from each row's `BladeRowSpec`, and the profile (which selects the writer) and endwall
