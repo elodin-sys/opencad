@@ -125,6 +125,9 @@ pub enum Gate {
     /// Largest geometric interior corner angle on each moving physical-wall patch, at most 150°
     /// inclusive. Motion comes from sealed row/spec ownership; stationary walls remain reported.
     MovingWallCornerAngle,
+    /// Smallest ratio of a moving-wall first cell's shortest edge to its as-built wall-normal
+    /// height, at least 0.037 inclusive (row audit). Motion as for the corner angle.
+    MovingWallShortEdge,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -145,7 +148,10 @@ impl Gate {
             Self::Su2HexahedronPositive | Self::Su2HexahedronUndistorted => {
                 matches!(kind, AuditKind::PolyMesh | AuditKind::Row)
             }
-            Self::WallFidelityNode | Self::WallFidelityChordal | Self::MovingWallCornerAngle => {
+            Self::WallFidelityNode
+            | Self::WallFidelityChordal
+            | Self::MovingWallCornerAngle
+            | Self::MovingWallShortEdge => {
                 matches!(kind, AuditKind::Row)
             }
             Self::AmiCoverage => matches!(kind, AuditKind::PolyMesh),
@@ -232,7 +238,10 @@ pub const OPENFOAM: ProfileDefinition = ProfileDefinition {
         (Gate::PatchOwnership, GateRole::Hard),
         (Gate::WallFidelityNode, GateRole::Hard),
         (Gate::WallFidelityChordal, GateRole::Hard),
-        (Gate::MovingWallCornerAngle, GateRole::Hard),
+        // Reported, not hard: the cold tip behind both is a node-centred solver's (§5.3); a
+        // cell-centred OpenFOAM solve kept the failing Stage 35 mesh warm.
+        (Gate::MovingWallShortEdge, GateRole::Reported),
+        (Gate::MovingWallCornerAngle, GateRole::Reported),
         (Gate::NonOrthogonality, GateRole::Reported),
         (Gate::FaceConcavity, GateRole::Reported),
         (Gate::FaceFlatness, GateRole::Reported),
@@ -258,7 +267,9 @@ pub const SU2: ProfileDefinition = ProfileDefinition {
         (Gate::PatchOwnership, GateRole::Hard),
         (Gate::WallFidelityNode, GateRole::Hard),
         (Gate::WallFidelityChordal, GateRole::Hard),
-        (Gate::MovingWallCornerAngle, GateRole::Hard),
+        (Gate::MovingWallShortEdge, GateRole::Hard),
+        // Reported: meshes with 173° moving-wall corners start; the short edge carries the cold tip (§5.3).
+        (Gate::MovingWallCornerAngle, GateRole::Reported),
         (Gate::CellDeterminant, GateRole::Reported),
         (Gate::InterpolationWeight, GateRole::Reported),
         (Gate::Skewness, GateRole::Reported),

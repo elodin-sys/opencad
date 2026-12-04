@@ -55,8 +55,10 @@ pub use sets::{MemberCell, SetMember, SetRecord, WORST_MEMBERS};
 pub use summary::quality_summary;
 pub use wall::{
     FacetSagittaBasis, FacetSagittaRatio, FacetSagittaReport, MOVING_WALL_CORNER_ANGLE_LIMIT_DEG,
-    WallCornerAngleReport, WallCornerLocation, WallPatchCornerAngle, WorstWallCorner,
-    moving_wall_corner_gate, wall_corner_angles,
+    MOVING_WALL_SHORT_EDGE_RATIO_MIN, WallCornerAngleReport, WallCornerLocation,
+    WallPatchCornerAngle, WallPatchShortEdge, WallShortEdgeReport, WallShortEdgeSite,
+    WorstWallCorner, WorstWallShortEdge, moving_wall_corner_gate, moving_wall_short_edge_gate,
+    wall_corner_angles, wall_short_edge_ratios,
 };
 
 use aspect::refusal_message;
@@ -729,7 +731,8 @@ fn shared_gate(
         | Gate::AmiCoverage
         | Gate::WallFidelityNode
         | Gate::WallFidelityChordal
-        | Gate::MovingWallCornerAngle => return None,
+        | Gate::MovingWallCornerAngle
+        | Gate::MovingWallShortEdge => return None,
     })
 }
 

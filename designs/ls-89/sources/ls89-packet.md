@@ -36,14 +36,16 @@ transonic linear turbine guide vane cascade") and ASME 90-GT-358. Test condition
 | MUR43 | 1.435 | 420.0 | 0.9040 (0.63000 p01) | 0.840 | 1.0e6 | 1.0 | adiabatic (velocity-distribution blade) |
 | MUR47 | 1.596 | 420.0 | 0.8236 (0.51602 p01) | 1.020 | 1.0e6 | 1.0 | adiabatic (velocity-distribution blade) |
 | MUR235 | 1.828 | 413.3 | 1.049 | 0.927 | 1.15e6 | 6.0 | isothermal at 301.15 K (the heat-transfer blade) |
+| MUR129 | 1.849 | 409.2 | 1.165 | 0.840 | 1.135e6 | 0.8 | isothermal at 297.75 K (the heat-transfer blade) |
 
 Re2 is based on the chord and the isentropic exit conditions. The exit static pressures of MUR43 and MUR47 follow from their
-isentropic exit Mach numbers; MUR235's was measured. The facility's natural free-stream turbulence is about 1 %; TN 174 did
-not vary it for the velocity distributions (MUR43, MUR47), while MUR235 used the turbulence grid (6 %). During a test the blade wall stays near its initial temperature
-(301.15 K for MUR235) while the gas is near 413 K.
+isentropic exit Mach numbers; MUR235's and MUR129's were measured. The facility's natural free-stream turbulence is about 1 %; TN 174 did
+not vary it for the velocity distributions (MUR43, MUR47), while MUR235 used the turbulence grid (6 %); MUR129 ran without it
+(0.8 %). During a test the blade wall stays near its initial temperature (301.15 K for MUR235, 297.75 K for MUR129) while the
+gas is near 410 K.
 
 ## What to predict
 
-The blade isentropic Mach number distribution at MUR43 and at MUR47, and the heat-transfer coefficient distribution at MUR235,
-each as a series against the signed surface distance from the leading edge in mm (positive along the suction side, negative
+The blade isentropic Mach number distribution at MUR43 and at MUR47, and the heat-transfer coefficient distributions at MUR235
+and MUR129, each as a series against the signed surface distance from the leading edge in mm (positive along the suction side, negative
 along the pressure side), from a compressible RANS analysis of one periodic passage.

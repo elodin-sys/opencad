@@ -484,7 +484,11 @@ Machine truth cases (`manifest.yaml kind: machine`, `src/opencad/truth/machine.p
 stages the arm's inputs as the draft request (the scored observable ids, not their values, go into the draft brief), drives
 the assembly, then scores the assembled handoff STEP with the ordinary observables and the simulations with `performance:`
 references (`truth/performance.py`: z = |pred - ref| / sqrt(u_meas^2 + u_num^2 + u_input^2) <= z_max, or an absolute tolerance
-for exact references; series by RMS z). A prediction its ladder does not resolve is `unresolved`: its z is reported, it neither passes
+for exact references; series by RMS z). u_meas and u_input are each a stated scalar (`uncertainty`, `u_input`) and an
+optional per-point model (`u_meas_model`, `u_input_model`: `absolute`, `relative` to each reference value, or `isentropic_mach`
+from a relative pressure-ratio uncertainty through the full isentropic relation, finite at stagnation; each with a required
+`source`), combined in quadrature; operating-point uncertainty enters as u_input in the observable's units, never as a fitted
+input. A prediction its ladder does not resolve is `unresolved`: its z is reported, it neither passes
 nor fails, so a wide u_numerical never buys a pass. Evidence classes: A experimental, N numerical reference, C analytic, X extension
 (never scored). Verdicts PASS / FAIL / INCOMPLETE (a required prediction's solver was unavailable or its ladder left it unresolved);
 scorecards count required predictions by split and name each row's solver and model. `truth report` aggregates every machine
@@ -518,9 +522,14 @@ Official scorecards stay as measured; this section does not relabel a row PASS.
   `VAN_ALBADA_EDGE` is the pipeline result (GCI 1.49% against 5%).
   Disagreement with a laminar leading-edge measurement is an accepted
   fully turbulent SST limitation.
-- **LS-89 blade-Mach stations.** The engineering check is
-  `max(5% of local Mach, 0.005 Mach)`. Isolated nonmonotone knots may leave
-  the three-level GCI ill-conditioned; that report is kept and is not a gate.
+- **Series stations (official rule since 2026-12-04).** A curve station whose
+  three-level study fails still counts as resolved when its two finest levels
+  agree within `max(refinement_tolerance x |fine|, floor)`, floor 0.005 for
+  `isentropic_mach` and none otherwise (`sim/series_resolution.py`). Its
+  ill-conditioned or failed local GCI stays reported (`engineering_accepted`)
+  and is not a miss. The interval between adjacent stations passes on the same
+  test at both ends (no sign change of the fine curve, or both ends within the
+  floor); its strict certificate stays reported (`intervals_certified`).
 - **Stage design flow.** A new stage is placed on its own choke curve, so a
   rig mass-flow target on a choked characteristic is not a design point.
   Report flow as a fraction of computed choke, and keep the pressure-bracket
@@ -560,9 +569,12 @@ next campaign designs its own qualification and tooling. This section says where
   and send-buffer fixes, static station temperature output, resuming a steady Giles pressure ramp, opt-in mixing-plane and
   SST-k restart checkpointing, and on-demand FGMRES storage. Features that need a configuration key or environment
   variable are inert by default.
-- **Scored predictions** ([validation envelope](docs/validation-envelope.md)). Geometry checks pass on all three machines
-  (LS-89 2/2, Rotor 37 6/6, Stage 35 8/8). Rotor 37 passes choke mass flow (-0.6 %) and the total-temperature ratio at peak
-  and near stall, each resolved by its mesh ladder.
+- **Scored predictions.** Each machine's latest official scorecard is the record; this document quotes no score from it.
+  [LS-89](truth/cases/ls-89/scorecards/supplied-cad@build123d-latest.json),
+  [Rotor 37](truth/cases/rotor-37/scorecards/supplied-cad@build123d-latest.json),
+  [Stage 35](truth/cases/stage-35/scorecards/supplied-cad@build123d-latest.json),
+  [FAN-01](truth/cases/fan-01/scorecards/supplied-cad@build123d-latest.json). Geometry checks pass on all three
+  turbomachines, and Rotor 37's choke mass flow and total-temperature ratio pass, resolved by their mesh ladders.
 - **Numerics.** The LS-89 heat ladder with `VAN_ALBADA_EDGE` resolves (GCI 1.49 % against 5 %). With the opt-in restart
   checkpoint a two-row Stage 35 restart reproduces the uninterrupted update
   ([coupled restart](docker/su2/hb368/stage35-coupled-restart.md)). On OpenFOAM, BabyJet-T1's torque, power and mass flow
@@ -570,17 +582,19 @@ next campaign designs its own qualification and tooling. This section says where
 
 ### What is open
 
+Verdicts and numbers for the scored rows are in the scorecards linked above; this table says only why each is open.
+
 | Machine | Open item | State on record |
 |---|---|---|
-| Rotor 37 | Peak efficiency | FAIL at -2.1 % (z 2.73), mesh-resolved: a model-form bias, see the conventions above |
-| Rotor 37 | Pressure ratio at peak, near stall and across the span | -2.2 % to -2.6 %, not resolved by the mesh ladder |
+| Rotor 37 | Peak efficiency | Fails, mesh-resolved: a model-form bias, see the conventions above |
+| Rotor 37 | Pressure ratio at peak, near stall and across the span | Low, and not resolved by the mesh ladder |
 | Rotor 37 | Near-casing total temperature | Above the rig band at matched flow with adiabatic walls ([casing model](cfd/rotor37-casing-envelope.md)) |
 | Stage 35 | Every peak prediction | Unresolved; the scorecard is INCOMPLETE |
 | Stage 35 | Near stall | No prediction: the coarse near-stall solve aborts |
-| Stage 35 | Restart robustness | Blade-tip temperatures fall below the 100 K floor within the first updates of a restart (below 0 K on the fine mesh by the sixth); the fine-peak outlet pressure leaves its ±250 Pa band |
+| Stage 35 | Restart robustness | Blade-tip temperatures fall below the 100 K floor within the first updates of a restart (below 0 K on the fine mesh by the sixth); the fine-peak outlet pressure leaves its ±250 Pa band. With the 3 µm first layer (assembly revision 4) a coarse cold start stays above the floor through its first-order rotation ramp, but rotor-tip nodes fall below it within the first 100 second-order updates |
 | Stage 35 | Whole-stage mass balance | +0.58 % against a 0.4 % limit on the restart comparison |
-| LS-89 | Isentropic Mach, MUR43 and MUR47 | FAIL (z 4.2 and 7.8), mesh-resolved: the source and model-form gap in the conventions above |
-| LS-89 | Heat transfer, MUR235 | Unresolved on the scorecard, which predates the resolving ladder |
+| LS-89 | Isentropic Mach, MUR43 and MUR47 | Fails, mesh-resolved: the source and model-form gap in the conventions above |
+| LS-89 | Heat transfer, MUR235 | Unresolved on a scorecard older than the resolving `VAN_ALBADA_EDGE` ladder |
 
 Other known gaps: the LS-89 outlet-tap and Stage 35 two-probe measurement operators are incomplete while their source
 details are unpublished; SU2 8.6 is not qualified for multizone stages; the compressible OpenFOAM cascade pilot does not

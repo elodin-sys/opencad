@@ -164,8 +164,17 @@ def test_positive_curves_which_resolve_at_native_knots_can_fail_between_them():
     assert [r["value"] for r in point] == pytest.approx([1.0, 0.988, 1.0])
     actual = series_study(rows, profiles, **settings)
     assert actual["series_discretisation"]["resolved"] == [True, True]
-    assert actual["series_discretisation"]["intervals_resolved"] == [False]
-    assert actual["resolved"] is False
+    # the oscillation between the knots stays reported, but |fine - medium| <= 0.03 is inside the engineering bound
+    assert actual["series_discretisation"]["intervals_certified"] == [False]
+    assert actual["series_discretisation"]["intervals_resolved"] == [True] and actual["resolved"] is True
+    # a manufactured hidden error well above the bound (fine - medium 0.06 > max(5 % of 1, 0.005)): both knots pass their own
+    # three-level study, the interval certificate fails and the engineering test cannot rescue it
+    hidden = {LABELS[0]: [0.70, 1.54], LABELS[1]: [0.94, 1.06], LABELS[2]: [1.0, 1.0]}
+    for r in rows:
+        r["value"] = sum(hidden[r["label"]]) / 2
+    big = series_study(rows, {k: {"x": [0.0, 1.0], "y": y} for k, y in hidden.items()}, **settings, absolute_floor=0.005)
+    assert big["series_discretisation"]["resolved"] == [True, True]
+    assert big["series_discretisation"]["intervals_resolved"] == [False] and big["resolved"] is False
 
 
 def test_displaced_zero_of_signed_profile_cannot_receive_a_relative_certificate():
@@ -235,7 +244,13 @@ def test_binary64_interpolation_is_checked_around_zero_and_the_actual_convergenc
     assert not study(tap, **settings)["resolved"]
     actual = series_study(rows, profiles, **settings)
     assert all(actual["series_discretisation"]["resolved"])
-    assert not actual["resolved"] and not all(actual["series_discretisation"]["intervals_resolved"])
+    assert not all(actual["series_discretisation"]["intervals_certified"])  # the strict certificate still sees it
+    if kind == "different_zero_anchors":  # a sign change: the engineering test cannot bound the interval
+        assert not actual["resolved"] and not all(actual["series_discretisation"]["intervals_resolved"])
+    else:  # a rounding-level oscillation, far inside the engineering bound
+        assert actual["resolved"]
+        scaled = {**profiles, "middle": {"x": [0.0, 1.0], "y": [0.9, 2 * m]}}  # fine - medium 0.1 at x = 0: far above the bound
+        assert not series_study(rows, scaled, **settings, absolute_floor=0.005)["resolved"]
 
 
 def test_a_small_smooth_healthy_curve_on_an_unequal_measured_ladder_can_be_certified():
@@ -248,3 +263,22 @@ def test_a_small_smooth_healthy_curve_on_an_unequal_measured_ladder_can_be_certi
         row["value"] = float(np.trapezoid(y, [0.0, 0.5, 1.0]))
         profiles[row["label"]] = {"x": [0.0, 0.5, 1.0], "y": y.tolist()}
     assert series_study(rows, profiles, **KW)["resolved"]
+
+
+def test_a_nonmonotone_low_mach_knot_passes_the_absolute_floor_and_is_reported():
+    rows, _ = ladder()
+    stagnation = {"coarse": 0.100, "middle": 0.094, "fine": 0.098}  # nonmonotone: the three-level GCI is ill-conditioned
+    profiles = {}
+    for row in rows:
+        h2 = 0.02 * row["factor"] ** 2  # the rest of the curve converges, so the curve mean stays monotone
+        y = np.array([stagnation[row["label"]], 0.6 + h2, 0.9 + h2])
+        row["value"] = float(np.trapezoid(y, [0.0, 0.5, 1.0]))
+        profiles[row["label"]] = {"x": [0.0, 0.5, 1.0], "y": y.tolist()}
+    strict = series_study(rows, profiles, **KW)  # |0.098 - 0.094| > 2 % of 0.098 and no floor: a miss
+    assert not strict["resolved"] and strict["series_discretisation"]["unresolved_stations"] == 1
+    floored = series_study(rows, profiles, **KW, absolute_floor=0.005)
+    sd = floored["series_discretisation"]
+    assert sd["unresolved_stations"] == 0 and sd["engineering_accepted"] == [True, False, False]
+    assert floored["resolved"] and len(sd["u_discretisation"]) == 3  # the local GCI stays reported beside the acceptance
+    far = {**profiles, "fine": {**profiles["fine"], "y": [0.104, *profiles["fine"]["y"][1:]]}}  # 0.010 apart: beyond the floor
+    assert not series_study(rows, far, **KW, absolute_floor=0.005)["resolved"]

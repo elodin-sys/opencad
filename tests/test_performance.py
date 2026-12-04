@@ -29,6 +29,31 @@ def test_exact_reference_uses_a_tolerance_and_series_use_rms_z(tmp_path):
     assert row["ok"] and row["points"] == 3 and row["z_rms"] == pytest.approx(1.0)
 
 
+def test_stated_per_point_measurement_and_input_uncertainty_models(tmp_path):
+    (tmp_path / "truth").mkdir()
+    (tmp_path / "truth" / "m.csv").write_text("s,M\n0,0.0\n1,0.5\n2,0.9\n", encoding="utf-8")
+    src = {"source": "test"}
+    p = perf(id="mach", quantity="isentropic_mach", unit="-", series="truth/m.csv",
+             u_meas_model={"kind": "isentropic_mach", "value": 0.0035, **src}, u_input_model={"kind": "relative", "value": 0.0115, **src})
+    u = performance.model_u(p.u_meas_model, np.array([0.0, 0.5, 0.9]))
+    assert np.all(np.isfinite(u)) and u[0] > u[1] > u[2] > 0  # finite at stagnation, falling with Mach
+    m = 0.9  # away from stagnation the half spread is the linearised dM = dr/r / (gamma M) (1 + 0.2 M^2)
+    assert u[2] == pytest.approx(0.0035 / (1.4 * m) * (1 + 0.2 * m * m), rel=1e-3)
+    pred = {"status": "ok", "series": {"x": [0, 2], "y": [0.0, 0.9]}}
+    row = performance.check(p, pred, tmp_path)
+    u_in = 0.0115 * np.array([0.0, 0.5, 0.9])
+    z = np.abs(np.array([0.0, 0.45, 0.9]) - np.array([0.0, 0.5, 0.9])) / np.hypot(u, u_in)
+    assert row["z_rms"] == pytest.approx(float(np.sqrt(np.mean(z ** 2))))
+    assert row["u_meas_source"] == "test" and row["u_input_range"][1] == pytest.approx(0.0115 * 0.9)
+    # a scalar value: the stated scalar and the model add in quadrature; absent models leave the old score unchanged
+    q = perf(value=100.0, uncertainty=3.0, u_meas_model={"kind": "relative", "value": 0.04, **src}, u_input_model={"kind": "absolute", "value": 12.0, **src})
+    row = performance.check(q, {"status": "ok", "value": 113.0}, tmp_path)
+    assert row["u_meas"] == pytest.approx(5.0) and row["z"] == pytest.approx(1.0)
+    assert performance.check(perf(value=100.0, u_meas_model={"kind": "relative", "value": 0.05, **src}), {"status": "ok", "value": 110.0}, tmp_path)["z"] == pytest.approx(2.0)
+    with pytest.raises(ValueError):
+        perf(value=1.0, u_meas_model={"kind": "relative", "value": 0.05})  # a model needs its source
+
+
 def test_unavailable_extension_and_missing_predictions():
     un = perf(id="c3diffuser", status="unavailable", note="C3 has no diffuser data")
     ext = perf(id="stress", evidence="X", quantity="max_von_mises")

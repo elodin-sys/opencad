@@ -19,17 +19,18 @@ intent: Analyse the VKI LS89 nozzle guide vane cascade from its supplied CAD. Pl
   (mm, x axial, y pitchwise, z spanwise, the leading edge at the origin) on a fixed joint. Build the fluid
   body of one periodic passage of the 57.5 mm pitch cascade around it, between an inlet plane upstream
   at the free-stream measurement station and an outlet plane downstream of the trailing edge, and name
-  the inlet, the outlet, the two periodic sides and the vane surface as boundaries. Declare the three
-  operating conditions of the packet (MUR43, MUR47, MUR235) with their inlet total pressure and temperature,
-  exit static pressure, turbulence intensity and, for MUR235, the wall temperature; air as an ideal gas.
-  Predict the blade isentropic Mach number distributions at MUR43 and MUR47 and the heat-transfer coefficient
-  distribution at MUR235 as series against the signed surface distance from the leading edge, with a steady
-  compressible RANS analysis (SU2) of one periodic passage on a three-level mesh ladder.
+  the inlet, the outlet, the two periodic sides and the vane surface as boundaries. Declare the four operating
+  conditions of the packet (MUR43, MUR47, MUR235, MUR129) with their inlet total pressure and temperature,
+  exit static pressure, turbulence intensity and, for MUR235 and MUR129, the wall temperature; air as
+  an ideal gas. Predict the blade isentropic Mach number distributions at MUR43 and MUR47 and the heat-transfer
+  coefficient distributions at MUR235 and MUR129 as series against the signed surface distance from the
+  leading edge, with a steady compressible RANS analysis (SU2) of one periodic passage on a three-level
+  mesh ladder.
 inputs:
 - path: inputs/ls89-packet.md
   kind: text
-  sha256: 338114005ee047aa64da09c0aa9e43da4f7e72720749e03332cef5f48ac01650
-  note: vane and cascade geometry, measurement stations, the three operating conditions and what to predict
+  sha256: 6a4a3940b017b381f483d7be291f2f4c7ab7512f96450824b21bd297adbf5a07
+  note: vane and cascade geometry, measurement stations, the four operating conditions and what to predict
 - path: inputs/ls89-vane.step
   kind: cad
   sha256: 20aa8af197a211780ee68682f5089af41d5f1250b3cecf260f4991c20919c05e
@@ -53,8 +54,8 @@ truth:
     check
 - path: truth/references.yaml
   kind: yaml
-  sha256: ad3dda615e06d3b9c470cfafe55a21e8d60993a8a59500d753ddd617cbcccfd9
-  note: conditions, stated uncertainties and the transcription of the three reference series
+  sha256: e1a87a2a82a00a72d4a0f35dc5bfb885e6e95494a5ebc92114cde97b6d2fc977
+  note: conditions, stated uncertainties and the transcription of the four reference series
 - path: truth/mur43-isentropic-mach.csv
   kind: table
   sha256: f4df5906ed04c931d67546ff242a3595f9dc73d57d01aca19cfc618a0c7a5124
@@ -67,6 +68,10 @@ truth:
   kind: table
   sha256: 92e7a4b115d2b8f1ad5108c1801721c39ca7e33850c3fec0cf9835cd7cf32523
   note: MUR235 wall heat-transfer coefficient against the signed surface distance (TN 174 Appendix 2)
+- path: truth/mur129-heat-transfer.csv
+  kind: table
+  sha256: 080dc8402113138315a9cbf6a3800ed808b579ab79d064f1771896acd3a7ff47
+  note: MUR129 wall heat-transfer coefficient against the signed surface distance (TN 174 Appendix 2)
 arms:
 - id: supplied-cad
   design: ls-89
@@ -113,12 +118,23 @@ performance:
   x_column: 0
   y_column: 1
   skip: 1
-  uncertainty: 0.005
+  u_meas_model:
+    kind: isentropic_mach
+    value: 0.0035
+    source: TN 174 section 2.6, pressure +-0.5 % at 20:1; 0.25 % at 1 sigma on the wall static and on
+      the inlet total pressure, 0.35 % on their ratio (truth/references.yaml)
+  u_input_model:
+    kind: relative
+    value: 0.0115
+    source: exit isentropic Mach number +-2.3 % at 95 % in the same VKI facility (Cação Ferreira, Arts,
+      Croner 2019, Int. J. Turbomach. Propuls. Power 4(4):37), 1.15 % at 1 sigma; first order, a tap's
+      Mach number scales with the exit Mach number
   z_max: 2.0
   split: development
-  source: TN 174 Appendix 1, test MUR43 (27 tappings); 1 sigma from the stated +-0.5 % (20:1) pressure
-    uncertainty
-  note: scored as the RMS of the pointwise z over the tappings (the prediction interpolated at each tapping)
+  source: TN 174 Appendix 1, test MUR43 (27 tappings)
+  note: scored as the RMS of the pointwise z over the tappings (the prediction interpolated at each tapping);
+    the uncertainty rule was fixed on this development case and the sources, then applied unchanged to
+    MUR47
   where: on the vane surface at mid-span, against the signed surface distance from the leading edge (mm,
     + suction side)
 - id: isentropicMachMUR47
@@ -130,12 +146,22 @@ performance:
   x_column: 0
   y_column: 1
   skip: 1
-  uncertainty: 0.005
+  u_meas_model:
+    kind: isentropic_mach
+    value: 0.0035
+    source: TN 174 section 2.6, pressure +-0.5 % at 20:1; 0.25 % at 1 sigma on the wall static and on
+      the inlet total pressure, 0.35 % on their ratio (truth/references.yaml)
+  u_input_model:
+    kind: relative
+    value: 0.0115
+    source: exit isentropic Mach number +-2.3 % at 95 % in the same VKI facility (Cação Ferreira, Arts,
+      Croner 2019, Int. J. Turbomach. Propuls. Power 4(4):37), 1.15 % at 1 sigma; first order, a tap's
+      Mach number scales with the exit Mach number
   z_max: 2.0
   split: held_out
-  source: TN 174 Appendix 1, test MUR47 (27 tappings); 1 sigma from the stated +-0.5 % (20:1) pressure
-    uncertainty
-  note: transonic exit; scored as the RMS of the pointwise z over the tappings
+  source: TN 174 Appendix 1, test MUR47 (27 tappings)
+  note: transonic exit; scored as the RMS of the pointwise z over the tappings; the MUR43 rule unchanged
+    (the first-order input scaling understates the sensitivity of the shock position)
   where: on the vane surface at mid-span, against the signed surface distance from the leading edge (mm,
     + suction side)
 - id: heatTransferMUR235
@@ -147,17 +173,81 @@ performance:
   x_column: 0
   y_column: 1
   skip: 1
-  uncertainty: 12.0
+  u_meas_model:
+    kind: relative
+    value: 0.025
+    source: TN 174 section 2.6, heat-transfer coefficient +-5 % at 20:1, 2.5 % at 1 sigma of each point
+  u_input_model:
+    kind: relative
+    value: 0.0164
+    source: exit Reynolds number +-4.1 % at 95 % in the same VKI facility (Cação Ferreira, Arts, Croner
+      2019, Int. J. Turbomach. Propuls. Power 4(4):37), 2.05 % at 1 sigma, times h ~ Re^0.8 (turbulent
+      boundary layer)
   z_max: 2.0
   split: held_out
   required: false
-  source: TN 174 Appendix 2, test MUR235 (43 working thin films); 1 sigma from the stated +-5 % (20:1)
+  source: TN 174 Appendix 2, test MUR235 (43 working thin films)
   note: 'reported, not required: fully turbulent RANS has no transition model, and the suction side of
     LS89 stays laminar well past mid-chord at these conditions'
   where: on the vane surface at mid-span, h = q_w / (T01 - T_w), against the signed surface distance from
     the leading edge
+- id: heatTransferMUR129
+  quantity: heat_transfer_coefficient
+  unit: W/m2/K
+  case: MUR129
+  evidence: A
+  series: truth/mur129-heat-transfer.csv
+  x_column: 0
+  y_column: 1
+  skip: 1
+  u_meas_model:
+    kind: relative
+    value: 0.025
+    source: TN 174 section 2.6, heat-transfer coefficient +-5 % at 20:1, 2.5 % at 1 sigma of each point
+  u_input_model:
+    kind: relative
+    value: 0.0164
+    source: exit Reynolds number +-4.1 % at 95 % in the same VKI facility (Cação Ferreira, Arts, Croner
+      2019, Int. J. Turbomach. Propuls. Power 4(4):37), 2.05 % at 1 sigma, times h ~ Re^0.8 (turbulent
+      boundary layer)
+  z_max: 2.0
+  split: development
+  required: false
+  source: TN 174 Appendix 2, test MUR129 (44 working thin films; M2,is 0.84, Tu 0.8 %, Tw 297.75 K)
+  note: development heat-transfer case at the MUR43 exit Mach number; reported, not required, for the
+    same reason as MUR235 (no transition model; at Tu 0.8 % the suction side is laminar to about S 70
+    mm)
+  where: on the vane surface at mid-span, h = q_w / (T01 - T_w), against the signed surface distance from
+    the leading edge
+- id: lossCoefficientMUR43
+  quantity: loss_coefficient
+  unit: '-'
+  case: MUR43
+  evidence: A
+  status: unavailable
+  split: development
+  source: TN 174 section 7, Appendix 3 (area-averaged Pitot traverse over two pitches at x/c_ax 1.433,
+    16 mm behind the trailing-edge plane; +-0.2 points at 20:1)
+  note: 'open: Appendix 3 and the loss definition are missing from the pinned OCR, and the traverse shots
+    are their own tests against M2,is, not MUR43; the second-hand 2.19 % (De Cosmo and Salvadori 2019)
+    is recorded in truth/references.yaml, not scored'
+- id: exitFlowAngleMUR43
+  quantity: exit_flow_angle
+  unit: deg
+  case: MUR43
+  evidence: A
+  status: unavailable
+  split: development
+  source: TN 174 section 7, Appendix 3 (left/right Pitot head at x/c_ax 1.433; +-0.5 deg at 20:1)
+  note: 'open: Appendix 3 is missing from the pinned OCR; the second-hand about 74.5 deg (De Cosmo and
+    Salvadori 2019) is recorded in truth/references.yaml, not scored; the SU2 adapter''s exit_flow_angle
+    is a mass average at its outlet (66 mm behind the trailing edge), not the lab''s area average 16 mm
+    behind it'
 notes:
 - Development case MUR43 (subsonic exit, M2,is 0.84); MUR47 (transonic exit, M2,is 1.02) is held out;
-  MUR235 is reported.
+  MUR235 (held out) and MUR129 (development, M2,is 0.84, Tu 0.8 %) heat transfer are reported, not required.
+- Every scored series states its measurement and its operating-point (input) uncertainty per point with
+  sources (u_meas_model, u_input_model; truth/references.yaml). Loss coefficient and exit flow angle are
+  declared and open (TN 174 Appendix 3 not in the pinned text).
 - The inlet total pressures are TN 174's 1.435 and 1.596 bar (the community transcription's "1.435e6 Pa"
   is dyn/cm2).

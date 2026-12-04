@@ -10,6 +10,8 @@ by immutable registry digest using `azure_worker_image` or `OPENCAD_AZURE_SU2_WO
 `OPENCAD_AZURE_OPENFOAM_WORKER_IMAGE`, or `OPENCAD_AZURE_OPENFOAM_SLIDING_WORKER_IMAGE`. Set
 `azure_run_seconds` to the run's time limit in seconds.
 `--dry-run` lists the planned levels without generating a mesh or allocating a VM.
+`OPENCAD_LOCAL_CFD=1` instead runs the adapter's own local container path on this host or a Prism machine (approved for
+diagnostics and small validation ladders); unset, nothing changes.
 
 The worker recipe is `docker/cfd-worker/Dockerfile`. Build it for linux/amd64 from the same source
 revision, using the selected solver image and `uv` runner pinned by digest. Set `CFD_SOLVER` to the

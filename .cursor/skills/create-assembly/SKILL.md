@@ -50,6 +50,12 @@ A missing solver is not fatal: its simulations come back `unavailable` (never ze
 
 ### Cloud cores and short diagnostics
 
+- **From Prism, the account's compute credit is an approved budget.** Prism machines are acceptable for CFD diagnostics
+  and validation runs: a local container for 2-D cases and single coarse rows, a Prism cloud CPU machine for larger
+  ones, and a Prism GPU machine (Ventus, the `ventus` skill) wherever its solver covers the physics, which is usually the
+  cheapest way to a 3-D answer. Spend within the account's remaining credit and ask the owner before going beyond it.
+  Every other rule in this section applies unchanged on a Prism machine. Run a simulate stage or `sim study` there with
+  `OPENCAD_LOCAL_CFD=1`, which sends managed CFD through the adapter's local container path instead of Azure.
 - **Build solver meshes, solve, and reduce native data on Azure.** This workstation exports CAD, prepares recipes, and reads small receipts. Use the managed worker described in [Azure CFD](../../../cfd/azure-cfd.md) for new CFD diagnostics. If the worker is unavailable, keep the job on hold. Keep native bulk on the VM. Archive only the named native restart or mesh needed for an open failure, directly to private Azure storage. Return bounded measurements and logs, including on refusal or cancellation. Verify VM and disk cleanup.
 
 - **Reproduce a known failure before scheduling another long run on that path.** Use the smallest public case, saved checkpoint or scorer replay that shows the same symptom. Record a failing original, apply one targeted change, rerun that test and a previously passing control, then check the repaired path on the production setup with a short time limit. If the first solver error or restart was lost, collect it in a bounded diagnostic. Keep the affected run on hold until these checks pass. Bounded diagnostics may collect missing evidence under their own short limits.

@@ -29,12 +29,26 @@ def specimen(tmp_path):
 def test_unconfigured_and_dry_runs_never_prepare_or_dispatch(tmp_path, monkeypatch):
     sim, geometry = specimen(tmp_path)
     monkeypatch.delenv("OPENCAD_REMOTE", raising=False)
+    monkeypatch.delenv("OPENCAD_LOCAL_CFD", raising=False)
     sim.settings.pop("remote")
     monkeypatch.setattr(azure_cfd, "packet", lambda *args: pytest.fail("prepared CAD or CFD files"))
     monkeypatch.setattr(remote, "run_many", lambda *args: pytest.fail("launched Azure"))
     assert azure_cfd.dispatch(sim, [], geometry, {}, dry_run=True)["runs"][0]["label"] == "1"
     assert azure_cfd.dispatch(sim, [], geometry, {})["status"] == "unavailable"
     assert not geometry.actx.results_dir.exists()
+
+
+def test_local_cfd_runs_the_adapter_and_never_azure(tmp_path, monkeypatch):
+    from opencad.assembly import simulate
+
+    sim, geometry = specimen(tmp_path)
+    monkeypatch.setenv("OPENCAD_LOCAL_CFD", "1")
+    monkeypatch.setattr(azure_cfd, "packet", lambda *args: pytest.fail("prepared an Azure packet"))
+    monkeypatch.setattr(remote, "run_many", lambda *args: pytest.fail("launched Azure"))
+    calls = []
+    monkeypatch.setattr(simulate, "adapter", lambda solver: SimpleNamespace(run=lambda *a: calls.append(solver) or {"status": "ok"}))
+    assert azure_cfd.dispatch(sim, [], geometry, {}, dry_run=True)["execution"] == "local" and not calls
+    assert azure_cfd.dispatch(sim, [], geometry, {}) == {"status": "ok", "execution": "local"} and calls == ["openfoam"]
 
 
 def test_packet_carries_source_backed_edge_tables(tmp_path):

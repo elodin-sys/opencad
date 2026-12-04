@@ -5097,12 +5097,14 @@ def recorded_solver(ldir: Path) -> dict[str, Any]:
 
 
 def observable_mesh_study(observable_id: str, records: list[dict[str, Any]], profiles: dict[str, Any] | None,
-                          solver_settings: dict[str, Any], *, expected: int) -> dict[str, Any]:
+                          solver_settings: dict[str, Any], *, expected: int, quantity: str | None = None) -> dict[str, Any]:
     """Classify a scalar or profile ladder using its simulation's numerical settings."""
+    from opencad.sim.series_resolution import ABSOLUTE_FLOOR
+
     settings = {"expected": expected, "tolerance": float(solver_settings.get("refinement_tolerance", 0.05)),
                 "formal_order": float(solver_settings.get("formal_order", FORMAL_ORDER))}
     if profiles is not None:
-        return series_study(records, profiles, **settings)
+        return series_study(records, profiles, **settings, absolute_floor=ABSOLUTE_FLOOR.get(quantity or ""))
     limit = solver_settings.get(f"mesh_spread_limit_{observable_id}")
     return study(records, **settings, mesh_spread_limit=float(limit) if limit is not None else None)
 
@@ -6252,7 +6254,7 @@ def run(sim: Any, obs: list[Any], geom: Any, cases: dict[str, Any], *, dry_root:
             )
             out[o.id] = prediction
             continue
-        studies[o.id] = observable_mesh_study(o.id, records, series.get(o.id), s, expected=len(levels))
+        studies[o.id] = observable_mesh_study(o.id, records, series.get(o.id), s, expected=len(levels), quantity=o.quantity)
         qualified_case = terminal_case is not None and terminal_case in case_ids and o.case in (None, terminal_case)
         admission = terminal_evidence.get(o.id, [])
         if qualified_case:

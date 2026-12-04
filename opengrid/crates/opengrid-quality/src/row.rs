@@ -107,6 +107,9 @@ pub struct RowQualityReport {
     /// Largest geometric interior corner on every physical wall patch, with moving ownership
     /// taken only from the sealed row and its endwall split.
     pub wall_corner_angles: crate::WallCornerAngleReport,
+    /// Smallest (shortest edge / as-built first-cell height) over every physical wall patch's
+    /// first cells, ownership as for the corner angles.
+    pub wall_short_edges: crate::WallShortEdgeReport,
     /// Authoritative QT-6 chordal deviation divided by the smallest actual, as-built first-cell
     /// height on each physical wall patch.
     pub facet_sagitta_over_first_cell: crate::FacetSagittaReport,
@@ -401,6 +404,8 @@ fn audit_row_with_cells(
     .collect();
     let wall_corner_angles = crate::wall_corner_angles(poly, |patch| wall_motion(row, patch));
     let actual_heights = crate::wall::actual_first_cell_heights(poly, cells);
+    let wall_short_edges =
+        crate::wall_short_edge_ratios(poly, cells, |patch| wall_motion(row, patch));
     let mut sagittas = BTreeMap::from([(
         "blade".to_string(),
         (
@@ -489,6 +494,7 @@ fn audit_row_with_cells(
                 }
             }
             Gate::MovingWallCornerAngle => crate::moving_wall_corner_gate(&wall_corner_angles),
+            Gate::MovingWallShortEdge => crate::moving_wall_short_edge_gate(&wall_short_edges),
             other => unreachable!("{other:?} does not apply to a row audit"),
         })
     })?;
@@ -598,6 +604,7 @@ fn audit_row_with_cells(
         fidelity_node_threshold_m: FIDELITY_NODE_THRESHOLD_M,
         walls: geometry.walls.clone(),
         wall_corner_angles,
+        wall_short_edges,
         facet_sagitta_over_first_cell,
         adjacency: geometry.adjacency.clone(),
         footprint_adjacency: geometry.footprint_adjacency.clone(),

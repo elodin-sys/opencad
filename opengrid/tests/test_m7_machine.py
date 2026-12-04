@@ -42,7 +42,7 @@ def test_stage35_composes_two_zones_joined_on_the_station_plane(stage35) -> None
     assert record["writer"] == "su2_multizone"
     assert [row["id"] for row in record["rows"]] == ["rotor", "stator"]
     for row in record["rows"]:
-        assert row["failed_gates"] in ([], ["moving_wall_corner_angle"]), row["id"]
+        assert row["failed_gates"] == [], row["id"]
     assert record["composed"] == []  # a one-passage zone is its row: the row's audit stands
     assert record["cells"] == sum(row["replicate"]["cells"] for row in record["rows"])
     (interface,) = record["interfaces"]

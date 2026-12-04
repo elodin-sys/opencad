@@ -251,13 +251,16 @@ def test_the_intake_spec_meshes_through_the_row_api(intakes) -> None:
     assert mesh.cell_count == prediction["counts"]["cells"]
     assert mesh.case_semantic_sha256 == intake.semantic_sha256
     quality = json.loads(mesh.quality_json())
-    failed = [gate for gate in quality["hard_gates"] if not gate["passed"]]
-    assert [gate["gate"] for gate in failed] == ["moving_wall_corner_angle"]
-    # The blade patch itself stays under 150°. The rotating tip and hub faces do not.
+    assert [gate["gate"] for gate in quality["hard_gates"] if not gate["passed"]] == []
+    # The rotating tip's corners pass 150°, which su2 only reports; its short edges clear the gate.
+    corner = next(gate for gate in quality["reported_gates"] if gate["gate"] == "moving_wall_corner_angle")
     moving = {patch["patch"]: patch["maximum_deg"] for patch in quality["wall_corner_angles"]["patches"] if patch["moving"]}
     assert moving["blade"] < 150.0
     assert moving["blade_tip"] == pytest.approx(161.54802680937618)
-    assert failed[0]["worst"] == pytest.approx(moving["blade_tip"])
+    assert not corner["passed"] and corner["worst"] == pytest.approx(moving["blade_tip"])
+    short = next(gate for gate in quality["hard_gates"] if gate["gate"] == "moving_wall_short_edge")
+    assert short["passed"] and short["worst"] == pytest.approx(quality["wall_short_edges"]["worst_moving"]["ratio"])
+    assert short["worst"] > 0.037
     assert {"blade_tip", "hub_leak", "hub", "hub_static", "shroud"} <= set(mesh.patches)
     record = json.loads(mesh.record_json())
     assert record["stations_m"] == pytest.approx([-0.0419, 0.1067])

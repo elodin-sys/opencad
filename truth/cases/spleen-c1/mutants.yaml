@@ -1,0 +1,26 @@
+# Deliberately wrong blades the scorer must reject (`python -m opencad.truth mutate spleen-c1 --source truth`).
+# Frame: x axial, y pitchwise, z spanwise (0 to 165), the leading edge at the origin.
+mutants:
+- id: stagger_half_deg
+  op: rotate
+  axis: z
+  angle_deg: 0.5
+  about: [0.0, 0.0, 82.5]
+  expect_caught_by: [midspan_profile]
+  note: the blade turned 0.5 deg about its leading edge (a stagger error); volume unchanged
+- id: scaled_1pct
+  op: scale
+  factor: 1.01
+  about: [0.0, 0.0, 0.0]
+  expect_caught_by: [blade, midspan_profile]
+  note: the profile 1 % too large about the leading edge
+- id: shifted_quarter_mm_pitchwise
+  op: translate
+  offset: [0.0, 0.25, 0.0]
+  expect_caught_by: [midspan_profile]
+  note: the blade 0.25 mm off its place in the pitch direction
+- id: mirrored_camber
+  op: mirror
+  axis: y
+  expect_caught_by: [midspan_profile]
+  note: mirrored pitchwise (the stagger sign flips, the failure class of the database's v1 CAD)

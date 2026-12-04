@@ -1,0 +1,211 @@
+schema_version: 1
+kind: assembly
+name: spleen-c1
+intent: >-
+  Analyse the VKI SPLEEN C1 low-pressure turbine cascade from its supplied CAD. Place the blade as supplied (mm, x axial, y pitchwise, z spanwise 0 to 165, the leading edge at the origin) on a fixed joint. Build a sealed fluid validation enclosure around the whole blade between the inlet plane at the free-stream station (Plane 01, x = -1.12 C_ax) and the outlet plane at the exit traverse station (Plane 06, x = 1.5 C_ax), with named inlet, outlet, lateral, span and blade boundaries. SU2 independently builds the physical one-periodic-passage mesh with the stated 32.951 mm pitch; the enclosing CAD body's lateral width is not the cascade pitch. Declare the four operating points of the packet (Re70M090, Re70M070, Re120M090, Re70M095) with their inlet total pressure and temperature, exit static pressure, inlet flow angle and free-stream turbulence; air as an ideal gas. Predict at each point the mid-span blade isentropic Mach number distribution as a series against the signed surface distance from the leading edge, and the Plane 06 total-pressure ratio and exit flow angle, with a steady compressible RANS analysis (SU2, k-omega SST with Langtry-Menter transition) of one periodic passage on a three-level mesh ladder.
+units: {length: mm, angle: deg}
+release_status: reconstruction
+frame:
+  origin: Supplied blade leading-edge datum at (0, 0, 0); the passage uses this same untransformed CAD frame.
+  axes:
+    x: Axial, positive downstream.
+    y: Pitchwise, with adjacent blades separated by a 32.951 mm translation; flow angles are positive toward +y.
+    z: Spanwise, along the supplied extrusion from 0 to 165 mm; right-handed with x and y.
+  datums:
+    - {name: leadingEdge, description: "Supplied leading-edge line x = y = 0; z = 0..165 mm, mid-span z = 82.5 mm."}
+    - {name: plane01, description: "Free-stream inlet station x = -1.12 C_ax = -53.328 mm (P01)."}
+    - {name: plane02, description: "Inlet traverse station x = -0.50 C_ax = -23.807 mm (inlet angle, turbulence); inside the passage."}
+    - {name: plane06, description: "Exit traverse station x = 1.50 C_ax = 71.422 mm (P06, exit flow angle)."}
+envelope: {min: [-53.328181, -30.0, 0.0], max: [71.421671, 20.0, 165.0], tolerance: 0.05}
+datum_part: passage
+parts:
+  - name: passage
+    kind: derived
+    role: fluid
+    material: air, ideal gas
+    description: >-
+      Build the closed axis-aligned box -53.328181 <= x <= 71.421671, -30 <= y <= 20, 0 <= z <= 165 mm, then subtract the
+      unchanged supplied blade exactly once, yielding one connected fluid solid. The box contains the whole blade; its 50 mm
+      width is a validation-enclosure dimension, not the 32.951 mm cascade pitch. SU2 builds its own translation-periodic mesh
+      from the blade, pitch and inlet/outlet planes. Build this derived body in the assembly source in the source CAD frame,
+      which fixes bladeFixed. No casing or additional physical solid is introduced.
+  - name: blade
+    kind: purchased
+    role: solid
+    catalog:
+      name: suppliedSpleenC1Blade
+      kind: step
+      path: sources/spleen-c1-blade.step
+      scale: 1.0
+      translate: [0.0, 0.0, 0.0]
+      min: [-0.196864, -21.698652, 0.0]
+      max: [47.775962, 9.513917, 165.0]
+      description: >-
+        Supplied physical blade imported in mm without refit, rescale, rotation or recentering. Purchased denotes direct
+        catalog STEP import, not a new part design. Preserve its complete profile and extrusion z = 0..165 mm.
+    description: >-
+      Fixed no-slip adiabatic blade in the supplied frame. Solid material is unspecified and unnecessary for this fluid-only
+      analysis.
+parameters:
+  - {name: pitch, tolerance: 0.001, value: 32.951, unit: mm, provenance: stated, source: "sources/spleen-c1-packet.md, The blade and the cascade", description: Exact pitch used by SU2.}
+  - {name: chord, tolerance: 0.001, value: 52.285, unit: mm, provenance: stated, source: "sources/spleen-c1-packet.md, The blade and the cascade"}
+  - {name: axialChord, tolerance: 0.001, value: 47.614, unit: mm, provenance: stated, source: "sources/spleen-c1-packet.md, The blade and the cascade"}
+  - {name: stagger, tolerance: 0.01, value: 24.4, unit: deg, provenance: stated, source: "sources/spleen-c1-packet.md, The blade and the cascade", description: Already embodied in the STEP; apply no rotation.}
+  - {name: span, tolerance: 0.01, value: 165.0, unit: mm, provenance: stated, source: "sources/spleen-c1-packet.md, The blade and the cascade"}
+  - {name: inletMetalAngle, tolerance: 0.01, value: 37.3, unit: deg, provenance: stated, source: "sources/spleen-c1-packet.md, The blade and the cascade"}
+  - {name: outletMetalAngle, tolerance: 0.01, value: 53.8, unit: deg, provenance: stated, source: "sources/spleen-c1-packet.md, The blade and the cascade"}
+  - {name: trailingEdgeRadius, tolerance: 0.001, value: 0.435, unit: mm, provenance: stated, source: "sources/spleen-c1-packet.md, The blade and the cascade", description: Descriptor; preserve the supplied trailing edge.}
+  - {name: inletX, tolerance: 0.001, value: -53.328181, unit: mm, provenance: derived, formula: "-1.12 * 47.6144470215", source: "sources/spleen-c1-packet.md, Measurement planes (Plane 01)"}
+  - {name: outletX, tolerance: 0.001, value: 71.421671, unit: mm, provenance: derived, formula: "1.50 * 47.6144470215", source: "sources/spleen-c1-packet.md, Measurement planes (Plane 06)"}
+  - {name: enclosureYMin, tolerance: 0.01, value: -30.0, unit: mm, provenance: inferred, rationale: "Axis-aligned validation cap 8.3 mm below the blade's y minimum (as LS-89 amendment 1); not the pitch."}
+  - {name: enclosureYMax, tolerance: 0.01, value: 20.0, unit: mm, provenance: inferred, rationale: "Axis-aligned validation cap 10.5 mm above the blade's y maximum; not the pitch."}
+joints:
+  - name: bladeFixed
+    kind: rigid
+    parent: passage
+    child: blade
+    parent_frame: {origin: [0.0, 0.0, 0.0], axis: [0.0, 0.0, 1.0], ref: [1.0, 0.0, 0.0]}
+    child_frame: {origin: [0.0, 0.0, 0.0], axis: [0.0, 0.0, 1.0], ref: [1.0, 0.0, 0.0]}
+    offset: 0.0
+    angle: 0.0
+    position_tolerance: 0.01
+    angle_tolerance_deg: 0.01
+    description: Identity placement; fully fixed with no drive or motion range.
+transmissions: []
+fluid_volumes:
+  - name: passageAir
+    body: passage
+    walls: [blade]
+    minus: []
+    caps:
+      - {name: inletCap, point: [-53.328181, -5.0, 82.5], normal: [-1.0, 0.0, 0.0]}
+      - {name: outletCap, point: [71.421671, -5.0, 82.5], normal: [1.0, 0.0, 0.0]}
+      - {name: periodicLowCap, point: [10.0, -30.0, 82.5], normal: [0.0, -1.0, 0.0]}
+      - {name: periodicHighCap, point: [10.0, 20.0, 82.5], normal: [0.0, 1.0, 0.0]}
+      - {name: spanLowCap, point: [10.0, -5.0, 0.0], normal: [0.0, 0.0, -1.0]}
+      - {name: spanHighCap, point: [10.0, -5.0, 165.0], normal: [0.0, 0.0, 1.0]}
+    seed: [-30.0, -5.0, 82.5]
+    volume:
+      expected: 991084.686
+      tolerance_rel: 0.0001
+      provenance: derived
+      note: "124.749851 * 50 * 165 = 1029186.272 mm3 box minus the blade's 38101.586 mm3 (adaptive OpenCascade integration at eps 1e-7 of sources/spleen-c1-blade.step; 230.919 mm2 x 165 mm)."
+    hausdorff_max: 0.1
+    description: >-
+      Axis-aligned validation enclosure closed by six caps; the blade is the only physical wall, subtracted once. The seed is
+      upstream of the blade, at least 23 mm from every cap. Lateral faces are 50 mm apart; their periodic labels identify the
+      logical sides only. SU2 constructs the physical periodic pair with translation (0, 32.951, 0) mm and never meshes this body.
+boundaries:
+  - {name: inlet, role: inlet, body: passage, select: plane, point: [-53.328181, -5.0, 82.5], normal: [-1.0, 0.0, 0.0], tolerance: 0.01, description: "Plane 01: uniform case total pressure, total temperature, turbulence and inlet flow angle."}
+  - {name: outlet, role: outlet, body: passage, select: plane, point: [71.421671, -5.0, 82.5], normal: [1.0, 0.0, 0.0], tolerance: 0.01, description: "Plane 06: the case exit static pressure (pitch-averaged), where the total-pressure ratio and exit angle are measured."}
+  - {name: periodicLow, role: periodic, body: passage, select: plane, point: [10.0, -30.0, 82.5], normal: [0.0, -1.0, 0.0], tolerance: 0.01, description: "Lower enclosure face y = -30 mm; logical periodic-side label only (SU2 uses pitch_mm 32.951)."}
+  - {name: periodicHigh, role: periodic, body: passage, select: plane, point: [10.0, 20.0, 82.5], normal: [0.0, 1.0, 0.0], tolerance: 0.01, description: "Upper enclosure face y = 20 mm; logical periodic-side label only."}
+  - {name: spanLow, role: symmetry, body: passage, select: plane, point: [10.0, -5.0, 0.0], normal: [0.0, 0.0, -1.0], tolerance: 0.01, description: "Span cap z = 0; symmetry for the mid-span 2-D approximation."}
+  - {name: spanHigh, role: symmetry, body: passage, select: plane, point: [10.0, -5.0, 165.0], normal: [0.0, 0.0, 1.0], tolerance: 0.01, description: "Span cap z = 165 mm; no endwall model."}
+  - {name: bladeSurface, role: wall, body: passage, select: touching, touching: blade, tolerance: 0.01, description: "Entire wetted blade surface, no slip, adiabatic."}
+operating_cases:
+  - id: Re70M090
+    values: {inletTotalPressurePa: 9500.0, inletTotalTemperatureK: 300.0, outletStaticPressurePa: 5617.0, inletFlowAngleDeg: 36.31, inletTurbulencePct: 2.4, exitIsentropicMach: 0.90, exitReynolds: 70000.0}
+    units: {inletTotalPressurePa: Pa, inletTotalTemperatureK: K, outletStaticPressurePa: Pa, inletFlowAngleDeg: deg, inletTurbulencePct: "%", exitIsentropicMach: "-", exitReynolds: "-"}
+    source: "sources/spleen-c1-packet.md, Operating conditions (air)."
+    description: Design point. Database CFD guidance (T01 300 K); exit Mach and Reynolds are condition metadata, not extra solver constraints.
+  - id: Re70M070
+    values: {inletTotalPressurePa: 10779.0, inletTotalTemperatureK: 300.0, outletStaticPressurePa: 7771.0, inletFlowAngleDeg: 36.19, inletTurbulencePct: 2.4, exitIsentropicMach: 0.70, exitReynolds: 70000.0}
+    units: {inletTotalPressurePa: Pa, inletTotalTemperatureK: K, outletStaticPressurePa: Pa, inletFlowAngleDeg: deg, inletTurbulencePct: "%", exitIsentropicMach: "-", exitReynolds: "-"}
+    source: "sources/spleen-c1-packet.md, Operating conditions (air)."
+    description: Database CFD guidance (T01 300 K).
+  - id: Re120M090
+    values: {inletTotalPressurePa: 16285.0, inletTotalTemperatureK: 300.0, outletStaticPressurePa: 9629.0, inletFlowAngleDeg: 36.15, inletTurbulencePct: 2.4, exitIsentropicMach: 0.90, exitReynolds: 120000.0}
+    units: {inletTotalPressurePa: Pa, inletTotalTemperatureK: K, outletStaticPressurePa: Pa, inletFlowAngleDeg: deg, inletTurbulencePct: "%", exitIsentropicMach: "-", exitReynolds: "-"}
+    source: "sources/spleen-c1-packet.md, Operating conditions (air)."
+    description: Database CFD guidance (T01 300 K).
+  - id: Re70M095
+    values: {inletTotalPressurePa: 9318.0, inletTotalTemperatureK: 300.0, outletStaticPressurePa: 5213.0, inletFlowAngleDeg: 36.42, inletTurbulencePct: 2.4, exitIsentropicMach: 0.95, exitReynolds: 70000.0}
+    units: {inletTotalPressurePa: Pa, inletTotalTemperatureK: K, outletStaticPressurePa: Pa, inletFlowAngleDeg: deg, inletTurbulencePct: "%", exitIsentropicMach: "-", exitReynolds: "-"}
+    source: "sources/spleen-c1-packet.md, Operating conditions (air)."
+    description: Database CFD guidance (T01 300 K).
+observables:
+  - {id: isentropicMachRe70M090, quantity: isentropic_mach, unit: "-", simulation: cascadeRans, case: Re70M090, body: blade, location: [0.0, 0.0, 82.5], averaging: steady, description: "Blade-surface series at mid-span against the signed surface distance S (mm) from the leading edge (0, 0), + suction side; M_is from the wall static pressure and the case inlet total pressure, gamma 1.4."}
+  - {id: totalPressureRatioRe70M090, quantity: total_pressure_ratio, unit: "-", simulation: cascadeRans, case: Re70M090, body: passage, location: [71.421671, -5.0, 82.5], averaging: steady, description: "Plane 06 (outlet) averaged total pressure over the inlet total pressure. Location identifies the plane, not a point sample."}
+  - {id: exitFlowAngleRe70M090, quantity: exit_flow_angle, unit: deg, simulation: cascadeRans, case: Re70M090, body: passage, location: [71.421671, -5.0, 82.5], averaging: steady, description: "Plane 06 mass-averaged flow angle from axial, positive toward +y (the exit flow is negative)."}
+  - {id: isentropicMachRe70M070, quantity: isentropic_mach, unit: "-", simulation: cascadeRans, case: Re70M070, body: blade, location: [0.0, 0.0, 82.5], averaging: steady, description: "As isentropicMachRe70M090 at Re70M070."}
+  - {id: totalPressureRatioRe70M070, quantity: total_pressure_ratio, unit: "-", simulation: cascadeRans, case: Re70M070, body: passage, location: [71.421671, -5.0, 82.5], averaging: steady, description: "As totalPressureRatioRe70M090 at Re70M070."}
+  - {id: exitFlowAngleRe70M070, quantity: exit_flow_angle, unit: deg, simulation: cascadeRans, case: Re70M070, body: passage, location: [71.421671, -5.0, 82.5], averaging: steady, description: "As exitFlowAngleRe70M090 at Re70M070."}
+  - {id: isentropicMachRe120M090, quantity: isentropic_mach, unit: "-", simulation: cascadeRans, case: Re120M090, body: blade, location: [0.0, 0.0, 82.5], averaging: steady, description: "As isentropicMachRe70M090 at Re120M090."}
+  - {id: totalPressureRatioRe120M090, quantity: total_pressure_ratio, unit: "-", simulation: cascadeRans, case: Re120M090, body: passage, location: [71.421671, -5.0, 82.5], averaging: steady, description: "As totalPressureRatioRe70M090 at Re120M090."}
+  - {id: exitFlowAngleRe120M090, quantity: exit_flow_angle, unit: deg, simulation: cascadeRans, case: Re120M090, body: passage, location: [71.421671, -5.0, 82.5], averaging: steady, description: "As exitFlowAngleRe70M090 at Re120M090."}
+  - {id: isentropicMachRe70M095, quantity: isentropic_mach, unit: "-", simulation: cascadeRans, case: Re70M095, body: blade, location: [0.0, 0.0, 82.5], averaging: steady, description: "As isentropicMachRe70M090 at Re70M095."}
+  - {id: totalPressureRatioRe70M095, quantity: total_pressure_ratio, unit: "-", simulation: cascadeRans, case: Re70M095, body: passage, location: [71.421671, -5.0, 82.5], averaging: steady, description: "As totalPressureRatioRe70M090 at Re70M095."}
+  - {id: exitFlowAngleRe70M095, quantity: exit_flow_angle, unit: deg, simulation: cascadeRans, case: Re70M095, body: passage, location: [71.421671, -5.0, 82.5], averaging: steady, description: "As exitFlowAngleRe70M090 at Re70M095."}
+simulations:
+  - id: cascadeRans
+    physics: cfd_compressible
+    solver: su2
+    cases: [Re70M090, Re70M070, Re120M090, Re70M095]
+    bodies: [passage, blade]
+    inputs:
+      gamma: {value: 1.4, unit: "-", provenance: stated, source: "sources/spleen-c1-packet.md, Measurement planes, isentropic Mach definition."}
+      gasConstant: {value: 287.058, unit: J/kg/K, provenance: defaulted, rationale: "Adapter air constant; the packet states air as an ideal gas.", uncertainty: 0.287058}
+      muRef: {value: 1.716e-5, unit: Pa s, provenance: defaulted, rationale: "Sutherland air; with tRef and sutherlandConstant it reproduces the database's Table 5-1 Re6,is to 10 in 70,000.", uncertainty: 3.432e-7}
+      tRef: {value: 273.15, unit: K, provenance: defaulted, rationale: "Sutherland reference temperature paired with muRef.", uncertainty: 0.0}
+      sutherlandConstant: {value: 110.4, unit: K, provenance: defaulted, rationale: "Sutherland air constant.", uncertainty: 5.52}
+      prandtl: {value: 0.72, unit: "-", provenance: defaulted, rationale: "Adapter constant molecular Prandtl number; adiabatic walls make it secondary.", uncertainty: 0.02}
+    settings:
+      passage: cascade
+      blade_body: blade
+      pitch_mm: 32.951
+      pitch_axis: y
+      span_axis: z
+      machine: turbine
+      p0_key: inletTotalPressurePa
+      t0_key: inletTotalTemperatureK
+      outlet_key: outletStaticPressurePa
+      turbulence_key: inletTurbulencePct
+      flow_angle_key: inletFlowAngleDeg
+      turbulence_model: SST
+      transition_model: LM
+      viscosity_ratio: 175
+      outlet_extension_mm: 0
+      wall_um: 4.0
+      hmax_mm: 0.5
+      max_tangential_mm: 0.25
+      growth: 1.1
+      le_mm: 0.03
+      inlet_mm: 1.0
+      iterations: 8000
+      min_iterations: 1500
+      cauchy_window: 1000
+      cauchy_eps: 1.0e-7
+      limiter: VAN_ALBADA_EDGE
+      cfl: 10.0
+      cfl_max: 20.0
+    refinement: [1.0, 0.8, 0.64]
+    outputs: [isentropicMachRe70M090, totalPressureRatioRe70M090, exitFlowAngleRe70M090, isentropicMachRe70M070, totalPressureRatioRe70M070, exitFlowAngleRe70M070, isentropicMachRe120M090, totalPressureRatioRe120M090, exitFlowAngleRe120M090, isentropicMachRe70M095, totalPressureRatioRe70M095, exitFlowAngleRe70M095]
+    description: >-
+      SU2 v8 steady compressible RANS, k-omega SST with Langtry-Menter transition (the exit Reynolds numbers of 70,000 and
+      120,000 leave a laminar boundary layer and a suction-side separation bubble that set the loss), ideal-gas air with
+      Sutherland viscosity, adiabatic no-slip blade resolved to y+ below 1 (first cell 4/3.2/2.56 micrometres; the exit
+      kinematic viscosity at these low densities is about 2e-4 m2/s). The adapter meshes the 2-D passage from the blade's
+      mid-span section with 32.951 mm translation periodicity between the inlet at Plane 01 and the outlet at Plane 06. The
+      outlet is not extended (outlet_extension_mm 0): every exit is subsonic, so no trailing-edge shock crosses the outlet, and
+      the total-pressure ratio and exit angle are evaluated on the outlet plane, so an extension would move them downstream of
+      the measurement station and add mixing loss. Inlet turbulence 2.4 % with a turbulent-to-laminar viscosity ratio of 175,
+      from the measured integral length scale (12.25 mm, mean of 11 and 13.5 mm) at the design point's Plane 02 conditions
+      (mu_t/mu = C_mu^0.25 k^0.5 L / nu, k = 1.5 (Tu V)^2, V 160 m/s, nu 1.81e-4 m2/s); the same rule gives 182 at Re70M070, 172 at
+      Re70M095 and 303 at Re120M090, which one simulation-wide setting cannot follow. All spacings refine globally on
+      1.0/0.8/0.64 within the adapter's tested range. Numerical settings are computational choices, not source measurements.
+acceptance:
+  bbox_tolerance: 0.05
+  solid_count: 2
+  agreement_volume_rel: 0.00001
+  agreement_hausdorff: 0.05
+  clearances: []
+  motions: []
+references:
+  - {path: sources/spleen-c1-packet.md, kind: text, role: authoritative, sha256: 9cbb21a5ae65c5dda549e7e72a1456cb947584c5e5efa1a1e13bd2a96a43dae2, note: "Geometry, measurement planes, operating conditions and what to predict; no measured distributions."}
+  - {path: sources/spleen-c1-profile.csv, kind: table, role: authoritative, sha256: af7451b34a92dec1a9a479265420342d24e22431657f95e7d84ea4124c203821, units: mm, note: "Published table per side with cumulative polyline distance S from the leading edge (0, 0)."}
+  - {path: sources/spleen-c1-blade.step, kind: cad, role: authoritative, sha256: 28fe58abcc4ef55b4b45a40b624e757cc520ebb458ae00984df3a43483188f12, units: mm, note: "Physical blade, 165 mm span, in the supplied frame."}
+open_questions:
+  - "Viscosity ratio: one simulation-wide value (175, the design point's) cannot follow the measured length scale at Re120M090 (303); a per-case viscosity-ratio key in the adapter would. The inlet turbulence was measured at Re70M090 only and is assumed at the other points."
+  - "Leading edge: the adapter's leading edge is the section's most upstream point (-0.197, 0.617) mm on the suction side, 0.66 mm along the surface from the table's (0, 0), which the packet and the measured tap positions use; series abscissae near the leading edge shift by up to 0.66 mm unless the adapter's origin is (0, 0)."
+  - "Exit flow angle sign: the packet states angles positive toward +y; the adapter's exit_flow_angle sign convention for a cascade is to be confirmed on the first solve."

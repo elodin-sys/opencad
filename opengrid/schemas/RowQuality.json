@@ -615,6 +615,11 @@
           "const": "moving_wall_corner_angle",
           "description": "Largest geometric interior corner angle on each moving physical-wall patch, at most 150°\ninclusive. Motion comes from sealed row/spec ownership; stationary walls remain reported.",
           "type": "string"
+        },
+        {
+          "const": "moving_wall_short_edge",
+          "description": "Smallest ratio of a moving-wall first cell's shortest edge to its as-built wall-normal\nheight, at least 0.037 inclusive (row audit). Motion as for the corner angle.",
+          "type": "string"
         }
       ]
     },
@@ -1338,6 +1343,128 @@
       ],
       "type": "object"
     },
+    "WallPatchShortEdge": {
+      "description": "Smallest (shortest cell edge / first-cell height) over one physical wall patch's first cells.",
+      "properties": {
+        "faces": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "minimum_ratio": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "moving": {
+          "description": "As [`WallPatchCornerAngle::moving`].",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "patch": {
+          "type": "string"
+        },
+        "unavailable_reason": {
+          "description": "Explicit when the minimum cannot be evaluated.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "worst": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WallShortEdgeSite"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "patch",
+        "faces"
+      ],
+      "type": "object"
+    },
+    "WallShortEdgeReport": {
+      "description": "Shortest-edge to first-cell-height ratios of every `wall` patch's first cells.",
+      "properties": {
+        "moving_minimum_ratio": {
+          "format": "double",
+          "type": "number"
+        },
+        "patches": {
+          "items": {
+            "$ref": "#/$defs/WallPatchShortEdge"
+          },
+          "type": "array"
+        },
+        "worst_moving": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorstWallShortEdge"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "moving_minimum_ratio",
+        "patches"
+      ],
+      "type": "object"
+    },
+    "WallShortEdgeSite": {
+      "description": "The first cell at which a physical-wall patch reaches its smallest short-edge ratio.",
+      "properties": {
+        "cell": {
+          "description": "The wall face's owner cell.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "face": {
+          "description": "Global polyMesh face label of the wall face.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "face_centre_m": {
+          "$ref": "#/$defs/Point3"
+        },
+        "first_cell_height_m": {
+          "format": "double",
+          "type": "number"
+        },
+        "patch_face": {
+          "description": "Face offset within the named patch.",
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "shortest_edge_m": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "face",
+        "patch_face",
+        "cell",
+        "shortest_edge_m",
+        "first_cell_height_m",
+        "face_centre_m"
+      ],
+      "type": "object"
+    },
     "WorstWallCorner": {
       "description": "One patch/site selected from the per-patch corner-angle inventory.",
       "properties": {
@@ -1361,6 +1488,27 @@
       "required": [
         "patch",
         "angle_deg",
+        "site"
+      ],
+      "type": "object"
+    },
+    "WorstWallShortEdge": {
+      "description": "One patch/site selected from the per-patch short-edge inventory.",
+      "properties": {
+        "patch": {
+          "type": "string"
+        },
+        "ratio": {
+          "format": "double",
+          "type": "number"
+        },
+        "site": {
+          "$ref": "#/$defs/WallShortEdgeSite"
+        }
+      },
+      "required": [
+        "patch",
+        "ratio",
         "site"
       ],
       "type": "object"
@@ -1466,6 +1614,10 @@
       "$ref": "#/$defs/WallCornerAngleReport",
       "description": "Largest geometric interior corner on every physical wall patch, with moving ownership\ntaken only from the sealed row and its endwall split."
     },
+    "wall_short_edges": {
+      "$ref": "#/$defs/WallShortEdgeReport",
+      "description": "Smallest (shortest edge / as-built first-cell height) over every physical wall patch's\nfirst cells, ownership as for the corner angles."
+    },
     "walls": {
       "description": "QT-6 of the wall patches beside the blade (the blade-end face and every endwall patch).",
       "items": {
@@ -1489,6 +1641,7 @@
     "fidelity_node_threshold_m",
     "walls",
     "wall_corner_angles",
+    "wall_short_edges",
     "facet_sagitta_over_first_cell",
     "adjacency",
     "non_orthogonality_groups",

@@ -1,0 +1,85 @@
+# SPLEEN C1 high-speed low-pressure turbine cascade (flat endwall, no wake generator, turbulence grid): the scored mid-span
+# references, the operating points they belong to, and their stated uncertainties.
+source: >-
+  Lavagnoli S., Lopes G., Simonassi L., Torre F. A. M. (VKI), SPLEEN - High Speed Turbine Cascade - Test Case Database v5
+  (2024-09-09), Zenodo 13712768, doi:10.5281/zenodo.13712768, CC-BY-4.0. Folder Experimental_DataBase/1_SPLEENC1_NC_WGOFF
+  (flat endwall, steady inflow). Every file used is pinned under truth/raw with its sha256 and archive path in provenance.yaml.
+transcription: >-
+  scripts/derive_spleen_c1.py writes the four isentropic-Mach CSVs from the pinned Blade/PT files (s4970: z/H 0.497, the
+  traverse position closest to mid-span; 41 taps): S = (S/S_l) x S_l with S_l the side's length along the published
+  1001-point polyline (pressure 57.694 mm, suction 66.091 mm), signed + on the suction side; every tap's tabulated x/C_ax
+  agrees with the polyline point at its S to 1e-4. M_is from the tabulated Ps/P01 with gamma 1.4; the leading-edge tap reads
+  Ps/P01 1.0004 (stagnation, above 1 within its uncertainty) and is written as M_is 0. The scalar references are the
+  z/H 0.49997 row of each *_PL06_L5HP_MeshOD_pa file (five-hole probe at Plane 06, x = 1.5 C_ax, pitchwise mass-averaged
+  P06/P01 and deviation d since database v4); the exit flow angle is the outlet metal angle 53.8 deg plus d (the README's
+  definition), signed negative because the exit flow points toward -y in the blade frame.
+series:
+  Re70M090:
+    file: truth/re70m090-isentropic-mach.csv
+    x: signed surface distance from the leading edge (0, 0), mm (+ suction side, - pressure side)
+    y: blade isentropic Mach number from the wall static pressure and P01
+    conditions: {M6is_nominal: 0.90, M6is_measured: 0.899013, M6is_2sigma: 0.006127, Re6is_nominal: 70000, Re6is_measured: 69650, Re6is_2sigma: 1122, P01_Pa: 9500, P6_Pa: 5617, T01_K: 300, incidence_deg: -0.9936, inlet_angle_deg: 36.3064, AVDR: 0.986}
+  Re70M070:
+    file: truth/re70m070-isentropic-mach.csv
+    x: as Re70M090
+    y: as Re70M090
+    conditions: {M6is_nominal: 0.70, M6is_measured: 0.701755, M6is_2sigma: 0.003591, Re6is_nominal: 70000, Re6is_measured: 70252, Re6is_2sigma: 426, P01_Pa: 10779, P6_Pa: 7771, T01_K: 300, incidence_deg: -1.1094, inlet_angle_deg: 36.1906, AVDR: 0.996}
+  Re120M090:
+    file: truth/re120m090-isentropic-mach.csv
+    x: as Re70M090
+    y: as Re70M090
+    conditions: {M6is_nominal: 0.90, M6is_measured: 0.899354, M6is_2sigma: 0.002704, Re6is_nominal: 120000, Re6is_measured: 119939, Re6is_2sigma: 627, P01_Pa: 16285, P6_Pa: 9629, T01_K: 300, incidence_deg: -1.1453, inlet_angle_deg: 36.1547, AVDR: 1.002}
+  Re70M095:
+    file: truth/re70m095-isentropic-mach.csv
+    x: as Re70M090
+    y: as Re70M090
+    conditions: {M6is_nominal: 0.95, M6is_measured: 0.950252, M6is_2sigma: 0.002496, Re6is_nominal: 70000, Re6is_measured: 70059, Re6is_2sigma: 666, P01_Pa: 9318, P6_Pa: 5213, T01_K: 300, incidence_deg: -0.8834, inlet_angle_deg: 36.4166, AVDR: 0.977}
+scalars:  # Plane 06 (x = 1.5 C_ax = 71.422 mm), mid-span z/H 0.49997, pitchwise mass-averaged
+  Re70M090: {P06_over_P01: 0.984635, deviation_deg: -0.8873, exit_flow_angle_deg: -52.9127, Ps6_over_P01: 0.629976, ksi: 0.031260}
+  Re70M070: {P06_over_P01: 0.988742, deviation_deg: -0.7188, exit_flow_angle_deg: -53.0812, Ps6_over_P01: 0.736058, ksi: 0.035880}
+  Re120M090: {P06_over_P01: 0.985956, deviation_deg: -0.9102, exit_flow_angle_deg: -52.8898, Ps6_over_P01: 0.626534, ksi: 0.028227}
+  Re70M095: {P06_over_P01: 0.984425, deviation_deg: -0.8889, exit_flow_angle_deg: -52.9111, Ps6_over_P01: 0.619057, ksi: 0.030563}
+conditions_source: >-
+  P01 and P6 at T01 300 K: MeasurementTechniques_v9 Table 5-1 (excerpt pinned), which reproduces M6,is and Re6,is with
+  Sutherland air (muRef 1.716e-5 Pa s at 273.15 K, S 110.4 K) to 0.0001 and 10. Measured M6,is, Re6,is, their 2 sigma and
+  AVDR: SPLEENC1_TestConditions_v2.xlsx. Incidence: *_PL02_C5HP_pa (Plane 02, mid-span, pitch-averaged).
+turbulence:
+  source: >-
+    MeasurementTechniques_v9 section 4.4.1 and Table 4-2 (with the turbulence grid, Plane 02 mid-span, Re70M090); 95 %
+    intervals from UNCERTAINTIES_v4 rows 112-115 (Table 4-3); the pinned pitchwise hot-wire file gives means 2.49 % (TI_ISO),
+    2.22 % (TI), 13.0 mm (ILS_1) and 10.6 mm (ILS_2) over y/g -0.94..0.94.
+  Tu_iso_pct: 2.4
+  Tu_planar_pct: 2.2
+  Tu_95pct_interval_pct: [-0.35, 0.48]
+  integral_length_scale_mm: {spectrum_20_100Hz: 13.5, spectrum_100_400Hz: 11.0}
+  length_scale_95pct_interval_mm: [-0.6, 2.3]
+  note: measured at Re70M090 only; the grid's intensity is taken as the same at the other three points (not measured there).
+uncertainty:
+  stated: >-
+    UNCERTAINTIES_v4 (95 % confidence, random and systematic combined): blade and fixed-instrumentation static pressure
+    28.57 Pa; inlet total pressure P01 from the turbulence-grid loss correlation 30.65 Pa; cascade isentropic exit Mach
+    0.00541; isentropic exit Reynolds 1440; L5HP at Plane 06: P06/P01 0.004055, deviation d 0.4556 deg, primary flow
+    direction 0.3615 deg, energy loss coefficient 0.0083; C5HP inlet incidence 1.025 deg. TestConditions_v2 adds each
+    point's 2 sigma of M6,is and Re6,is over its tests.
+  isentropic_mach_1sigma:
+    derivation: >-
+      Half the 95 % static (28.57 Pa) and P01 (30.65 Pa) uncertainties, combined on the ratio Ps/P01 at the series' lowest
+      Ps/P01 (its peak Mach, where the relative pressure uncertainty is largest), carried to M_is by the u_meas_model
+      isentropic_mach: relative 1 sigma of Ps/P01 Re70M090 0.00348, Re70M070 0.00260, Re120M090 0.00205, Re70M095 0.00373.
+    operating_point: >-
+      u_input_model relative: the exit isentropic Mach's 1 sigma (half its 2 sigma test spread and half the 0.00541
+      systematic, in quadrature) over M6,is, taken to scale the blade Mach in proportion: Re70M090 0.00455, Re70M070 0.00463,
+      Re120M090 0.00336, Re70M095 0.00313.
+  total_pressure_ratio_1sigma: 0.0020  # half the L5HP P06/P01 95 % value 0.004055
+  exit_flow_angle_1sigma_deg: 0.23  # half the L5HP deviation 95 % value 0.4556 deg
+  operating_point_effect_on_scalars: >-
+    Not added: between the measured points, P06/P01 changes by 0.0013 from Re 70k to 120k and 0.0002 from M 0.90 to 0.95,
+    and the exit angle by 0.02 deg, so the operating-point uncertainty (Re6,is 1 sigma about 900, M6,is about 0.004) moves
+    them by about 1e-5 and 0.002 deg, far below the stated measurement uncertainty.
+notes:
+- >-
+  Plane 06 probe static pressure at mid-span (Ps6/P01 0.630 at Re70M090) is higher than the Table 5-1 exit static ratio that
+  defines M6,is (P6/P01 0.591): M6,is comes from the Plane 06 endwall taps (with the base-pressure correlation). The CFD
+  boundary condition follows the database's Table 5-1; Ps6/P01 and ksi (which uses the probe static) are recorded here and
+  not scored.
+- The four points are 2 development and 2 held out, fixed before any prediction (calibration-log entry spleen-c1 case).

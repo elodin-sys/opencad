@@ -12,7 +12,7 @@ The physical cascade had five vanes and four passages. The requested approximati
 
 | file | kind | role | sha256 | notes |
 |---|---|---|---|---|
-| sources/ls89-packet.md | text | authoritative | 338114005ee047aa64da09c0aa9e43da4f7e72720749e03332cef5f48ac01650 | Supplied TN 174 / ASME 90-GT-358 geometry and conditions; no measured distributions. |
+| sources/ls89-packet.md | text | authoritative | 6a4a3940b017b381f483d7be291f2f4c7ab7512f96450824b21bd297adbf5a07 | Supplied TN 174 / ASME 90-GT-358 geometry and conditions; no measured distributions. |
 | sources/ls89-profile.csv | table | authoritative | e01492c2ad4b46a39468afbdb02cd35800e30925d4f8952aa265ea0e1416214d | 405 profile points, x/y/S in mm; header defines S as cumulative polygon distance. |
 | sources/ls89-vane.step | cad | authoritative | 20aa8af197a211780ee68682f5089af41d5f1250b3cecf260f4991c20919c05e | Physical 100 mm span vane; import unchanged, scale 1, zero translation. |
 

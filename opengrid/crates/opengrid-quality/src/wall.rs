@@ -11,8 +11,73 @@ use serde::{Deserialize, Serialize};
 use crate::profile::Gate;
 use crate::{GateResult, ROOT_V_SMALL};
 
-/// Inclusive maximum interior corner angle of a moving physical-wall face.
+/// Inclusive maximum interior corner angle of a moving physical-wall face (reported, ARCHITECTURE.md §5.3).
 pub const MOVING_WALL_CORNER_ANGLE_LIMIT_DEG: f64 = 150.0;
+
+/// Inclusive minimum, over every first cell on a moving physical wall, of the cell's shortest edge
+/// over its as-built wall-normal height. Midway in log terms between the Stage 35 rotor that goes
+/// cold under node-centred solvers (0.0340) and its 3 µm first-layer rebuild that does not
+/// (0.0402), the lowest of the rows that start (ARCHITECTURE.md §5.3).
+pub const MOVING_WALL_SHORT_EDGE_RATIO_MIN: f64 = 0.037;
+
+/// The twelve edges of a VTK hexahedron.
+const HEX_EDGES: [(usize, usize); 12] = [
+    (0, 1),
+    (1, 2),
+    (2, 3),
+    (3, 0),
+    (4, 5),
+    (5, 6),
+    (6, 7),
+    (7, 4),
+    (0, 4),
+    (1, 5),
+    (2, 6),
+    (3, 7),
+];
+
+/// The first cell at which a physical-wall patch reaches its smallest short-edge ratio.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct WallShortEdgeSite {
+    /// Global polyMesh face label of the wall face.
+    pub face: usize,
+    /// Face offset within the named patch.
+    pub patch_face: usize,
+    /// The wall face's owner cell.
+    pub cell: usize,
+    pub shortest_edge_m: f64,
+    pub first_cell_height_m: f64,
+    pub face_centre_m: Point3,
+}
+
+/// Smallest (shortest cell edge / first-cell height) over one physical wall patch's first cells.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct WallPatchShortEdge {
+    pub patch: String,
+    pub faces: usize,
+    /// As [`WallPatchCornerAngle::moving`].
+    pub moving: Option<bool>,
+    pub minimum_ratio: Option<f64>,
+    pub worst: Option<WallShortEdgeSite>,
+    /// Explicit when the minimum cannot be evaluated.
+    pub unavailable_reason: Option<String>,
+}
+
+/// One patch/site selected from the per-patch short-edge inventory.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct WorstWallShortEdge {
+    pub patch: String,
+    pub ratio: f64,
+    pub site: WallShortEdgeSite,
+}
+
+/// Shortest-edge to first-cell-height ratios of every `wall` patch's first cells.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct WallShortEdgeReport {
+    pub moving_minimum_ratio: f64,
+    pub patches: Vec<WallPatchShortEdge>,
+    pub worst_moving: Option<WorstWallShortEdge>,
+}
 
 /// The corner at which a physical-wall patch reaches its largest interior face angle.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -267,6 +332,158 @@ pub fn moving_wall_corner_gate(report: &WallCornerAngleReport) -> GateResult {
     }
 }
 
+/// Smallest (shortest edge / as-built first-cell height) over the first cells of every physical
+/// wall patch, the height as [`actual_first_cell_heights`] measures it. Motion as in
+/// [`wall_corner_angles`].
+pub fn wall_short_edge_ratios(
+    mesh: &PolyMesh,
+    cells: &[[usize; 8]],
+    mut motion: impl FnMut(&str) -> Option<bool>,
+) -> WallShortEdgeReport {
+    let mut patches = Vec::new();
+    for patch in mesh
+        .patches
+        .iter()
+        .filter(|patch| patch.patch_type == "wall")
+    {
+        let mut worst: Option<(f64, WallShortEdgeSite)> = None;
+        let mut unavailable_reason =
+            (patch.n_faces == 0).then(|| "the physical wall patch has no faces".to_string());
+        for patch_face in 0..patch.n_faces {
+            let face = patch.start_face + patch_face;
+            let (height, centre) = match first_cell_height(mesh, cells, face) {
+                Ok(measured) => measured,
+                Err(reason) => {
+                    unavailable_reason = Some(reason);
+                    break;
+                }
+            };
+            let cell = mesh.owner(face);
+            let shortest = HEX_EDGES
+                .iter()
+                .map(|(a, b)| (mesh.points[cells[cell][*a]] - mesh.points[cells[cell][*b]]).norm())
+                .fold(f64::INFINITY, f64::min);
+            let ratio = shortest / height;
+            if !ratio.is_finite() {
+                unavailable_reason = Some(format!(
+                    "wall face {face}'s first cell has a non-finite short-edge ratio"
+                ));
+                break;
+            }
+            if worst.as_ref().is_none_or(|(value, _)| ratio < *value) {
+                worst = Some((
+                    ratio,
+                    WallShortEdgeSite {
+                        face,
+                        patch_face,
+                        cell,
+                        shortest_edge_m: shortest,
+                        first_cell_height_m: height,
+                        face_centre_m: centre,
+                    },
+                ));
+            }
+        }
+        let (minimum_ratio, worst) = match (&unavailable_reason, worst) {
+            (None, Some((ratio, site))) => (Some(ratio), Some(site)),
+            _ => (None, None),
+        };
+        patches.push(WallPatchShortEdge {
+            patch: patch.name.clone(),
+            faces: patch.n_faces,
+            moving: motion(&patch.name),
+            minimum_ratio,
+            worst,
+            unavailable_reason,
+        });
+    }
+    let worst_moving = patches
+        .iter()
+        .filter(|patch| patch.moving == Some(true))
+        .filter_map(|patch| {
+            Some(WorstWallShortEdge {
+                patch: patch.patch.clone(),
+                ratio: patch.minimum_ratio?,
+                site: patch.worst.clone()?,
+            })
+        })
+        .min_by(|left, right| left.ratio.total_cmp(&right.ratio));
+    WallShortEdgeReport {
+        moving_minimum_ratio: MOVING_WALL_SHORT_EDGE_RATIO_MIN,
+        patches,
+        worst_moving,
+    }
+}
+
+/// Moving-wall short-edge gate: every first cell on a moving patch at or above the minimum ratio.
+/// Stationary and unknown-ownership patches are reported only; an unevaluable moving patch fails.
+pub fn moving_wall_short_edge_gate(report: &WallShortEdgeReport) -> GateResult {
+    let moving = report
+        .patches
+        .iter()
+        .filter(|patch| patch.moving == Some(true))
+        .collect::<Vec<_>>();
+    let failed = moving
+        .iter()
+        .filter(|patch| {
+            patch
+                .minimum_ratio
+                .is_none_or(|ratio| ratio < report.moving_minimum_ratio)
+        })
+        .count();
+    GateResult {
+        gate: Gate::MovingWallShortEdge,
+        passed: failed == 0,
+        failed,
+        worst: moving
+            .iter()
+            .filter_map(|patch| patch.minimum_ratio)
+            .min_by(f64::total_cmp),
+        threshold: Some(report.moving_minimum_ratio),
+        failed_sha256: None,
+    }
+}
+
+/// As-built wall-normal height of a wall face's owner hexahedron: the mean normal distance of its
+/// four vertices opposite the face from the face's area plane; with the face centre.
+fn first_cell_height(
+    mesh: &PolyMesh,
+    cells: &[[usize; 8]],
+    face: usize,
+) -> Result<(f64, Point3), String> {
+    let labels = mesh.face(face).iter().collect::<Vec<_>>();
+    let Some(cell) = cells.get(mesh.owner(face)) else {
+        return Err(format!("wall face {face} has no owner hexahedron"));
+    };
+    let opposite = cell
+        .iter()
+        .copied()
+        .filter(|point| !labels.contains(point))
+        .collect::<Vec<_>>();
+    if labels.len() != 4 || opposite.len() != 4 {
+        return Err(format!(
+            "wall face {face} is not one face of an eight-node first cell"
+        ));
+    }
+    let (centre, area, _) = crate::exact::face_centre_and_area(&mesh.points, &labels);
+    let magnitude = area.norm();
+    if !magnitude.is_finite() || magnitude <= ROOT_V_SMALL {
+        return Err(format!("wall face {face} has zero or non-finite area"));
+    }
+    let normal = area / magnitude;
+    let height = opposite
+        .iter()
+        .map(|point| (mesh.points[*point] - centre).dot(normal).abs())
+        .sum::<f64>()
+        / opposite.len() as f64;
+    if !height.is_finite() || height <= 0.0 {
+        return Err(format!(
+            "wall face {face} has a nonpositive or non-finite actual first-cell height"
+        ));
+    }
+    Ok((height, centre))
+}
+
 /// Smallest as-built wall-normal first-cell height on every physical wall patch. For each face,
 /// this is the mean normal distance of the owner's four vertices opposite the wall face from that
 /// face's area plane. No planned spacing is consulted.
@@ -290,40 +507,13 @@ pub(crate) fn actual_first_cell_heights(
         let mut minimum: Option<(f64, usize, Point3)> = None;
         let mut unavailable = None;
         for face in patch.start_face..patch.start_face + patch.n_faces {
-            let labels = mesh.face(face).iter().collect::<Vec<_>>();
-            let Some(cell) = cells.get(mesh.owner(face)) else {
-                unavailable = Some(format!("wall face {face} has no owner hexahedron"));
-                break;
+            let (height, centre) = match first_cell_height(mesh, cells, face) {
+                Ok(measured) => measured,
+                Err(reason) => {
+                    unavailable = Some(reason);
+                    break;
+                }
             };
-            let opposite = cell
-                .iter()
-                .copied()
-                .filter(|point| !labels.contains(point))
-                .collect::<Vec<_>>();
-            if labels.len() != 4 || opposite.len() != 4 {
-                unavailable = Some(format!(
-                    "wall face {face} is not one face of an eight-node first cell"
-                ));
-                break;
-            }
-            let (centre, area, _) = crate::exact::face_centre_and_area(&mesh.points, &labels);
-            let magnitude = area.norm();
-            if !magnitude.is_finite() || magnitude <= ROOT_V_SMALL {
-                unavailable = Some(format!("wall face {face} has zero or non-finite area"));
-                break;
-            }
-            let normal = area / magnitude;
-            let height = opposite
-                .iter()
-                .map(|point| (mesh.points[*point] - centre).dot(normal).abs())
-                .sum::<f64>()
-                / opposite.len() as f64;
-            if !height.is_finite() || height <= 0.0 {
-                unavailable = Some(format!(
-                    "wall face {face} has a nonpositive or non-finite actual first-cell height"
-                ));
-                break;
-            }
             if minimum.as_ref().is_none_or(|(value, _, _)| height < *value) {
                 minimum = Some((height, face, centre));
             }
@@ -488,6 +678,67 @@ mod tests {
         assert_eq!(report.patches[0].maximum_deg, Some(170.0));
         assert!(moving_wall_corner_gate(&report).passed);
         assert_eq!(moving_wall_corner_gate(&report).worst, None);
+    }
+
+    /// A box `lx` × `ly` × `height` whose bottom face is the `blade` wall.
+    fn wall_box(lx: f64, ly: f64, height: f64) -> (PolyMesh, Vec<[usize; 8]>) {
+        let bottom = [
+            Point3::ZERO,
+            Point3::new(lx, 0.0, 0.0),
+            Point3::new(lx, ly, 0.0),
+            Point3::new(0.0, ly, 0.0),
+        ];
+        let top = bottom.map(|point| point + Point3::new(0.0, 0.0, height));
+        let points = bottom.into_iter().chain(top).collect::<Vec<_>>();
+        let faces = vec![
+            vec![0, 3, 2, 1],
+            vec![4, 5, 6, 7],
+            vec![0, 1, 5, 4],
+            vec![1, 2, 6, 5],
+            vec![2, 3, 7, 6],
+            vec![3, 0, 4, 7],
+        ];
+        let mesh = PolyMesh::from_lists(
+            points,
+            &faces,
+            &[0; 6],
+            &[],
+            vec![patch("blade", "wall", 0, 1), patch("other", "patch", 1, 5)],
+            BTreeMap::new(),
+        );
+        (mesh, vec![[0, 1, 2, 3, 4, 5, 6, 7]])
+    }
+
+    #[test]
+    fn a_first_cell_with_an_edge_far_below_its_height_fails_only_on_a_moving_wall() {
+        // Stage 35's cold tip-LE cell is 0.034; its 3 µm first-layer rebuild, which starts, 0.040.
+        for (ly, passed) in [
+            (0.034, false),
+            (0.03699, false),
+            (0.037, true),
+            (0.040, true),
+        ] {
+            let (mesh, cells) = wall_box(1.0, ly, 1.0);
+            let report = wall_short_edge_ratios(&mesh, &cells, |_| Some(true));
+            let measured = report.patches[0].minimum_ratio.unwrap();
+            assert!((measured - ly).abs() < 1e-12, "{measured} != {ly}");
+            let gate = moving_wall_short_edge_gate(&report);
+            assert_eq!(gate.passed, passed, "{ly}");
+            assert_eq!(gate.failed, usize::from(!passed));
+            assert_eq!(report.worst_moving.as_ref().unwrap().site.cell, 0);
+        }
+        // The height, not the absolute edge, sets the ratio: a 0.5 edge on a 0.25-high cell passes.
+        let (mesh, cells) = wall_box(1.0, 0.5, 0.25);
+        let report = wall_short_edge_ratios(&mesh, &cells, |_| Some(true));
+        assert!((report.patches[0].minimum_ratio.unwrap() - 1.0).abs() < 1e-12);
+        let (mesh, cells) = wall_box(1.0, 0.01, 1.0);
+        let report = wall_short_edge_ratios(&mesh, &cells, |_| Some(false));
+        assert!(moving_wall_short_edge_gate(&report).passed);
+        assert_eq!(report.worst_moving, None);
+        // An unevaluable moving patch fails closed.
+        let report = wall_short_edge_ratios(&mesh, &[], |_| Some(true));
+        assert!(report.patches[0].unavailable_reason.is_some());
+        assert!(!moving_wall_short_edge_gate(&report).passed);
     }
 
     #[test]

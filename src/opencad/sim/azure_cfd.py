@@ -162,11 +162,26 @@ def keep_receipts(root, destination, request_sha):
     return stored
 
 
+def local_requested() -> bool:
+    """OPENCAD_LOCAL_CFD=1 runs managed CFD through the adapter's own local container path (a diagnostic on this host or a
+    Prism machine); unset, every CFD job goes to the managed Azure worker."""
+    return os.environ.get("OPENCAD_LOCAL_CFD", "").strip() == "1"
+
+
 def dispatch(sim: Any, obs: list, geometry: Any, cases: dict, *, dry_run: bool = False) -> dict:
     """Normal orchestration enters here before any computational mesh is written locally."""
     from opencad.sim import remote
 
     settings = sim.settings
+    if local_requested():
+        from opencad.assembly.simulate import adapter
+
+        if dry_run:
+            return {"status": "dry-run", "meshes": [], "runs": [{"case": case, "label": level.label, "reuse": None,
+                    "skipped": False} for case in sim.cases for level in sim.levels()], "execution": "local"}
+        result = adapter(sim.solver).run(sim, obs, geometry, cases)
+        result["execution"] = "local"
+        return result
     hosts = settings.get("remote") or os.environ.get("OPENCAD_REMOTE")
     image = settings.get("azure_worker_image") or os.environ.get(f"OPENCAD_AZURE_{sim.solver.upper()}_WORKER_IMAGE")
     if dry_run:

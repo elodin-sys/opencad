@@ -1,0 +1,349 @@
+id: spleen-c1
+title: 'VKI SPLEEN C1 high-speed low-pressure turbine cascade (flat endwall, steady inflow): placed blade,
+  periodic passage domain, mid-span blade isentropic Mach, Plane 06 total-pressure ratio and exit flow
+  angle at four Mach and Reynolds points'
+kind: machine
+truth_class: A
+role: validation
+source:
+  citation: Lavagnoli S., Lopes G., Simonassi L., Torre F. A. M. (von Karman Institute), SPLEEN - High
+    Speed Turbine Cascade - Test Case Database v5 (2024-09-09), Zenodo 13712768, doi:10.5281/zenodo.13712768;
+    H2020 Clean Sky 2 SPLEEN (grant 820883)
+  urls:
+  - https://zenodo.org/records/13712768
+  - https://doi.org/10.5281/zenodo.13712768
+  accessed: '2026-12-04'
+  revision: database v5, archive SPLEEN_HighSpeedTurbineCascade_Database_v5.zip (796668032 bytes, md5
+    e85ff6468e90477d2895817e349d30fc); the members used are pinned with their archive paths in provenance.yaml
+  license: CC-BY-4.0
+intent: Analyse the VKI SPLEEN C1 low-pressure turbine cascade from its supplied CAD. Place the blade
+  as supplied (mm, x axial, y pitchwise, z spanwise 0 to 165, the leading edge at the origin) on a fixed
+  joint. Build the fluid body of the cascade passage around it, between an inlet plane at the free-stream
+  measurement station (Plane 01, x = -1.12 C_ax) and an outlet plane at the exit traverse station (Plane
+  06, x = 1.5 C_ax), and name the inlet, the outlet, the two periodic sides and the blade surface as boundaries.
+  Declare the four operating points of the packet (exit isentropic Mach 0.70 to 0.95, exit Reynolds 70,000
+  and 120,000) with their inlet total pressure and temperature, exit static pressure, inlet flow angle
+  and free-stream turbulence; air as an ideal gas. Predict, at each point, the mid-span blade isentropic
+  Mach number distribution as a series against the signed surface distance from the leading edge, and
+  the Plane 06 total-pressure ratio and exit flow angle, with a steady compressible RANS analysis (SU2)
+  of one periodic passage on a three-level mesh ladder, with a transition model for the laminar boundary
+  layer at these Reynolds numbers.
+inputs:
+- path: inputs/spleen-c1-packet.md
+  kind: text
+  sha256: 9cbb21a5ae65c5dda549e7e72a1456cb947584c5e5efa1a1e13bd2a96a43dae2
+  note: blade and cascade geometry, measurement planes, the four operating points (CFD boundary conditions
+    per the database's Table 5-1) and what to predict
+- path: inputs/spleen-c1-blade.step
+  kind: cad
+  sha256: 28fe58abcc4ef55b4b45a40b624e757cc520ebb458ae00984df3a43483188f12
+  units: mm
+  note: one blade, the database's coordinate table interpolated (2000 points, periodic cubic) and extruded
+    over the 165 mm span (z 0 to 165); scripts/derive_spleen_c1.py
+- path: inputs/spleen-c1-profile.csv
+  kind: table
+  sha256: af7451b34a92dec1a9a479265420342d24e22431657f95e7d84ea4124c203821
+  units: mm
+  note: the same table as (x, y) points per side with the cumulative polyline distance S from the leading
+    edge
+truth:
+- path: truth/spleen-c1-blade.step
+  kind: cad
+  sha256: 28fe58abcc4ef55b4b45a40b624e757cc520ebb458ae00984df3a43483188f12
+  units: mm
+- path: truth/SPLEENC1_Geometry_Airfoil_2D_v1.xlsx
+  kind: table
+  sha256: eb02e45c1ff8b6f94fcb7a91209f5b0113c96b1ffa27f9cbaff18133cb37a4f2
+  units: m
+  note: the published coordinate table, for the mid-span section check and the tap positions
+- path: truth/references.yaml
+  kind: yaml
+  sha256: 6230dd9c62033d79a382533587f61e863eedd6252567c125bb83e915171f78fd
+  note: conditions, scalar references, turbulence, stated uncertainties and their derivation
+- path: truth/re70m090-isentropic-mach.csv
+  kind: table
+  sha256: 8dcd562c1dd81eaf4878dbaae157bb660414e13a968f44df091b1136ec2bc745
+  note: Re70M090 (design point) mid-span blade isentropic Mach number, 41 taps
+- path: truth/re70m070-isentropic-mach.csv
+  kind: table
+  sha256: c598f3b732b97538e5690429ee8965c2b5030e8c51645b12e1a48ae0eee7644b
+  note: Re70M070 mid-span blade isentropic Mach number, 41 taps
+- path: truth/re120m090-isentropic-mach.csv
+  kind: table
+  sha256: 9a5cf77bf464d6d933f76bde762c84f4aa7d6319efd0d4b377b9ca51b7dac1c0
+  note: Re120M090 mid-span blade isentropic Mach number, 41 taps
+- path: truth/re70m095-isentropic-mach.csv
+  kind: table
+  sha256: 9867123f2f3e20af41223807f1667863a9a32eaf9f96fb449c48cb6898906401
+  note: Re70M095 mid-span blade isentropic Mach number, 41 taps
+arms:
+- id: supplied-cad
+  design: spleen-c1
+  mode: analysis
+  inputs:
+  - inputs/spleen-c1-packet.md
+  - inputs/spleen-c1-blade.step
+  - inputs/spleen-c1-profile.csv
+  images: []
+  notes: 'Analysis mode: the reference CAD is among the inputs; the scored work is the placement, the
+    passage domain, the boundaries and the simulations.'
+observables:
+- id: blade
+  kind: solid
+  point:
+  - 20.0
+  - 5.0
+  - 82.5
+  from:
+    file: truth/spleen-c1-blade.step
+    measure: volume
+  tolerance_rel: 0.002
+  note: the blade body as supplied (point inside the profile at mid-span)
+- id: midspan_profile
+  kind: profile2d
+  plane: z
+  at: 82.5
+  solid: blade
+  reference: truth/SPLEENC1_Geometry_Airfoil_2D_v1.xlsx
+  reference_units: m
+  reference_sheet: SPLEENC1_Coord
+  reference_sides:
+  - - 0
+    - 1
+  - - 2
+    - 3
+  reference_skip: 2
+  p95_max: 0.05
+  tolerance_rel: 0.005
+  chord_definition: landmarks
+  chord_tolerance: 0.05
+  stagger_tolerance_deg: 0.05
+  note: 'the blade section at mid-span in place against the published table: p95 distance, area, LE-to-TE
+    chord (52.285 mm) and its angle (-24.40 deg)'
+performance:
+- id: isentropicMachRe70M090
+  quantity: isentropic_mach
+  unit: '-'
+  case: Re70M090
+  evidence: A
+  series: truth/re70m090-isentropic-mach.csv
+  x_column: 0
+  y_column: 1
+  skip: 1
+  u_meas_model:
+    kind: isentropic_mach
+    value: 0.00348
+    source: UNCERTAINTIES_v4 (95 %) static pressure 28.57 Pa and P01 30.65 Pa, halved and combined on
+      Ps/P01 at the series' lowest ratio 0.487 with P01 9500 Pa
+  u_input_model:
+    kind: relative
+    value: 0.00455
+    source: TestConditions_v2 M6,is 2 sigma 0.0061 and UNCERTAINTIES_v4 M6,is 0.0054 (95 %), halved, in
+      quadrature, over 0.899
+  z_max: 2.0
+  split: development
+  source: SPLEEN database v5, 1_SPLEENC1_NC_WGOFF/Blade/PT, St000_Re70_M090, s4970 (z/H 0.497), 41 pneumatic
+    taps
+  note: design point; scored as the RMS of the pointwise z over the taps (the prediction interpolated
+    at each tap); the stagnation tap is M 0
+  where: on the blade surface at mid-span, against the signed surface distance from the leading edge (0,
+    0) in mm (+ suction side), from the wall static pressure and the inlet total pressure
+- id: totalPressureRatioRe70M090
+  quantity: total_pressure_ratio
+  unit: '-'
+  case: Re70M090
+  evidence: A
+  value: 0.984635
+  uncertainty: 0.002
+  z_max: 2.0
+  split: development
+  source: SPLEEN database v5, 1_SPLEENC1_NC_WGOFF/PL06/L5HP, St000_Re70_M090 MeshOD_pa row z/H 0.49997
+    (P06/P01); 1 sigma half the stated L5HP P06/P01 0.004055 (95 %)
+  note: the mid-span profile loss (energy loss coefficient 0.031 in the database's definition, not scored)
+  where: at Plane 06 (x = 1.5 C_ax = 71.422 mm) at mid-span, the pitchwise mass-averaged total pressure
+    over the inlet total pressure
+- id: exitFlowAngleRe70M090
+  quantity: exit_flow_angle
+  unit: deg
+  case: Re70M090
+  evidence: A
+  value: 52.9127
+  uncertainty: 0.23
+  z_max: 2.0
+  split: development
+  source: SPLEEN database v5, PL06/L5HP St000_Re70_M090 MeshOD_pa row z/H 0.49997, 53.8 deg + deviation
+    -0.887 deg; 1 sigma half the stated deviation 0.456 deg (95 %)
+  note: magnitude of the angle from axial, the SU2 adapter's cascade convention (unsigned tangential component);
+    the source's signed value is -52.9127 (positive toward +y, truth/references.yaml); the exit flow points
+    toward -y
+  where: at Plane 06 (x = 1.5 C_ax) at mid-span, the pitchwise mass-averaged flow angle from the axial
+    direction
+- id: isentropicMachRe70M070
+  quantity: isentropic_mach
+  unit: '-'
+  case: Re70M070
+  evidence: A
+  series: truth/re70m070-isentropic-mach.csv
+  x_column: 0
+  y_column: 1
+  skip: 1
+  u_meas_model:
+    kind: isentropic_mach
+    value: 0.0026
+    source: UNCERTAINTIES_v4 (95 %) static pressure 28.57 Pa and P01 30.65 Pa, halved and combined on
+      Ps/P01 at the series' lowest ratio 0.609 with P01 10779 Pa
+  u_input_model:
+    kind: relative
+    value: 0.00463
+    source: TestConditions_v2 M6,is 2 sigma 0.0036 and UNCERTAINTIES_v4 M6,is 0.0054 (95 %), halved, in
+      quadrature, over 0.702
+  z_max: 2.0
+  split: development
+  source: SPLEEN database v5, 1_SPLEENC1_NC_WGOFF/Blade/PT, St000_Re70_M070, s4970 (z/H 0.497), 41 pneumatic
+    taps
+  note: scored as the RMS of the pointwise z over the taps
+  where: on the blade surface at mid-span, against the signed surface distance from the leading edge (0,
+    0) in mm (+ suction side), from the wall static pressure and the inlet total pressure
+- id: totalPressureRatioRe70M070
+  quantity: total_pressure_ratio
+  unit: '-'
+  case: Re70M070
+  evidence: A
+  value: 0.988742
+  uncertainty: 0.002
+  z_max: 2.0
+  split: development
+  source: SPLEEN database v5, PL06/L5HP St000_Re70_M070 MeshOD_pa row z/H 0.49997 (P06/P01); 1 sigma half
+    the stated L5HP P06/P01 0.004055 (95 %)
+  where: at Plane 06 (x = 1.5 C_ax = 71.422 mm) at mid-span, the pitchwise mass-averaged total pressure
+    over the inlet total pressure
+- id: exitFlowAngleRe70M070
+  quantity: exit_flow_angle
+  unit: deg
+  case: Re70M070
+  evidence: A
+  value: 53.0812
+  uncertainty: 0.23
+  z_max: 2.0
+  split: development
+  source: SPLEEN database v5, PL06/L5HP St000_Re70_M070 MeshOD_pa row z/H 0.49997, 53.8 deg + deviation
+    -0.719 deg; 1 sigma half the stated deviation 0.456 deg (95 %)
+  note: magnitude of the angle from axial (SU2 adapter cascade convention); the source's signed value,
+    positive toward +y, is negative (truth/references.yaml)
+  where: at Plane 06 (x = 1.5 C_ax) at mid-span, the pitchwise mass-averaged flow angle from the axial
+    direction
+- id: isentropicMachRe120M090
+  quantity: isentropic_mach
+  unit: '-'
+  case: Re120M090
+  evidence: A
+  series: truth/re120m090-isentropic-mach.csv
+  x_column: 0
+  y_column: 1
+  skip: 1
+  u_meas_model:
+    kind: isentropic_mach
+    value: 0.00205
+    source: UNCERTAINTIES_v4 (95 %) static pressure 28.57 Pa and P01 30.65 Pa, halved and combined on
+      Ps/P01 at the series' lowest ratio 0.482 with P01 16285 Pa
+  u_input_model:
+    kind: relative
+    value: 0.00336
+    source: TestConditions_v2 M6,is 2 sigma 0.0027 and UNCERTAINTIES_v4 M6,is 0.0054 (95 %), halved, in
+      quadrature, over 0.899
+  z_max: 2.0
+  split: held_out
+  source: SPLEEN database v5, 1_SPLEENC1_NC_WGOFF/Blade/PT, St000_Re120_M090, s4970 (z/H 0.497), 41 pneumatic
+    taps
+  note: Reynolds-number held-out point; scored as the RMS of the pointwise z over the taps
+  where: on the blade surface at mid-span, against the signed surface distance from the leading edge (0,
+    0) in mm (+ suction side), from the wall static pressure and the inlet total pressure
+- id: totalPressureRatioRe120M090
+  quantity: total_pressure_ratio
+  unit: '-'
+  case: Re120M090
+  evidence: A
+  value: 0.985956
+  uncertainty: 0.002
+  z_max: 2.0
+  split: held_out
+  source: SPLEEN database v5, PL06/L5HP St000_Re120_M090 MeshOD_pa row z/H 0.49997 (P06/P01); 1 sigma
+    half the stated L5HP P06/P01 0.004055 (95 %)
+  where: at Plane 06 (x = 1.5 C_ax = 71.422 mm) at mid-span, the pitchwise mass-averaged total pressure
+    over the inlet total pressure
+- id: exitFlowAngleRe120M090
+  quantity: exit_flow_angle
+  unit: deg
+  case: Re120M090
+  evidence: A
+  value: 52.8898
+  uncertainty: 0.23
+  z_max: 2.0
+  split: held_out
+  source: SPLEEN database v5, PL06/L5HP St000_Re120_M090 MeshOD_pa row z/H 0.49997, 53.8 deg + deviation
+    -0.910 deg; 1 sigma half the stated deviation 0.456 deg (95 %)
+  note: magnitude of the angle from axial (SU2 adapter cascade convention); the source's signed value,
+    positive toward +y, is negative (truth/references.yaml)
+  where: at Plane 06 (x = 1.5 C_ax) at mid-span, the pitchwise mass-averaged flow angle from the axial
+    direction
+- id: isentropicMachRe70M095
+  quantity: isentropic_mach
+  unit: '-'
+  case: Re70M095
+  evidence: A
+  series: truth/re70m095-isentropic-mach.csv
+  x_column: 0
+  y_column: 1
+  skip: 1
+  u_meas_model:
+    kind: isentropic_mach
+    value: 0.00373
+    source: UNCERTAINTIES_v4 (95 %) static pressure 28.57 Pa and P01 30.65 Pa, halved and combined on
+      Ps/P01 at the series' lowest ratio 0.458 with P01 9318 Pa
+  u_input_model:
+    kind: relative
+    value: 0.00313
+    source: TestConditions_v2 M6,is 2 sigma 0.0025 and UNCERTAINTIES_v4 M6,is 0.0054 (95 %), halved, in
+      quadrature, over 0.950
+  z_max: 2.0
+  split: held_out
+  source: SPLEEN database v5, 1_SPLEENC1_NC_WGOFF/Blade/PT, St000_Re70_M095, s4970 (z/H 0.497), 41 pneumatic
+    taps
+  note: Mach-number held-out point (suction-side peak M_is 1.12); scored as the RMS of the pointwise z
+    over the taps
+  where: on the blade surface at mid-span, against the signed surface distance from the leading edge (0,
+    0) in mm (+ suction side), from the wall static pressure and the inlet total pressure
+- id: totalPressureRatioRe70M095
+  quantity: total_pressure_ratio
+  unit: '-'
+  case: Re70M095
+  evidence: A
+  value: 0.984425
+  uncertainty: 0.002
+  z_max: 2.0
+  split: held_out
+  source: SPLEEN database v5, PL06/L5HP St000_Re70_M095 MeshOD_pa row z/H 0.49997 (P06/P01); 1 sigma half
+    the stated L5HP P06/P01 0.004055 (95 %)
+  where: at Plane 06 (x = 1.5 C_ax = 71.422 mm) at mid-span, the pitchwise mass-averaged total pressure
+    over the inlet total pressure
+- id: exitFlowAngleRe70M095
+  quantity: exit_flow_angle
+  unit: deg
+  case: Re70M095
+  evidence: A
+  value: 52.9111
+  uncertainty: 0.23
+  z_max: 2.0
+  split: held_out
+  source: SPLEEN database v5, PL06/L5HP St000_Re70_M095 MeshOD_pa row z/H 0.49997, 53.8 deg + deviation
+    -0.889 deg; 1 sigma half the stated deviation 0.456 deg (95 %)
+  note: magnitude of the angle from axial (SU2 adapter cascade convention); the source's signed value,
+    positive toward +y, is negative (truth/references.yaml)
+  where: at Plane 06 (x = 1.5 C_ax) at mid-span, the pitchwise mass-averaged flow angle from the axial
+    direction
+notes:
+- Development points Re70M090 (design) and Re70M070; Re120M090 (Reynolds) and Re70M095 (Mach) are held
+  out. The split was fixed on 2026-12-04 before any prediction of this case existed.
+- The operating-point uncertainty of the scalars is negligible against their measurement uncertainty (references.yaml),
+  so they carry no u_input.
+- The total-pressure ratio's 1 sigma (0.0020) is 13 % of the design-point loss 1 - P06/P01 (0.0154).

@@ -31,6 +31,24 @@ series:
     x: signed surface distance from the leading edge, mm (+ suction side, - pressure side)
     y: wall heat-transfer coefficient H = q / (T01 - Tw), W/m2/K
     conditions: {p01_bar: 1.828, T01_K: 413.30, p2_bar: 1.049, Tw_K: 301.15, M2_is: 0.927, Re2: 1.152e6, Tu_pct: 6.0, incidence_deg: 0.0}
+  MUR129:
+    file: truth/mur129-heat-transfer.csv
+    x: signed surface distance from the leading edge, mm (+ suction side, - pressure side)
+    y: wall heat-transfer coefficient H = q / (T01 - Tw), W/m2/K
+    conditions: {p01_bar: 1.849, T01_K: 409.20, p1_bar: 1.820, p2_bar: 1.165, Tw_K: 297.75, M2_is: 0.840, Re2: 1.1352e6, Tu_pct: 0.8, incidence_deg: 0.0}
+    transcription: >-
+      TN 174 Appendix 2, test MUR129 (OCR lines 1752-1856). The parameter block's outlet static pressure is cut to "1." by the
+      OCR; 1.165 bar is the outlet-conditions block's pressure, and p01/p2 = 1.849/1.165 gives M2,is 0.840 as printed. 44 of
+      45 gauges; the suction-side leading-edge gauge (S 0) prints 0.0 (failed) and is left out. Every coefficient matches its
+      own heat flux as H = q / (T01 - Tw) to 0.04 %.
+not_transcribed:
+  loss_and_exit_angle: >-
+    TN 174 section 7 / Appendix 3 (integrated, area-averaged loss coefficient and exit flow angle from a Pitot traverse over two
+    pitches at x/c_ax 1.433, 16 mm behind the trailing-edge plane, static pressure from the side-wall taps). Appendix 3 and the
+    loss definition's formula are missing from the pinned OCR, and the traverse tests are their own shots (Tu 1 %, T01 about
+    415 K, Re2 5e5 / 1e6 / 2e6 against M2,is), not MUR43 or MUR47. Second-hand values (De Cosmo and Salvadori 2019, reading
+    TN 174: loss 2.19 % at the MUR43 condition, about 3 % at MUR47; exit angle about 74.5 and 74.15 deg) are not scored: no
+    primary table, an unstated loss definition, and no SU2 adapter quantity for the lab's area-averaged traverse operator.
 uncertainty:
   stated: >-
     TN 174 section 2.6, 20:1 confidence interval: pressure about +-0.5 %, temperature about +-1.5 K, heat-transfer coefficient
@@ -44,4 +62,13 @@ uncertainty:
   heat_transfer_coefficient_1sigma_relative: 0.025
   heat_transfer_coefficient_1sigma: 12.0
   heat_transfer_derivation: >-
-    Half the stated 5 % (95 %) band; 0.025 x 480 W/m2/K (the series mean) = 12 W/m2/K, applied to every point.
+    Half the stated 5 % (95 %) band; 0.025 x 480 W/m2/K (the series mean) = 12 W/m2/K, applied to every point (until
+    2026-12-04; since then the manifest states 2.5 % of each point's own value).
+  per_point_model_since_2026_12_04: >-
+    The manifest's isentropic Mach series carry u_meas_model kind isentropic_mach, value 0.0035 (the 0.35 % ratio above,
+    pushed through the full isentropic relation per tap, finite at the stagnation tap), and u_input_model kind relative,
+    value 0.0115: the exit isentropic Mach number, which sets each nominal operating point, is uncertain by 2.3 % at 95 %
+    confidence in the same VKI facility (Cação Ferreira, Arts and Croner 2019, Int. J. Turbomach. Propuls. Power 4(4):37,
+    https://www.mdpi.com/2504-186X/4/4/37), 1.15 % at 1 sigma; to first order a tap's Mach number scales with the exit Mach
+    number (fixed velocity ratio), so each tap's input uncertainty is 1.15 % of its own Mach number. This understates the
+    sensitivity of a transonic shock's position (MUR47).

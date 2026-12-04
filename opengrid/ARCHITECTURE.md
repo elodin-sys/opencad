@@ -177,7 +177,8 @@ the ladder are acceptable results.
 | In-plane adjacent-cell area ratio, bulk (D42) | — | ≤ 3 (a note when exceeded) |
 | Periodic node mismatch after the exact transform | > 1e-9 m | ≤ 1e-12 m |
 | Boundary fidelity QT-6, every wall patch (D53) | node-to-surface > 1e-6 m; face chordal deviation > max(0.1 % local chord, 0.1 × first layer) | reported per patch, p50 / p95 / max |
-| Moving-wall corner angle (row audit) | > 150° | — |
+| Moving-wall short edge (row audit): a moving-wall first cell's shortest edge over its as-built wall-normal height | < 0.037 under `su2`; reported only under `openfoam`. Midway (log) between the Stage 35 rotor at a 2 µm first layer (0.034), whose blade tip leading edge went cold under SU2 and a second node-centred solver, and its 3 µm rebuild (0.040), the lowest of the rows that started (Rotor 37 and two LE-spacing variants, BabyJet, BabyJet-T1, Stage 35 at 3 and 4 µm) | — |
+| Moving-wall corner angle (row audit) | reported only, limit 150°: rows with 173° moving-wall corners started | — |
 | AMI coverage, every `cyclicAMI` face (polyMesh audit) | weight sum outside [0.945, 1.05] | — |
 | Closure, connected regions, patch ownership | any violation | none |
 | Cell count | over the declared budget | built = predicted |
@@ -848,7 +849,10 @@ cells beside the blade edge at the LE apex are where a cold SU2 start of a trans
 sub-millimetre gap is weakest: on Rotor 37, footprints whose cold solves diverged had ρ ≤ 0.97 at
 the apex and ≤ 0.62 at an end cell, footprints whose solves finished ρ ≥ 2.89 and ≥ 1.76. A larger
 first factor overfills the end columns; a larger end arclength, or widening a 20° wedge nose, folds
-the footprint. Under `openfoam` ρ is small by design.
+the footprint. Under `openfoam` ρ is small by design. The `su2` gate on the cold tip is the moving-wall
+short edge (§5.3), not ρ: ρ separates the Stage 35 meshes that went cold (0.044) and started (0.051)
+slightly less widely and exists only at a gap, while the short edge covers every moving cell and its
+worst on Stage 35 is the tip footprint's cell at the LE apex.
 
 **Records.** `RowMesh.gap` (`GapRecord`: layers, spacings, bound, footprint, near-edge screen,
 footprint choice, gap sliver test) and `RowMesh.hub_leak`; `CellSite::Inner` and `CellSite::Core`
@@ -1003,6 +1007,8 @@ options. Renders are review aids, never acceptance evidence (NFR-6).
   a topology change that is not built. A corner column leans, so its first cell holds about 60 % of
   the apex's ρ; Stage 35's 20° wedge tips keep ρ 0.03–0.4. Footprint adjacency ratios are notes
   above the target of 3.
+- The moving-wall short-edge limit (§5.3) rests on one pair of Stage 35 meshes whose ratios differ
+  by 18 %: the footprint scales with the first layer, so no measure tried separated them more widely.
 - Fillet surfaces, cavities and splitters are not meshed (FR-13).
 - Native checks of the largest meshes need more memory than a local container provides (§6.9);
   BabyJet-T1's full annulus at factor 1.5625 (about 38 M cells) is checked on remote hosts.

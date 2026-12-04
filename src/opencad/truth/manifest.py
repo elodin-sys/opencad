@@ -193,6 +193,19 @@ class Observable(Strict):
         return self
 
 
+class UncertaintyModel(Strict):
+    """A stated standard (1 sigma) uncertainty evaluated at each reference point, with its source. `absolute`: `value` in the
+    observable's unit; `relative`: `value` x |reference|; `isentropic_mach`: `value` is the relative standard uncertainty of the
+    static-to-inlet-total pressure ratio, carried through M = sqrt(2/(g-1) ((p/p0)^(-(g-1)/g) - 1)) as half the spread of M over
+    p/p0 (1 -+ value), the upper end capped at 1 so the stagnation point gets a finite value."""
+
+    kind: Literal["absolute", "relative", "isentropic_mach"]
+    value: float = Field(ge=0)
+    gamma: float = Field(default=1.4, gt=1)
+    source: str = Field(min_length=1, description="where the number comes from (document, table, confidence level)")
+    note: str = ""
+
+
 class PerformanceObservable(Strict):
     """A measured (A), numerical-reference (N) or analytic (C) value a machine's simulations must predict; X marks a proposed
     extension with no inherited validation (reported, never scored). Scored by z = |pred - ref| / sqrt(u_meas^2 + u_num^2 + u_input^2)
@@ -211,6 +224,8 @@ class PerformanceObservable(Strict):
     skip: int = 1
     uncertainty: float | None = Field(default=None, ge=0, description="standard uncertainty of the reference, same unit")
     u_input: float | None = Field(default=None, ge=0, description="standard uncertainty propagated from the declared inputs")
+    u_meas_model: UncertaintyModel | None = Field(default=None, description="per-point measurement uncertainty; combined with `uncertainty` in quadrature")
+    u_input_model: UncertaintyModel | None = Field(default=None, description="per-point uncertainty from the measured operating point; combined with `u_input` in quadrature")
     z_max: float = Field(default=2.0, gt=0)
     tolerance: float | None = Field(default=None, gt=0, description="absolute band for an exact (analytic) reference")
     digitized: bool = False
@@ -225,7 +240,7 @@ class PerformanceObservable(Strict):
         if self.status == "available" and self.evidence != "X":
             if self.value is None and self.series is None:
                 raise ValueError(f"performance {self.id}: an available reference needs value or series")
-            if self.uncertainty is None and self.tolerance is None:
+            if self.uncertainty is None and self.u_meas_model is None and self.tolerance is None:
                 raise ValueError(f"performance {self.id}: state the reference uncertainty (z-score) or an absolute tolerance")
         return self
 
