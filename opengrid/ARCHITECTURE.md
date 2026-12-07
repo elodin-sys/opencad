@@ -818,7 +818,9 @@ does not mesh its clearance, or whose case declares none, is the plain stacked r
 - **Per profile.** `su2` uses **the near-edge ring** (`InnerRing::NEAR_EDGE`): first layer
   `NEAR_EDGE_FIRST` = 3 × the outer ring's, the law's count from it, and ends of at least
   `MIN_END_WIDTH` × the spec's LE/TE spacing at factor 1, held in metres so the near-edge cells do
-  not thin with refinement. `openfoam` chooses among the graded ring at `L_law`, `L_law − 1`, …, 2
+  not thin with refinement. The spec's `row.clearance` (`kind: gap`) may override both:
+  `near_edge_first_factor` and `near_edge_end_arc_m` (metres, not scaled by the factor); unset,
+  the defaults above hold and the mesh is unchanged. `openfoam` chooses among the graded ring at `L_law`, `L_law − 1`, …, 2
   and the one-layer chunky ring by planar interpolation weight and then by testing each candidate's
   planned gap prisms at the determinant threshold; none passing, the benchtop fallbacks (§7.6) and
   the nose block.

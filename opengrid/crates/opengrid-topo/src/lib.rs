@@ -281,7 +281,7 @@ impl WallDeviation {
 }
 
 /// How a stacked row treats the blade row's declared tip or hub clearance.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ClearanceTreatment {
     /// The blade span between root and tip only: a declared gap lies outside the domain, whose
@@ -291,7 +291,25 @@ pub enum ClearanceTreatment {
     /// gap, the blade footprint is a hexahedral butterfly, and the gap layers follow the D30 law
     /// (their count follows the spacing). A row whose case declares no clearance is the plain
     /// stacked row.
-    Gap {},
+    Gap {
+        /// Under `su2`: the near-edge inner ring's first layer as a multiple of the outer ring's
+        /// at the same wall node; unset: `NEAR_EDGE_FIRST` (3). Ignored under `openfoam`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        near_edge_first_factor: Option<f64>,
+        /// Under `su2`: the smallest wall arclength (m, not scaled by the refinement factor) of
+        /// a footprint end without a wall corner; unset: `MIN_END_WIDTH` (4) × the LE/TE spacing
+        /// at factor 1. Ignored under `openfoam`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        near_edge_end_arc_m: Option<f64>,
+    },
+}
+
+impl ClearanceTreatment {
+    /// The meshed gap with the default near-edge ring.
+    pub const GAP: Self = Self::Gap {
+        near_edge_first_factor: None,
+        near_edge_end_arc_m: None,
+    };
 }
 
 /// The hub-leak strip (ARCHITECTURE.md §7.4): the narrowest band of the
@@ -584,6 +602,19 @@ impl MeshSpec {
         {
             return invalid("the largest spanwise spacing must be finite and positive");
         }
+        if let ClearanceTreatment::Gap {
+            near_edge_first_factor,
+            near_edge_end_arc_m,
+        } = row.clearance
+            && [near_edge_first_factor, near_edge_end_arc_m]
+                .into_iter()
+                .flatten()
+                .any(|value| !positive(value))
+        {
+            return invalid(
+                "the near-edge first factor and end arclength must be finite and positive",
+            );
+        }
         match (self.spacing.first_layer_rule, row.endwall_first_layer) {
             (FirstLayerRule::Spacing, EndwallFirstLayer::Blade) => Ok(()),
             (FirstLayerRule::D32Margin { .. }, EndwallFirstLayer::D32Margin { margin })
@@ -801,7 +832,7 @@ mod tests {
         let mut gap = row_spec();
         {
             let row = gap.row.as_mut().unwrap();
-            row.clearance = ClearanceTreatment::Gap {};
+            row.clearance = ClearanceTreatment::GAP;
             row.hub_rotating_m = Some(vec![[-0.005, 0.07]]);
             row.shroud_rotating_m = Some(Vec::new());
             row.hub_leak = Some(HubLeak {

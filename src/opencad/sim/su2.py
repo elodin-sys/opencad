@@ -235,14 +235,14 @@ among the bins its radial extent overlaps)."""
 LEAK_PROFILE = "inlet_leak.dat"
 IMAGE = "opencad/su2:8.5.0-oc1"  # one maintained patch set on the Studio and Azure
 REMOTE_IMAGE = ("opencadhpc65eca3.azurecr.io/su2:8.5.0-oc1-amd64-v3"
-                "@sha256:62eecea38c9a53a311b27dd0ac96a2b3932e104ae971c960aad0b344a03b990a")
+                "@sha256:031787984d6ce5ac6726c3a422755271637961a2246b3a2eabebdde6b4ea890f")
 QUALIFICATION_REMOTE_IMAGE = REMOTE_IMAGE
 # Compatibility aliases: every OpenCAD SU2 run uses the same source-visible
 # patch set; multigrid no longer selects a second image.
 PATCHED_IMAGE = IMAGE
 PATCHED_REMOTE_IMAGE = REMOTE_IMAGE
 PATCHSET = {"name": "8.5.0-oc1", "base": "v8.5.0 12eb826f049ef7f67df974dfcb44cf36ee07c0f8",
-            "sha256sums": "9e439801a3b7841d8ec0fffa069c8562558ea5514351349fe06a7f1dd7a8988b",
+            "sha256sums": "83c9844c4234654efdc75b6a6116f50392443b529df399f047184fd11ca7d9ae",
             "patches": {"0001-mg-rotate-periodic.patch": "a47df96ea1585db5d555727bd325b3b6860196ea7b925dc5bdcc56ab74a34c10",
                         "0002-mg-giles-coarse-bc.patch": "6f555499b4f0aecd52a8979a3a38d4fa0c189d4eebde1fe6767c12b586d407c9",
                         "0003-sliding-quad-dual.patch": "f1c57d7ca2e7ef5ef2df1bc052e83c09a24a870f66ff38176c2b0c1b62019d7b",
@@ -251,8 +251,9 @@ PATCHSET = {"name": "8.5.0-oc1", "base": "v8.5.0 12eb826f049ef7f67df974dfcb44cf3
                         "0006-static-station-temperature-output.patch": "fac0006fd73dd8060953bea3dd0a3c1772845de4b87990e22b6d00a3816b8c6f",
                         "0007-steady-outlet-ramp-offset.patch": "a691374c579c9c2ad672e162aac1b24e8688d63c6bad22b3b13b1b5feb0fe277",
                         "0008-stage35-coupled-restart.patch": "0a996077e250d0bb67282085b3f443778e6123ac540c7389dddfa428c4de07e7",
-                        "0009-fgmres-on-demand-basis.patch": "f0af1f34deafa54f0e6a112724f0c44f2eea4f10888048f5ac6f91b7db190257"}}
-PATCH_KEYS = ("MG_GILES_COARSE_BC",)  # config keys stock SU2 8.5.0 refuses
+                        "0009-fgmres-on-demand-basis.patch": "f0af1f34deafa54f0e6a112724f0c44f2eea4f10888048f5ac6f91b7db190257",
+                        "0010-moving-wall-rothalpy-energy.patch": "1da8f7b88dcd4eb2562bc6d535b41154a42757b20a6d73b287696e0c63e83581"}}
+PATCH_KEYS = ("MG_GILES_COARSE_BC", "MOVING_WALL_ROTHALPY_ENERGY")  # config keys stock SU2 8.5.0 refuses
 # per passage kind: bump a kind's when its meshes change for the same inputs
 MESH_REV = {"cascade": "7", "rotor": "9", "stage": "7"}
 OG_STAGE_REV = "og-1"  # an OpenGrid stage's composition (zones, names, leak strip); OpenGrid's own build is in its mesh key
@@ -2025,15 +2026,16 @@ def solver_image(s: dict[str, Any], remote: bool, needs_patch: bool) -> str:
     configuration containing a patch-only key."""
     image = str(s.get("image") or (REMOTE_IMAGE if remote else IMAGE))
     if needs_patch and patchset_of(image) is None:
-        raise ValueError(f"multigrid writes {', '.join(PATCH_KEYS)}, which requires the OpenCAD SU2 patch set")
+        raise ValueError(f"configuration writes a patch-only key ({', '.join(PATCH_KEYS)}), which requires the OpenCAD SU2 patch set")
     return image
 
 
 def patchset_of(image: str) -> dict[str, Any] | None:
     """PATCHSET when an image is the solver image or its managed worker."""
     name = image.split("@", 1)[0]
+    repo = name.rsplit(":", 1)[0] if ":" in name.rsplit("/", 1)[-1] else name
     maintained = {IMAGE, REMOTE_IMAGE.split("@", 1)[0]}
-    return PATCHSET if name in maintained or name.endswith("/cfd-worker-su2") else None
+    return PATCHSET if name in maintained or repo.endswith("/cfd-worker-su2") else None
 
 
 def cascade_surface_interval(settings: dict[str, Any], passage: str) -> int | None:
@@ -2139,6 +2141,9 @@ def config(case: dict[str, Any], meta: dict[str, Any], sim: Any, gs: dict[str, f
     )
     spatial_fourier = outlet_treatment.kind == "giles-fourier"
     giles_average, giles_fourier = outlet_treatment.average_relaxation, outlet_treatment.fourier_relaxation
+    moving_wall_rothalpy = s.get("moving_wall_rothalpy_energy", False)
+    if not isinstance(moving_wall_rothalpy, bool):
+        raise TypeError(f"moving_wall_rothalpy_energy must be a boolean, not {moving_wall_rothalpy!r}")
     lines = [
         "SOLVER= RANS", f"KIND_TURB_MODEL= {turb}", "MATH_PROBLEM= DIRECT",
         *([f"SST_OPTIONS= {', '.join(sst_options)}"] if sst_options else []),
@@ -2217,7 +2222,9 @@ def config(case: dict[str, Any], meta: dict[str, Any], sim: Any, gs: dict[str, f
         *multigrid_lines(s),
         "CONV_NUM_METHOD_FLOW= ROE", "MUSCL_FLOW= YES", f"SLOPE_LIMITER_FLOW= {limiter}", "VENKAT_LIMITER_COEFF= 0.05",
         f"LIMITER_ITER= {math.ceil(int(s.get('limiter_freeze', 999999)) / min(level, 1.0))}",
-        f"ENTROPY_FIX_COEFF= {entropy_fix:.6g}", "TIME_DISCRE_FLOW= EULER_IMPLICIT", "CONV_NUM_METHOD_TURB= SCALAR_UPWIND", "MUSCL_TURB= NO",
+        f"ENTROPY_FIX_COEFF= {entropy_fix:.6g}",
+        *(["MOVING_WALL_ROTHALPY_ENERGY= YES"] if moving_wall_rothalpy else []),
+        "TIME_DISCRE_FLOW= EULER_IMPLICIT", "CONV_NUM_METHOD_TURB= SCALAR_UPWIND", "MUSCL_TURB= NO",
         "TIME_DISCRE_TURB= EULER_IMPLICIT", "CFL_REDUCTION_TURB= 1.0",
         f"ITER= {n_it}", f"CONV_FIELD= ( {', '.join(convergence_fields)} )", f"CONV_CAUCHY_ELEMS= {int(s.get('cauchy_window', 1000))}",
         f"CONV_CAUCHY_EPS= {float(s.get('cauchy_eps', 2e-7)):.3g}", f"CONV_STARTITER= {start_it}",
@@ -2526,6 +2533,8 @@ def stage_config(case: dict[str, Any], meta: dict[str, Any], sim: Any, gs: dict[
         if row["rotates"]:
             body = ["GRID_MOVEMENT= ROTATING_FRAME", f"MOTION_ORIGIN= {o[0]:.9g} {o[1]:.9g} {o[2]:.9g}",
                     f"ROTATION_RATE= {w[0]:.9g} {w[1]:.9g} {w[2]:.9g}", "MACH_MOTION= 0.35"]
+            if s.get("moving_wall_rothalpy_energy", False):
+                body.append("MOVING_WALL_ROTHALPY_ENERGY= YES")
             if not warm:
                 body += ["RAMP_MOTION_FRAME= YES", f"RAMP_MOTION_FRAME_COEFF= (0.0, 20.0, {int(s.get('ramp_iterations', 1000))})"]
         else:
@@ -3648,13 +3657,29 @@ for c in cfg["cases"]:
                     last_side = side
                 if settled and abs(m - target) <= band and hi and lo:
                     break
+                p_floor = max(1000.0, 0.25 * c["p_start"])
+                if not hi and len(lo) >= 2:
+                    by_p = sorted(lo, key=lambda s: s["p"])
+                    low_s, prev_s = by_p[0], by_p[1]
+                    if (prev_s["p"] - low_s["p"] >= max(3000.0, 0.03 * c["p_start"])
+                            and low_s["mass_flow"] < target - band
+                            and (low_s["mass_flow"] - prev_s["mass_flow"]) <= max(0.25 * band, 0.0005 * target)):
+                        print(d, "abort: target_above_choke", "p", round(low_s["p"], 1),
+                              "mass flow", low_s["mass_flow"], "target", target, flush=True)
+                        stop_reason = "target_above_choke"
+                        break
                 if hi and lo:
                     a, b = max(hi, key=lambda s: s["p"]), min(lo, key=lambda s: s["p"])
                     fa, fb = (a["mass_flow"] - target) * weight["hi"], (b["mass_flow"] - target) * weight["lo"]
                     w = b["p"] - a["p"]
                     p = min(max(a["p"] + fa * w / (fa - fb), a["p"] + 0.05 * w), b["p"] - 0.05 * w)
                 else:  # an uncertain step still says which way to go
-                    p = p + dp if m > target else p - dp
+                    if m <= target and p <= p_floor and any(s["p"] <= p_floor + 1.0 for s in lo):
+                        print(d, "abort: target_above_choke at floor", "p", round(p, 1),
+                              "mass flow", m, "target", target, flush=True)
+                        stop_reason = "target_above_choke"
+                        break
+                    p = p + dp if m > target else max(p_floor, p - dp)
                     dp = min(dp * 1.5, c["dp_max"])
                 p = below_stall(p)
                 if p_stall is not None and not lo and p_stall - held() <= 0.001 * held():
@@ -3829,7 +3854,7 @@ progress("complete")
 
 ALLRUN = """set -e
 cd /case
-export OMPI_ALLOW_RUN_AS_ROOT=1 OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1 OMPI_MCA_osc=pt2pt{shm}
+export OMPI_ALLOW_RUN_AS_ROOT=1 OMPI_ALLOW_RUN_AS_ROOT_CONFIRM=1 OMPI_MCA_osc=pt2pt OMP_NUM_THREADS=1{shm}
 export OPENCAD_RANKS={ranks}
 python3 drive.py > log.drive 2>&1
 """
@@ -4131,7 +4156,12 @@ def settle_stop(sim: Any, rows: list[dict[str, Any]], gs: dict[str, float], inle
     raw = sim.settings.get("settle_stop")
     if not raw:
         return None
-    over = raw if isinstance(raw, dict) else {}
+    if isinstance(raw, str):
+        over = json.loads(raw)
+        if not isinstance(over, dict):
+            raise ValueError(f"settle_stop JSON string must decode to a mapping, not {over!r}")
+    else:
+        over = raw if isinstance(raw, dict) else {}
     unknown = set(over) - set(SETTLE_STOP)
     if unknown:
         raise ValueError(f"settle_stop takes {sorted(SETTLE_STOP)}, not {sorted(unknown)}")
@@ -5137,8 +5167,11 @@ def run(sim: Any, obs: list[Any], geom: Any, cases: dict[str, Any], *, dry_root:
     rt = "remote" if remote_spec else (None if dry_root else runtime.detect())
     if rt is None and not dry_root:
         return unavailable("no container runtime is running (Apple `container system start`, or Docker)")
+    moving_wall_rothalpy = s.get("moving_wall_rothalpy_energy", False)
+    if not isinstance(moving_wall_rothalpy, bool):
+        return failed(f"moving_wall_rothalpy_energy must be a boolean, not {moving_wall_rothalpy!r}")
     try:
-        image = solver_image(s, bool(remote_spec), bool(multigrid_lines(s)))
+        image = solver_image(s, bool(remote_spec), bool(multigrid_lines(s)) or moving_wall_rothalpy)
     except ValueError as e:
         return failed(str(e))
     if rt not in (None, "remote") and not runtime.has_image(image, rt):
@@ -5872,7 +5905,7 @@ def run(sim: Any, obs: list[Any], geom: Any, cases: dict[str, Any], *, dry_root:
             (ldir / "remote.json").unlink(missing_ok=True)  # an earlier job's record; a remote job writes its own
             (ldir / "drive.py").write_text(guest_driver)
             ranks = "$(nproc)" if remote_spec else str(local_ranks)
-            (ldir / "Allrun").write_text(ALLRUN.format(ranks=ranks, shm="" if remote_spec else LOCAL_SHM))
+            (ldir / "Allrun").write_text(ALLRUN.format(ranks=ranks, shm=LOCAL_SHM if rt == "container" else ""))
             # every rank reads and partitions the whole mesh before it holds its share; a remote node is the job's alone
             mem = None if remote_spec else f"{max(6, math.ceil(p['meta'].get('cells', 0) * 6e-6 + 0.25 * local_ranks) + 4)}G"
             jobs.append({"case_dir": ldir, "image": image, "argv": ["bash", "/case/Allrun"], "cpus": None if remote_spec else int(ranks),

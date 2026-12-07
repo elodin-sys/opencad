@@ -150,7 +150,7 @@ def test_an_oversize_mesh_goes_remote_with_the_same_digest_or_is_rerun_missing(t
     remote = FakeRunner()
     ev = _ev(solve, local, remote=remote)
     assert ev["independent_native_mesh"] and ev["rerun"]["location"] == "remote" and remote.calls[0]["memory"] == "93g"
-    amd64 = FakeRunner(digest="sha256:62eecea38c9a53a311b27dd0ac96a2b3932e104ae971c960aad0b344a03b990a")
+    amd64 = FakeRunner(digest="sha256:031787984d6ce5ac6726c3a422755271637961a2246b3a2eabebdde6b4ea890f")
     assert _ev(solve, local, remote=amd64)["independent_native_mesh"]
     time_marcher = FakeRunner(digest="sha256:2dd43e0c2ad1424dea814a9509f1569b0b703c36e43569d962815cab142e8c9c")
     assert "image_digest_mismatch" in _ev(solve, local, remote=time_marcher)["reasons"][0]["detail"]

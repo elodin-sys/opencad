@@ -21,7 +21,7 @@ fn gap_params(profile: QualityProfile, factor: f64) -> StackParams {
     StackParams {
         profile,
         factor,
-        clearance: ClearanceTreatment::Gap {},
+        clearance: ClearanceTreatment::GAP,
         ..StackParams::default()
     }
 }

@@ -490,7 +490,7 @@ mod tests {
                 assert_eq!(row.spec.spacing.inlet_outlet_m, 2e-3);
                 assert_eq!(
                     row.spec.row.as_ref().unwrap().clearance,
-                    ClearanceTreatment::Gap {}
+                    ClearanceTreatment::GAP
                 );
             }
         }

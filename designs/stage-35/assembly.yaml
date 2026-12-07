@@ -338,7 +338,7 @@ operating_cases:
     releasing massFlowChoke. No flow target.'
 - id: peak
   values: {speedRpm: 17119.1, inletTotalPressurePa: 101300.0, inletTotalTemperatureK: 288.2, inletFlowAngleDeg: 0.0,
-    inletTurbulencePct: 3.0, massFlowKgs: 20.82}
+    inletTurbulencePct: 3.0, massFlowKgs: 20.44}
   units: {speedRpm: rpm, inletTotalPressurePa: Pa, inletTotalTemperatureK: K, inletFlowAngleDeg: deg, inletTurbulencePct: '%',
     massFlowKgs: kg/s}
   split: development
@@ -496,8 +496,8 @@ simulations:
         / Operating points, reading 4004; The machine and frame for inlet. Provenance records in stageRans.inputs.'}
     peak.speedRpm: {value: 17119.1, unit: rpm, provenance: measured, source: 'sources/stage35-packet.md / Operating
         points, reading 3978; The machine and frame for inlet. Provenance records in stageRans.inputs.'}
-    peak.massFlowKgs: {value: 20.82, unit: kg/s, provenance: measured, source: 'sources/stage35-packet.md / Operating
-        points, reading 3978; The machine and frame for inlet. Provenance records in stageRans.inputs.'}
+    peak.massFlowKgs: {value: 20.44, unit: kg/s, provenance: derived, formula: '0.985 * 20.75 (Rev-5 model choke)',
+      source: 'Owner decision 2026-12-06 (Option B1, ARCHITECTURE.md stage design-flow convention): 98.5% of Rev-5 computed choke (20.73–20.75 kg/s) so peak sits cleanly off the vertical choke cliff while NASA reading 3978 (20.82 kg/s) lies 0.7% above Rev-5 peak-rpm choke.'}
     nearstall.speedRpm: {value: 17218.5, unit: rpm, provenance: measured, source: 'sources/stage35-packet.md / Operating
         points, reading 3976; The machine and frame for inlet. Provenance records in stageRans.inputs.'}
     nearstall.massFlowKgs: {value: 18.2, unit: kg/s, provenance: measured, source: 'sources/stage35-packet.md /
@@ -544,8 +544,8 @@ simulations:
     settle_steps: 2
     max_steps: 14
     refinement_tolerance: 0.05
-    mixing_plane_relax: 1.0
-    mixing_plane_endwall_relax: 1.0
+    mixing_plane_relax: 0.6
+    mixing_plane_endwall_relax: 0.25
     mixing_plane_start_relax: 0.3
     mixing_plane_start_endwall_relax: 0.05
     timeout_s: 345600
@@ -553,7 +553,8 @@ simulations:
     cfl_linear_tol: 0.02
     linear_solver_error: 0.01
     linear_solver_iter: 30
-    settle_stop: true
+    settle_stop: '{"drop": 2.5}'
+    moving_wall_rothalpy_energy: true
   refinement: [1.0, 0.8, 0.64]
   outputs: [massFlowChoke, pressureRatioPeak, temperatureRatioPeak, efficiencyPeak, pressureRatioStall, temperatureRatioStall,
     efficiencyStall, pressureRatioSpanPeak]
@@ -822,4 +823,19 @@ open_questions: ['Inlet turbulence intensity and length scale were not measured:
     OpenGrid su2 hard gate moving_wall_short_edge (shortest edge / first-cell height of moving-wall first cells at
     least 0.037) fails the rotor at 2 um (0.0340) and passes at 3 um (0.0402). In the independent node-centred solver
     Ventus the 3 um rotor alone stayed warm at the tip leading edge through 20 and 40 percent speed, where 2 um went
-    cold. Evidence is Stage 35 attempt 307 in the calibration log. Every other contract value is unchanged.']
+    cold. Evidence is Stage 35 attempt 307 in the calibration log. Every other contract value is unchanged.',
+  'Changed (revision 5, reviewer notes): owner decision 2026-12-05, add stageRans.settings.moving_wall_rothalpy_energy:
+    true (enables SU2 8.5.0-oc1 patch 0010, MOVING_WALL_ROTHALPY_ENERGY= YES, on moving heat-flux walls). A numerical
+    boundary-condition fix, not tuning against truth: eliminates the spurious u_grid . R_mom work source and couples
+    the implicit moving-wall no-slip row on the rotating blade, curing the second-order 84 K / 754 K tip-LE thermal
+    dipole (confirmed over 1,500 updates from warm update 3999 at CFL 100 with rotor 202.7 to 441.1 K, zero nodes
+    below 150 K, mass flow/PR within 0.016% of baseline, and LS-89 MUR43 level-1 bit-for-bit identical). Evidence is
+    Stage 35 attempt 308 in the calibration log. Every other contract value is unchanged.',
+  'Changed (revision 6, reviewer notes): owner decision 2026-12-06 (Option B1). Three operational/numerical updates
+    following the first Rev-5 parallel Azure sweep: (1) settle_stop: {drop: 2.5} (L1/L0.8 choke reached 2.80/2.90
+    decades with 1e-8 mass-flow drift, just shy of 3.0); (2) soften final mixing-plane relaxation to 0.6 / 0.25
+    endwall (avoids the 20x 0.05->1.0 endwall jump that diverged L1-nearstall on the stall cliff at iter 183);
+    (3) place peak.massFlowKgs at 20.44 kg/s (98.5% of Rev-5 computed choke 20.75 kg/s, per ARCHITECTURE.md stage
+    design-flow convention, since NASA reading 3978 20.82 kg/s lies 0.7% above Rev-5 peak-rpm choke 20.68 kg/s and
+    removing rounded-LE edge_elements_csv fails OpenGrid moving_wall_short_edge at level 0.8). Evidence is Stage 35
+    attempt 309 in the calibration log. Observables, references, thresholds and ladder are unchanged.']

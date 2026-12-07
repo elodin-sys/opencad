@@ -51,9 +51,9 @@ class Image:
 
 
 SU2_IMAGE = Image("opencad/su2:8.5.0-oc1",
-                  ("sha256:b456b3c8ccc6695cac9a8c8ca688cadb0d8b7b4d0446a1624008ccbb1e8a0ec9",
-                   "sha256:45a6976754e588020df2ec3f5c54d1706c42813ff69ba2e6020c041c938d1187",
-                   "sha256:62eecea38c9a53a311b27dd0ac96a2b3932e104ae971c960aad0b344a03b990a"))
+                  ("sha256:4d649ac822eb8e130160a58e476601565d81afec3527171291ff3aef95dd4869",
+                   "sha256:86aa72027bb5c12502e3cc2a0809bf8eb662a53ab0b47acfccfe2455e71a9766",
+                   "sha256:031787984d6ce5ac6726c3a422755271637961a2246b3a2eabebdde6b4ea890f"))
 OPENFOAM_IMAGE = Image("opencfd/openfoam-default:2412",
                        ("sha256:1ba02114b1c025c370f2e269a07677c16c9bea8d990fcd75ac8378aff9d41b50",
                         "sha256:b8b674f7d634a7b272efa00beabfe13eefdfe9d83b28281522544d06d47a17e4",

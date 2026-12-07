@@ -2745,6 +2745,11 @@ pub(crate) struct GapInputs<'a> {
     pub blade_height_m: f64,
     pub span_cap_m: f64,
     pub ends: EqualEnds,
+    /// The spec's near-edge first factor under `su2`; `None`: [`NEAR_EDGE_FIRST`].
+    pub near_edge_first_factor: Option<f64>,
+    /// The spec's near-edge end arclength (m) under `su2`; `None`: [`MIN_END_WIDTH`] × the law's
+    /// LE/TE spacing at factor 1.
+    pub near_edge_end_arc_m: Option<f64>,
 }
 
 /// Plan the gap of `end` (`gap_m`) and re-space the blade fractions `etas` to meet it (§2.8, §3):
@@ -2794,7 +2799,12 @@ pub(crate) fn plan(
     };
     let profile_ring = match inputs.profile {
         QualityProfile::Su2 => InnerRing {
-            end_arc_m: Some(MIN_END_WIDTH as f64 * inputs.law.le_te_m * inputs.law.factor),
+            first_factor: inputs.near_edge_first_factor.unwrap_or(NEAR_EDGE_FIRST),
+            end_arc_m: Some(
+                inputs
+                    .near_edge_end_arc_m
+                    .unwrap_or(MIN_END_WIDTH as f64 * inputs.law.le_te_m * inputs.law.factor),
+            ),
             ..InnerRing::NEAR_EDGE
         },
         QualityProfile::Openfoam => InnerRing::CHUNKY,

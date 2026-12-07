@@ -17,9 +17,14 @@ variable remain inert by default.
 7. Resume a steady Giles pressure ramp at an absolute update.
 8. Add opt-in mixing-plane and SST-k restart checkpointing.
 9. Allocate FGMRES basis storage on demand.
+10. Add opt-in `MOVING_WALL_ROTHALPY_ENERGY` moving-wall energy formulation
+    eliminating the discarded `u_grid · R_mom` work source and coupling the
+    implicit moving-wall no-slip row (`Δ(ρu) = u_grid Δρ`).
 
 The outlet-ring selector is enabled only with
 `OPENGRID_STAGE35_RING_MODE=area`; `audit` records the decision without
 changing it. Coupled restart checkpointing is controlled by the
 `SU2_RING_*` and `OPENCAD_SST_K_*` variables documented in
-`docker/su2/hb368/stage35-coupled-restart.md`.
+`docker/su2/hb368/stage35-coupled-restart.md`. The moving-wall rothalpy energy
+formulation is enabled only with `MOVING_WALL_ROTHALPY_ENERGY= YES` (default
+`NO`) and leaves stationary walls (`|u_grid| = 0`) bit-for-bit unchanged.

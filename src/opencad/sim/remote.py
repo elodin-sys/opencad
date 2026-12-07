@@ -56,7 +56,7 @@ exec "$@"
 """
 
 SOLVER_IMAGES = ("opencfd/openfoam-default:2412",
-                 "opencadhpc65eca3.azurecr.io/su2:8.5.0-oc1-amd64-v3@sha256:62eecea38c9a53a311b27dd0ac96a2b3932e104ae971c960aad0b344a03b990a")
+                 "opencadhpc65eca3.azurecr.io/su2:8.5.0-oc1-amd64-v3@sha256:031787984d6ce5ac6726c3a422755271637961a2246b3a2eabebdde6b4ea890f")
 UBUNTU_IMAGE = "Canonical:ubuntu-24_04-lts:server:latest"
 GALLERY_GROUP = "rg-opencad-hpc"
 GALLERY = "galOpencad"
@@ -85,13 +85,34 @@ class HostSpec:
         return f"{self.provider}:{self.region}:{self.size}" + (":spot" if self.spot else "")
 
 
+def _capacity_pools() -> list[HostSpec]:
+    """Approved Azure pools from cfd/azure-capacity.yaml for `azure:auto` multi-region scheduling."""
+    import yaml
+
+    path = Path(__file__).resolve().parents[3] / "cfd" / "azure-capacity.yaml"
+    if not path.is_file():
+        return [HostSpec("azure", "eastus", AZURE_SIZE, False)]
+    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+    spot = bool((data.get("policy") or {}).get("spot", False))
+    pools = []
+    for row in data.get("pools") or []:
+        region, size = row.get("region"), row.get("size")
+        if region and size == AZURE_SIZE and int(row.get("approved_nodes", 1)) > 0:
+            pools.append(HostSpec("azure", str(region), str(size), spot))
+    return pools or [HostSpec("azure", "eastus", AZURE_SIZE, False)]
+
+
 def parse_specs(spec: str) -> list[HostSpec]:
-    """Parse an ordered, cyclic list of azure:region:size[:spot] hosts."""
+    """Parse an ordered, cyclic list of azure:region:size[:spot] hosts (or `azure:auto` for all approved pools)."""
     out = []
     for item in spec.split(","):
-        m = re.fullmatch(r"azure:([a-z0-9]+):(Standard_[A-Za-z0-9_]+)(:spot)?", item.strip())
+        token = item.strip()
+        if token.lower() == "azure:auto":
+            out.extend(_capacity_pools())
+            continue
+        m = re.fullmatch(r"azure:([a-z0-9]+):(Standard_[A-Za-z0-9_]+)(:spot)?", token)
         if not m:
-            raise ValueError(f"invalid remote host {item!r}; expected azure:<region>:<vm size>[:spot]")
+            raise ValueError(f"invalid remote host {item!r}; expected azure:<region>:<vm size>[:spot] or azure:auto")
         out.append(HostSpec("azure", m[1], m[2], bool(m[3])))
     return out
 
@@ -908,10 +929,15 @@ def _capacity(spec: HostSpec) -> int:
     return max(1, min(n, int(cap))) if cap else n
 
 
-def run_many(jobs: list[dict], spec: str) -> list[dict]:
+def run_many(jobs: list[dict], spec: str, *, abort_on_failure: bool = False,
+             should_abort: Any = None, abort_file: str | Path | None = None) -> list[dict]:
     """Run jobs concurrently on cyclic host specs, returning runtime.run-shaped results in input order. A spec with more than one
     job runs at most as many at once as its vCPU quotas allow (_capacity), the rest waiting for a VM to be deleted. A SIGTERM
-    while they run cancels them like an interrupt, so every job thread still deletes its VM before the process exits."""
+    while they run cancels them like an interrupt, so every job thread still deletes its VM before the process exits.
+    When `abort_on_failure`, `should_abort(outcome) -> reason`, or `abort_file` / `OPENCAD_ABORT_FILE` fires, `cancel` is set
+    immediately so every running sibling VM terminates, archives compact diagnostics, and deletes itself cleanly."""
+    from concurrent.futures import FIRST_COMPLETED, wait
+
     specs = parse_specs(spec)
     if not jobs:
         return []
@@ -924,6 +950,18 @@ def run_many(jobs: list[dict], spec: str) -> list[dict]:
             print(f"remote: {count} jobs on {s}, {cap} at a time (vCPU quota)", flush=True)
         gates[s] = threading.BoundedSemaphore(cap)
     cancel = threading.Event()
+    abort_reasons: list[str] = []
+    abort_lock = threading.Lock()
+    raw_abort = abort_file if abort_file is not None else os.environ.get("OPENCAD_ABORT_FILE", "").strip()
+    abort_path = Path(raw_abort) if raw_abort else None
+
+    def trigger_abort(reason: str) -> None:
+        with abort_lock:
+            first = not cancel.is_set()
+            abort_reasons.append(reason)
+            cancel.set()
+        if first:
+            print(f"remote: ABORTING SWEEP ({reason}); cancelling all remaining Azure VMs", flush=True)
 
     def gated(job: dict, s: HostSpec) -> dict:
         cancelled = {"code": 130, "runtime": "remote", "image": job.get("image"), "digest": None, "seconds": 0.0, "log": str(job.get("log")),
@@ -933,17 +971,40 @@ def run_many(jobs: list[dict], spec: str) -> list[dict]:
             if cancel.is_set():
                 return cancelled
         try:
-            return cancelled if cancel.is_set() else _run_job(job, s, cancel)
+            if cancel.is_set():
+                return cancelled
+            res = _run_job(job, s, cancel)
         finally:
             gates[s].release()
+        if not cancel.is_set():
+            reason = should_abort(res) if callable(should_abort) else None
+            if not reason and abort_on_failure and res.get("code") not in (0, 130):
+                reason = res.get("error") or f"remote job exited {res.get('code')}"
+            if reason:
+                trigger_abort(str(reason))
+        return res
 
     previous = signal.signal(signal.SIGTERM, _interrupt) if threading.current_thread() is threading.main_thread() else None
     pool = ThreadPoolExecutor(max_workers=len(jobs), thread_name_prefix="opencad-remote")
     try:
         futures = [pool.submit(gated, job, s) for job, s in zip(jobs, assigned)]
-        return [future.result() for future in futures]
+        pending = set(futures)
+        while pending:
+            if abort_path is not None and not cancel.is_set() and abort_path.exists():
+                trigger_abort(f"abort file present: {abort_path}")
+            done, pending = wait(pending, timeout=0.5, return_when=FIRST_COMPLETED)
+            for future in done:
+                future.result()
+        results = [future.result() for future in futures]
+        if abort_reasons:
+            for item in results:
+                if item.get("code") == 130 and not item.get("abort_reason"):
+                    item["abort_reason"] = abort_reasons[0]
+        return results
     except BaseException:
         cancel.set()
+        if previous is not None:  # prevent a second SIGTERM from cutting VM deletion short
+            signal.signal(signal.SIGTERM, signal.SIG_IGN)
         raise
     finally:
         pool.shutdown(wait=True, cancel_futures=True)

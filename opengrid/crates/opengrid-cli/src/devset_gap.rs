@@ -901,7 +901,7 @@ mod tests {
     fn every_clearance_row_spec_meshes_its_gap() {
         let root = root();
         let devset = Devset3d::load(&root.join("cases/devset-gap.toml")).unwrap();
-        assert_eq!(devset.clearance, ClearanceTreatment::Gap {});
+        assert_eq!(devset.clearance, ClearanceTreatment::GAP);
         let ids: Vec<&str> = devset.row.iter().map(|row| row.id.as_str()).collect();
         assert_eq!(ids, ["lsrr-r1", "r37", "s35r", "s35s", "bj-t1"]);
         let ladders: Vec<(&str, &str)> = devset

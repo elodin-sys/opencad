@@ -1,0 +1,187 @@
+diff --git a/Common/include/CConfig.hpp b/Common/include/CConfig.hpp
+index 5b8a7d6..92e54b5 100644
+--- a/Common/include/CConfig.hpp
++++ b/Common/include/CConfig.hpp
+@@ -1122,6 +1122,7 @@ private:
+   bool SpatialFourier;              /*!< \brief option for computing the fourier transforms for subsonic non-reflecting BC. */
+   bool RampMotionFrame;             /*!< \brief option for ramping up or down the motion Frame values */
+   bool RampOutlet;                  /*!< \brief option for ramping up or down the outlet values */
++  bool MovingWallRothalpyEnergy;    /*!< \brief eliminate discarded moving-wall momentum residual from wall energy equation */
+   bool RampMUSCL;
+   bool RampRotatingFrame;           /*!< \brief option for ramping up or down the motion Frame values */
+   bool RampTranslationFrame;        /*!< \brief option for ramping up or down the outlet values */
+@@ -5250,6 +5251,9 @@ public:
+    */
+   bool GetRampOutflow(void) const { return RampOutlet; }
+ 
++  /*! Whether moving heat-flux walls eliminate u_grid . R_mom from the wall energy equation. */
++  bool GetMoving_Wall_Rothalpy_Energy(void) const { return MovingWallRothalpyEnergy; }
++
+   /*! First absolute update for a resumed steady Giles pressure ramp; defaults to zero. */
+   unsigned long GetSteadyOutletRampOffset() const;
+ 
+diff --git a/Common/include/linear_algebra/CSysMatrix.hpp b/Common/include/linear_algebra/CSysMatrix.hpp
+index ecb2695..74f9d68 100644
+--- a/Common/include/linear_algebra/CSysMatrix.hpp
++++ b/Common/include/linear_algebra/CSysMatrix.hpp
+@@ -833,6 +833,12 @@ class CSysMatrix {
+    */
+   void DeleteValsRowi(unsigned long block_i, unsigned long row);
+ 
++  /*!
++   * \brief Add a scaled row of a block-row into another row of the same block-row:
++   *        row(dst_row) += alpha * row(src_row) across all column blocks of block_i.
++   */
++  void AddScaledRowi(unsigned long block_i, unsigned long dst_row, unsigned long src_row, ScalarType alpha);
++
+   /*!
+    * \brief Modifies this matrix (A) and a rhs vector (b) such that (A^-1 * b)_i = x_i.
+    * \param[in] node_i - Index of the node for which to enforce the solution of all DOF's.
+diff --git a/Common/src/CConfig.cpp b/Common/src/CConfig.cpp
+index 9170eb3..462cdc5 100644
+--- a/Common/src/CConfig.cpp
++++ b/Common/src/CConfig.cpp
+@@ -1691,6 +1691,7 @@ void CConfig::SetConfig_Options() {
+   addDoubleOption("AVERAGE_MACH_LIMIT", AverageMachLimit, 0.03);
+   /*!\brief RAMP_OUTLET\n DESCRIPTION: option to ramp up or down the Giles outlet value*/
+   addBoolOption("RAMP_OUTLET", RampOutlet, false);
++  addBoolOption("MOVING_WALL_ROTHALPY_ENERGY", MovingWallRothalpyEnergy, false);
+   all_options.emplace(kSteadyOutletRampOffset, true);
+   option_map.emplace(kSteadyOutletRampOffset, new CSteadyOutletRampOffset);
+   rampOutletCoeff[0] = 100000.0; rampOutletCoeff[1] = 1.0; rampOutletCoeff[2] = 1000.0;
+diff --git a/Common/src/linear_algebra/CSysMatrix.cpp b/Common/src/linear_algebra/CSysMatrix.cpp
+index f9b5d54..b74f021 100644
+--- a/Common/src/linear_algebra/CSysMatrix.cpp
++++ b/Common/src/linear_algebra/CSysMatrix.cpp
+@@ -625,6 +625,17 @@ void CSysMatrix<ScalarType>::DeleteValsRowi(unsigned long block_i, unsigned long
+   }
+ }
+ 
++template <class ScalarType>
++void CSysMatrix<ScalarType>::AddScaledRowi(unsigned long block_i, unsigned long dst_row, unsigned long src_row,
++                                           ScalarType alpha) {
++  SU2_ZONE_SCOPED
++  for (auto index = row_ptr[block_i]; index < row_ptr[block_i + 1]; index++) {
++    for (auto iVar = 0u; iVar < nVar; iVar++)
++      matrix[index * nVar * nVar + dst_row * nVar + iVar] +=
++          alpha * matrix[index * nVar * nVar + src_row * nVar + iVar];
++  }
++}
++
+ template <class ScalarType>
+ void CSysMatrix<ScalarType>::MatrixVectorProduct(const CSysVector<ScalarType>& vec, CSysVector<ScalarType>& prod,
+                                                  CGeometry* geometry, const CConfig* config) const {
+diff --git a/SU2_CFD/include/solvers/CNSSolver.hpp b/SU2_CFD/include/solvers/CNSSolver.hpp
+index 4ac0ee4..920ac0a 100644
+--- a/SU2_CFD/include/solvers/CNSSolver.hpp
++++ b/SU2_CFD/include/solvers/CNSSolver.hpp
+@@ -42,6 +42,7 @@ private:
+   vector<su2double> Buffet_Metric;          /*!< \brief Integrated separation sensor for each boundary. */
+   vector<vector<su2double> > Buffet_Sensor; /*!< \brief Separation sensor for each boundary and vertex. */
+   su2double Total_Buffet_Metric = 0.0;      /*!< \brief Integrated separation sensor for all the boundaries. */
++  vector<unsigned char> MovingWallEliminated; /*!< \brief Per-node guard so corner nodes on multiple heat-flux markers eliminate u_grid . R_mom once. */
+ 
+   /*!
+    * \brief A virtual member.
+diff --git a/SU2_CFD/src/solvers/CNSSolver.cpp b/SU2_CFD/src/solvers/CNSSolver.cpp
+index fdf857c..1828c8e 100644
+--- a/SU2_CFD/src/solvers/CNSSolver.cpp
++++ b/SU2_CFD/src/solvers/CNSSolver.cpp
+@@ -84,6 +84,13 @@ void CNSSolver::Preprocessing(CGeometry *geometry, CSolver **solver_container, C
+ 
+   CommonPreprocessing(geometry, solver_container, config, iMesh, iRKStep, RunTime_EqSystem, Output);
+ 
++  if (dynamic_grid && config->GetMoving_Wall_Rothalpy_Energy() && !Output) {
++    BEGIN_SU2_OMP_SAFE_GLOBAL_ACCESS {
++      MovingWallEliminated.assign(nPointDomain, 0);
++    }
++    END_SU2_OMP_SAFE_GLOBAL_ACCESS
++  }
++
+   /*--- Compute gradient for MUSCL reconstruction, for output (i.e. the
+    turbulence solver, and post) only temperature and velocity are needed ---*/
+ 
+@@ -518,8 +525,24 @@ void CNSSolver::BC_HeatFlux_Wall_Generic(const CGeometry* geometry, const CConfi
+      condition (Dirichlet). Fix the velocity and remove any
+      contribution to the residual at this node. ---*/
+ 
++    const su2double* GridVel = dynamic_grid ? geometry->nodes->GetGridVel(iPoint) : nullptr;
++    const bool moving_rothalpy = dynamic_grid && config->GetMoving_Wall_Rothalpy_Energy() &&
++                                 (GeometryToolbox::SquaredNorm(nDim, GridVel) > 0.0);
++
++    if (moving_rothalpy && !MovingWallEliminated[iPoint]) {
++      MovingWallEliminated[iPoint] = 1;
++      for (auto iDim = 0u; iDim < nDim; ++iDim) {
++        LinSysRes(iPoint, nDim+1) -= GridVel[iDim] * LinSysRes(iPoint, iDim+1);
++      }
++      if (implicit) {
++        for (auto iDim = 0u; iDim < nDim; ++iDim) {
++          Jacobian.AddScaledRowi(iPoint, nDim+1, iDim+1, static_cast<su2mixedfloat>(-SU2_TYPE::GetValue(GridVel[iDim])));
++        }
++      }
++    }
++
+     if (dynamic_grid) {
+-      nodes->SetVelocity_Old(iPoint, geometry->nodes->GetGridVel(iPoint));
++      nodes->SetVelocity_Old(iPoint, GridVel);
+     }
+     else {
+       su2double zero[MAXNDIM] = {0.0};
+@@ -531,9 +554,11 @@ void CNSSolver::BC_HeatFlux_Wall_Generic(const CGeometry* geometry, const CConfi
+     nodes->SetVel_ResTruncError_Zero(iPoint);
+ 
+     /*--- If the wall is moving, there are additional residual contributions
+-     due to pressure (p v_wall.n) and shear stress (tau.v_wall.n). ---*/
++     due to pressure (p v_wall.n) and shear stress (tau.v_wall.n). When
++     MOVING_WALL_ROTHALPY_ENERGY is enabled, these cancel identically with
++     u_grid . F_wall_mom in the row elimination above. ---*/
+ 
+-    if (dynamic_grid) {
++    if (dynamic_grid && !moving_rothalpy) {
+       if (implicit) {
+         for (auto iVar = 0u; iVar < nVar; ++iVar)
+           Jacobian_i[nDim+1][iVar] = 0.0;
+@@ -542,7 +567,7 @@ void CNSSolver::BC_HeatFlux_Wall_Generic(const CGeometry* geometry, const CConfi
+       const auto Point_Normal = geometry->vertex[val_marker][iVertex]->GetNormal_Neighbor();
+ 
+       AddDynamicGridResidualContribution(iPoint, Point_Normal, geometry, UnitNormal,
+-                                         Area, geometry->nodes->GetGridVel(iPoint),
++                                         Area, GridVel,
+                                          Jacobian_i, Res_Conv, Res_Visc);
+     }
+ 
+@@ -558,7 +583,7 @@ void CNSSolver::BC_HeatFlux_Wall_Generic(const CGeometry* geometry, const CConfi
+       if (kind_boundary == HEAT_TRANSFER){
+ 
+         /*--- It is necessary to zero the jacobian entries of the energy equation. ---*/
+-        if (!dynamic_grid)
++        if (!dynamic_grid || moving_rothalpy)
+           for (auto iVar = 0u; iVar < nVar; ++iVar)
+             Jacobian_i[nDim+1][iVar] = 0.0;
+ 
+@@ -578,13 +603,24 @@ void CNSSolver::BC_HeatFlux_Wall_Generic(const CGeometry* geometry, const CConfi
+         Jacobian_i[nDim+1][nDim+1] += Transfer_Coefficient * dTdrhoe * Area;
+ 
+       }
+-      if (dynamic_grid || (kind_boundary == HEAT_TRANSFER)) {
++      if ((dynamic_grid && !moving_rothalpy) || (kind_boundary == HEAT_TRANSFER)) {
+         Jacobian.AddBlock2Diag(iPoint, Jacobian_i);
+       }
+ 
+       for (auto iVar = 1u; iVar <= nDim; iVar++) {
+         Jacobian.DeleteValsRowi(iPoint, iVar);
+       }
++      if (moving_rothalpy) {
++        const su2double dt = nodes->GetDelta_Time(iPoint);
++        const su2double Vol = geometry->nodes->GetVolume(iPoint) + geometry->nodes->GetPeriodicVolume(iPoint);
++        const su2double scale = (dt != 0.0) ? (1.0 + Vol / dt) : 1.0;
++        auto* diag = Jacobian.GetBlock(iPoint, iPoint);
++        if (diag) {
++          for (auto iDim = 0u; iDim < nDim; ++iDim) {
++            diag[(iDim + 1) * nVar + 0] = static_cast<su2mixedfloat>(-scale * SU2_TYPE::GetValue(GridVel[iDim]));
++          }
++        }
++      }
+     }
+   }
+   END_SU2_OMP_FOR

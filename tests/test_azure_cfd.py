@@ -178,3 +178,165 @@ def test_nonfinite_values_are_explicitly_removed_from_json_receipts():
     value, count = azure_cfd.json_safe({"good": 1.0, "bad": [float("nan"), float("inf")], "tuple": (2.0,)})
     assert count == 2 and value == {"good": 1.0, "bad": [None, None], "tuple": [2.0]}
     json.dumps(value, allow_nan=False)
+
+
+def test_azure_auto_parses_all_approved_capacity_pools():
+    specs = remote.parse_specs("azure:auto")
+    regions = [s.region for s in specs]
+    assert "eastus" in regions and "southcentralus" in regions
+    assert all(s.size == remote.AZURE_SIZE for s in specs)
+
+
+def test_remote_run_many_aborts_sweep_on_failure_and_abort_file(tmp_path, monkeypatch):
+    import threading
+    import time
+
+    started = threading.Event()
+    cancelled_seen = []
+
+    def fake_run(job, spec, cancel):
+        idx = job["idx"]
+        if idx == 0:
+            started.wait(timeout=2.0)
+            return {"code": 1, "error": "target_above_choke", "log": str(job["log"])}
+        started.set()
+        for _ in range(40):
+            if cancel.is_set():
+                cancelled_seen.append(idx)
+                return {"code": 130, "error": "cancelled", "log": str(job["log"])}
+            time.sleep(0.05)
+        return {"code": 0, "log": str(job["log"])}
+
+    monkeypatch.setattr(remote, "_capacity", lambda spec: 2)
+    monkeypatch.setattr(remote, "_run_job", fake_run)
+    jobs = [{"idx": i, "case_dir": tmp_path, "image": "img", "log": tmp_path / f"{i}.log"} for i in range(2)]
+    out = remote.run_many(jobs, "azure:eastus:Standard_HB368rs_v5", abort_on_failure=True)
+    assert out[0]["code"] == 1 and out[1]["code"] == 130 and cancelled_seen == [1]
+    assert "target_above_choke" in out[1].get("abort_reason", "")
+
+    # Abort file kill-switch test
+    kill = tmp_path / "ABORT"
+    seen_abort = []
+
+    def fake_run_wait(job, spec, cancel):
+        if job["idx"] == 0:
+            time.sleep(0.1)
+            kill.write_text("stop")
+        for _ in range(60):
+            if cancel.is_set():
+                seen_abort.append(job["idx"])
+                return {"code": 130, "error": "cancelled", "log": str(job["log"])}
+            time.sleep(0.05)
+        return {"code": 0, "log": str(job["log"])}
+
+    monkeypatch.setattr(remote, "_run_job", fake_run_wait)
+    out2 = remote.run_many(jobs, "azure:eastus:Standard_HB368rs_v5", abort_file=kill)
+    assert all(r["code"] == 130 for r in out2) and sorted(seen_abort) == [0, 1]
+
+
+def test_parallel_su2_fanout_merges_three_levels_and_aborts_on_choked_target(tmp_path, monkeypatch):
+    from opencad.schemas import ObservableSpec, OperatingCase, Simulation
+
+    sim_stub, geometry = specimen(tmp_path)
+    img = "opencadhpc65eca3.azurecr.io/cfd-worker-su2@sha256:" + "b" * 64
+    sim = Simulation(
+        id="stageRans",
+        physics="cfd_compressible",
+        solver="su2",
+        cases=["choke", "peak"],
+        bodies=["casing"],
+        refinement=[1.0, 0.8, 0.64],
+        outputs=["massFlowChoke", "pressureRatioPeak"],
+        settings={
+            "passage": "stage",
+            "remote": "azure:eastus:Standard_HB368rs_v5,azure:southcentralus:Standard_HB368rs_v5",
+            "azure_worker_image": img,
+            "azure_run_seconds": 3600,
+        },
+    )
+    obs = [
+        ObservableSpec(id="massFlowChoke", quantity="mass_flow", unit="kg/s", simulation="stageRans", case="choke", body="casing"),
+        ObservableSpec(id="pressureRatioPeak", quantity="total_pressure_ratio", unit="-", simulation="stageRans", case="peak", body="casing"),
+    ]
+    cases = {
+        "choke": OperatingCase(id="choke", description="choke", values={}),
+        "peak": OperatingCase(id="peak", description="peak", values={}),
+    }
+    vals = {
+        ("1", "choke"): 20.73, ("0.8", "choke"): 20.75, ("0.64", "choke"): 20.76,
+        ("1", "peak"): 1.80, ("0.8", "peak"): 1.82, ("0.64", "peak"): 1.83,
+    }
+    cells = {"1": 3_580_000, "0.8": 6_840_000, "0.64": 13_550_000}
+
+    def fake_run_many(jobs, hosts, *, abort_on_failure=False, should_abort=None, abort_file=None):
+        assert len(jobs) == 6 and abort_on_failure is True
+        outcomes = []
+        for job in jobs:
+            root = job["case_dir"]
+            req = json.loads((root / "request.json").read_text())
+            lv = str(req["simulation"]["refinement"][0])
+            lbl = "1" if lv == "1.0" else lv
+            cid = req["case_ids"][0]
+            oid = "massFlowChoke" if cid == "choke" else "pressureRatioPeak"
+            qty = "mass_flow" if cid == "choke" else "total_pressure_ratio"
+            val = vals[(lbl, cid)]
+            res = {
+                "status": "ok",
+                "solver": {"name": "su2", "image": img, "runtime": "azure-guest", "digest": img},
+                "method_identity": {"image": img.split("@")[0]},
+                "model": "SU2",
+                "assumptions": [],
+                "meshes": [{"label": lbl, "cells": cells[lbl]}],
+                "runs": [{
+                    "case": cid, "level": float(lbl), "label": lbl, "cells": cells[lbl],
+                    "status": "ok", "iterations": 4000, "values": {qty: val},
+                    "numerical": {qty: {"u_iteration": 1e-4, "drift": 1e-5}},
+                    "boundary_mass_conservation": {"relative_balance": 1e-4},
+                }],
+                "observables": {oid: {"status": "ok", "value": val, "unit": "-", "case": cid, "u_iteration": 1e-4}},
+                "errors": [],
+                "conservation": {"mass_balance": {"value": 1e-4, "tolerance": 0.005, "ok": True}},
+            }
+            (root / "compact-handback.json").write_text('{"schema":1}')
+            (root / "compact-handback").mkdir()
+            (root / "compact-handback" / azure_cfd.RECEIPT).write_text(
+                json.dumps({"request_sha256": job["argv"][-1], "result": res})
+            )
+            out = {"code": 0, "log": str(job["log"])}
+            assert should_abort(out) is None
+            outcomes.append(out)
+        return outcomes
+
+    monkeypatch.setattr(remote, "run_many", fake_run_many)
+    merged = azure_cfd.dispatch(sim, obs, geometry, cases)
+    assert merged["status"] == "ok" and merged["azure"]["parallel"] == "cases"
+    assert len(merged["meshes"]) == 3 and len(merged["runs"]) == 6
+    assert merged["observables"]["massFlowChoke"]["levels"] == [20.73, 20.75, 20.76]
+    assert merged["observables"]["massFlowChoke"]["resolved"] is True
+    assert merged["observables"]["pressureRatioPeak"]["levels"] == [1.80, 1.82, 1.83]
+
+    # Verify target_above_choke triggers immediate sweep abort
+    def fake_abort(jobs, hosts, *, abort_on_failure=False, should_abort=None, abort_file=None):
+        root = jobs[0]["case_dir"]
+        res = {"status": "ok", "runs": [{"status": "failed", "unresolved": {"reason": "target_above_choke", "last_attempted_pa": 95948.0}}]}
+        (root / "compact-handback.json").write_text('{"schema":1}')
+        (root / "compact-handback").mkdir()
+        (root / "compact-handback" / azure_cfd.RECEIPT).write_text(
+            json.dumps({"request_sha256": jobs[0]["argv"][-1], "result": res})
+        )
+        why = should_abort({"code": 0, "log": str(jobs[0]["log"])})
+        assert why is not None and "target_above_choke" in why
+        return [{"code": 0, "log": str(jobs[0]["log"])}] + [{"code": 130, "abort_reason": why, "log": str(j["log"])} for j in jobs[1:]]
+
+    monkeypatch.setattr(remote, "run_many", fake_abort)
+    aborted = azure_cfd.dispatch(sim, obs, geometry, cases)
+    assert aborted["status"] == "failed" and aborted["azure"]["aborted"] is True
+    assert "target_above_choke" in aborted["azure"]["abort_reason"]
+
+
+def test_su2_drive_has_choked_target_early_abort_and_pressure_floor():
+    from opencad.sim import su2
+
+    assert "target_above_choke" in su2.DRIVER
+    assert "p_floor = max(1000.0, 0.25 * c[\"p_start\"])" in su2.DRIVER
+

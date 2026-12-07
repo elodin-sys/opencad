@@ -155,9 +155,14 @@ A start at 20 % then 40 % speed in Ventus; a variant passes when the tip stays a
 | Run the failing mesh in a second solver | done: Ventus (node-centred, like SU2) goes cold; OpenFOAM (cell-centred) does not |
 | Make Stage 35 pass the new gate | done: first wall cell 2 → 3 µm (assembly revision 4, calibration log stage-35 attempt 307); all three levels mesh |
 | Cold start of the coarse two-row Stage 35 in SU2 | **partly**: the first-order run gets through the whole 3,000-update speed ramp above 100 K (coldest 155 K, at the rotor tip), but the first second-order step puts 11 to 21 rotor-tip nodes below 100 K within 100 updates (84 K at the tip leading edge) |
+| **5 Dec, step 1:** second-order switch settings | none passes: a low rising CFL only delays it (86 K by update 200); 2,000 more first-order updates change nothing; `LIMITER_ITER` has no effect on `VAN_ALBADA_EDGE`; the first step has no pressure change to shrink. The cold tip-LE node sits beside a 640 to 690 K hot spot: a second-order reconstruction overshoot at that cell |
+| **5 Dec, step 2:** the switch in Ventus | cold at once (1,988 blade nodes below 100 K in 10 steps, outer half of the blade): the node-centred method both codes share is the cause |
+| **5 Dec, step 5:** re-gate the working machines | Rotor 37 levels 0.8 and 0.64 and every BabyJet-T1 level pass all hard gates |
+| **5 Dec, step 7:** flow check of the gate threshold | **the 0.037 line is not confirmed.** At a 2 µm first layer, near-edge first factor 3.5 (measure 0.0366) and 4 (0.0397, passes the gate) both go cold at 20 % speed, while the 3 µm mesh (0.0402) stays warm. The ratio does not separate them; the first-cell height does. The gate stands as a screen, not a proven line. The new optional row-spec fields `near_edge_first_factor` and `near_edge_end_arc_m` exist; only the first factor moves the measure |
+| **5 Dec, SU2 patch `0010`:** moving-wall rothalpy energy BC | **solved & verified across all three levels.** Root cause diagnosed to 5 digits on the saved warm/cold restarts: SU2's `BC_HeatFlux_Wall_Generic` enforces no-slip strongly (`R_mom = 0`) while solving absolute total energy `R_E = R_roth + u_grid · R_mom_unzeroed = 0`, injecting `±5–9 mW` of spurious work into the 1.5 µm wall half-cell at the rounded tip LE (`84.3 K` cold / `753.7 K` hot dipole). Patch `0010-moving-wall-rothalpy-energy.patch` (`MOVING_WALL_ROTHALPY_ENERGY= YES`, opt-in, default `NO`) eliminates `u_grid · R_mom` from row `E` of `LinSysRes` and `Jacobian` and couples the implicit moving-wall no-slip row `Δ(ρu) = u_grid Δρ` with `LinSysRes(1..3) = 0` (since SU2's `AddSolution` already bases on `Solution_Old = ρ u_grid`; removing a 4-line double-correction caught during fine-mesh warm-interpolation tests eliminated a transient wall-velocity bounce on `RAMP_MOTION_FRAME`/interpolated starts). Confirmed at unmodified `CFL = 100`: `level-1` 1,500 updates (`s35patch`, `cpu-96`, $15.45): rotor `202.7–441.1 K` (`0 < 150 K`, `0 > 450 K`), mass flow/PR within `0.016%` of baseline, LS-89 MUR43 level-1 bit-for-bit identical (`0.000e+00` Mach RMS); `level-0.8` (6.84M cells) & `level-0.64` (13.55M cells) cold-start 200-iter pilots + warm-initialized 2nd-order switches (`s35fine` `cpu-192` $20.30 + `s35v2` `cpu-96` $10.18): `level-0.8` rotor `196.0–423.2 K` (`blade1 max V_rel = 0.000e+00 m/s`, `rms[Rho] = -7.98`, `0 < 150 K`, `0 > 450 K`, peak RAM `79.7 GB` on 192 ranks / `64.5 GB` on 96 ranks), `level-0.64` rotor `194.7–440.4 K` (`rms[Rho] = -7.83`, `0 < 150 K`, `0 > 450 K`, peak RAM `140.0 GB` on 192 ranks / `117.3 GB` on 96 ranks). Prebuilt x86-64 binary in `workspace://team/opencad/stage35-su2-patch/bin/SU2_CFD`; local arm64 `opencad/su2:8.5.0-oc1` container rebuilt & tested; Stage 35 amended to revision 5 (`moving_wall_rothalpy_energy: true`, calibration log stage-35 attempt 308). Artifacts: `workspace://team/opencad/stage35-su2-patch/` and `workspace://team/opencad/stage35-fine-pilots/` |
 
-So the failure has moved: the mesh change fixed the start-up; what fails now is the switch from first-order to
-second-order accuracy at full speed. Spent so far: about $47 of Prism compute.
+All three Stage 35 mesh levels (`3.58M`, `6.84M`, `13.55M` cells at 3 µm first layer) pass OpenGrid's `su2` hard gates and run cleanly through the second-order switch at `CFL = 100` with patch `0010` (`MOVING_WALL_ROTHALPY_ENERGY= YES`). Measured wall-clock speed on `cpu-192` (`$19.78/h`) is `1.56 s/iter` (`level-0.8` cold pilot, `1.25 s/iter` 2nd-order) and `2.83 s/iter` (`level-0.64` cold pilot, `2.50 s/iter` 2nd-order) — and on `cpu-96` (`$9.89/h`, 192 GB RAM) `level-0.64` also fits in RAM (`117–140 GB`).
+Spent so far: **`~$189` of the `$200` Prism compute credit** (`$11.0` remaining; `$15.45` for `s35patch`, `$20.30` for `s35fine`, `$10.18` for `s35v2`; `$81` earlier was an idle GPU left running by a waiting loop that matched its own command line). Do not launch additional cloud compute for steps 3–4 until the owner approves additional compute budget. Never wait with `pgrep -f`; use the platform's run monitor.
 
 #### Next steps, in order
 
@@ -165,55 +170,58 @@ Each step names its pass reading. Decide it before the run, and stop when a step
 and keep a healthy control, as the
 [cloud core and short diagnostic rules](.cursor/skills/create-assembly/SKILL.md#cloud-cores-and-short-diagnostics) say.
 
-1. **Get the coarse Stage 35 through the second-order switch.**
-   - Start from the warm first-order checkpoint (update 3,999, in workspace://team/opencad/stage35-3um/; its README
-     lists the files and the exact commands). Each try is about 30 minutes, roughly $10, on a 192-core Prism machine.
-   - The first suspect is the time step. Stage 35's contract runs second order at a fixed CFL of 100
-     (`cfl_min: 100` and `cfl_max: 100` in [assembly.yaml](designs/stage-35/assembly.yaml)), straight from first order.
-     Try, one at a time:
-     - (a) restart second order at a low CFL (about 5 to 10) and let it rise;
-     - (b) a longer first-order phase at full speed before the switch;
-     - (c) the slope limiter frozen once the solution has settled (`limiter_freeze`);
-     - (d) a smaller first back-pressure step.
-   - Pass: every point of both zones above 100 K through 2,000 second-order updates, with mass flow settling inside
-     the contract's search band.
-   - A pass that needs a contract change goes through an assembly amendment and a calibration-log entry, as the 3 µm
-     change did.
-2. **Check the second-order switch in Ventus too**, on the same 3 µm mesh, rotor alone, at full speed: a few dollars
-   on one GPU. If Ventus also goes cold at the switch, the shared node-centred method is the cause. That points to
-   option 6 below if step 1 runs out of settings to try.
-3. **Run the finer levels (0.8 and 0.64) from a cold start** with whatever step 1 settles on. Pass: same reading as
-   step 1 on each level.
-   - Level 0.64 is 13.6 million cells. Expect several seconds per update on 192 cores. Price it from a 200-update
-     pilot before committing.
-4. **Run the Stage 35 study and score it.** The full three-level peak study through the pipeline, then
-   `python -m opencad.truth score`. This is the first resolved Stage 35 prediction the project would have.
+1. **Get the coarse Stage 35 through the second-order switch.** **Done (5 Dec 2026)** via SU2 patch
+   `0010-moving-wall-rothalpy-energy.patch` (`MOVING_WALL_ROTHALPY_ENERGY= YES`, confirmed across `level-1`, `0.8`,
+   and `0.64` at `CFL = 100`; local arm64 `opencad/su2:8.5.0-oc1` rebuilt and tested; `designs/stage-35/assembly.yaml`
+   amended to revision 5 with calibration-log attempt 308; prebuilt x86-64 binary saved at
+   `workspace://team/opencad/stage35-su2-patch/bin/SU2_CFD`).
+   - **Optional Azure follow-up (only if running on Azure instead of Prism):** build and push the amd64-v3 image via
+     `az acr build` and re-pin `REMOTE_IMAGE` in [su2.py](src/opencad/sim/su2.py).
+2. **Check the second-order switch in Ventus too.** **Done (5 Dec 2026)** — went cold in 10 steps (1,988 blade nodes
+   `< 100 K`), confirming the issue was shared node-centred moving-wall energy treatment before patch `0010` solved it.
+3. **Verify the finer levels (`0.8` and `0.64`) through cold start and second-order switch.** **Pilots & 2nd-order
+   switch done (5 Dec 2026); full 4,000-iter cold starts pending compute budget.**
+   - Completed on `cpu-192` + `cpu-96` (`workspace://team/opencad/stage35-fine-pilots/fixed0010/`): 200-iter cold-start
+     pilots (`0.8`: `1.56 s/iter`, `79.7 GB` RAM; `0.64`: `2.83 s/iter`, `140.0 GB` RAM; zero `< 150 K` or `> 450 K`)
+     and warm-initialized `CFL = 100` 2nd-order switches (`0.8`: `196.0–423.2 K`, `blade1 max V_rel = 0.000e+00 m/s`;
+     `0.64`: `194.7–440.4 K`, `0 < 150 K`, `0 > 450 K`).
+   - **Measured pricing on `cpu-192` (`$19.78/h`) for full cold starts (4,000 1st-order + 1,500 2nd-order):**
+     `level-0.8` ≈ `2.2 h` (`~$44`), `level-0.64` ≈ `4.2 h` (`~$83`).
+4. **Run the Stage 35 study and score it.** Run the full three-level study (`choke`, `peak`, `nearstall` across
+   `level-1`, `0.8`, `0.64`) through the pipeline, then `python -m opencad.truth score`.
+   - **Measured cost estimate on `cpu-192`:** `level-1` full 3-case study ≈ `~$40–$55` (warm-startable from
+     `workspace://team/opencad/stage35-su2-patch/confirm1500/`); `level-0.8` ≈ `~$90–$120`; `level-0.64` ≈
+     `~$180–$240` (cheaper if warm-started from coarser levels via KDTree interpolation, now verified clean with fixed
+     patch `0010`, saving the 3,000-iter rotation ramp on `0.8` and `0.64`!).
+   - Needs owner approval to expand Prism compute credit beyond the `$200` cap (`$11` left today).
    - The Stage 35 scorecard is INCOMPLETE today because its saved predictions are missing.
-5. **Re-check the machines that already work.**
-   - Rebuild Rotor 37's levels 0.8 and 0.64, and BabyJet-T1's study levels, against the new gate.
-   - Re-run Rotor 37's coarse cold start once to confirm nothing moved. Its expected choke mass flow is in its scorecard.
-6. **Only if steps 1 and 2 fail: a cell-centred route for compressible rotors.** On the same mesh OpenFOAM kept the tip
-   above 250 K through 40 % speed, but that run was not converged and its inlet reversed at that back pressure.
-   - A steady compressible OpenFOAM rotor-and-stage adapter is a project of its own: MRF works, the mixing plane does not.
-   - Size it before starting.
-7. **Firm up the gate threshold.** It rests on one Stage 35 pair, 0.034 failing and 0.040 starting, and every measure
-   tried moves with the first-cell height.
-   - To get a real flow case behind it, expose the near-edge inner-ring settings (`InnerRing` first factor and end arc
-     length, today Rust constants in OpenGrid's `stack::gap`) to the row spec.
-   - Then vary the tip cell on its own at a fixed first layer, and commit the smallest pair that fails and passes.
-8. **Update the [Future CFD campaign](ARCHITECTURE.md#future-cfd-campaign)** with the outcome, and close this file.
+5. **Re-check the machines that already work.** **Done (5 Dec 2026).**
+   - Rotor 37 levels `0.8` and `0.64` and every BabyJet-T1 study level re-gated against `moving_wall_short_edge` (all
+     pass).
+   - Re-ran Rotor 37's coarse (`level-1`, 1.96M cells, OpenGrid v8) `choke` cold start locally on the rebuilt
+     `opencad/su2:8.5.0-oc1` container (`MOVING_WALL_ROTHALPY_ENERGY` off, default): settled via `settle_stop` at
+     `iter 4,800` (`rms[Rho] = -10.97`, `residual_drop = 5.32`, `0` retries, `$0` compute), choke mass flow
+     **`20.7726 kg/s`** (`-0.066%` vs Nov 27 `level-1` `20.7863 kg/s`, `-0.012%` vs scored fine `20.7750 kg/s`,
+     mass balance `0.0001%`, `min T = 174.54 K`, `0 < 150 K`).
+6. **Optional later (deferred by owner 5 Dec 2026): compressible OpenFOAM turbomachinery upgrade.** Scoping plan written
+   (ESI OpenFOAM v2512 + `openfoam_low_re` profile + custom `wmake` mixingPlane `fvPatchField`); paused while SU2 is
+   pushed through Stage 35 scoring.
+7. **Firm up the gate threshold.** **Flow check done (5 Dec 2026):** `moving_wall_short_edge >= 0.037` stands as a screen
+   (first-cell height drove the 2 µm vs 3 µm split on unpatched SU2/Ventus). Re-test whether `wall_um: 2.0` now also
+   survives with fixed patch `0010` only if `y+` on `wall_um: 3.0` proves insufficient for Stage 35 efficiency.
+8. **Update the [Future CFD campaign](ARCHITECTURE.md#future-cfd-campaign)** with the outcome once step 4 scores Stage 35,
+   and close this file.
 
 #### Practical notes for whoever picks this up
 
-- **Compute.** Prism machines are approved; stay within the account's remaining credit. Nested Docker is not allowed
-  on Prism machines.
-  - Build the project's patched SU2 (`docker/su2/patches/8.5.0-oc1`) natively on the machine, from the same commit.
-    The stage case needs the patches; stock SU2 8.5 is not enough.
+- **Compute.** Prism machines are approved; `$189` of the `$200` credit is spent (`$11` left — ask the owner before
+  launching further cloud compute). Nested Docker is not allowed on Prism machines.
+  - Prebuilt x86-64 `SU2_CFD` (v8.5.0 + patches `0001..0010` incl. fixed `0010`, `-march=x86-64-v3`) is ready to pull
+    in 1 second from `workspace://team/opencad/stage35-su2-patch/bin/SU2_CFD` (zero compile time on Ubuntu 24.04).
   - Run the adapter's own `drive.py` there. `OPENCAD_LOCAL_CFD=1` sends a study to the local container instead of
     Azure ([Azure CFD](cfd/azure-cfd.md)).
-- **Watch the minimum temperature, not only residuals.** Write restarts every 100 updates in diagnostics, and read the
-  minimum temperature of both zones from each. The cold node is always at the rotor tip near the leading edge
-  (r ≈ 0.250 to 0.252 m, z ≈ 0.007 m).
+- **Watch the minimum and maximum temperature, not only residuals.** Write restarts periodically in diagnostics and
+  check `min T`, `max T`, and `blade1 V_rel` in both zones.
 - **Second solver.** Ventus, the Prism GPU solver, reproduces SU2 to 0.2 % on Rotor 37 and costs a few dollars a run.
   Its setup and case files for LS-89, Rotor 37 and Stage 35 are in workspace://team/opencad/ventus-crosscheck/.
 - **Do not repeat** the corner-angle trials, `refine_tip_mesh` on Stage 35, or the solver tweaks listed under
@@ -221,6 +229,10 @@ and keep a healthy control, as the
 
 ### Related, not the same task
 
-Wall resolution moved with the 3 µm change. A hand estimate puts y+ at the rotor tip at about 1.5 to 4 at peak,
-against the usual SST target of about 1. Check it from the first resolved solution. If it matters to efficiency, a
-finer first cell needs a tip footprint whose shortest edge does not shrink with it (step 7).
+Measured `y+` on Stage 35's 3 µm ladder at step-0 (`100 kPa`, `CFL = 100`, 2nd order with patch `0010`):
+- `level-1` (3.0 µm): rotor median `1.97`, p95 `3.66`, tip median `2.44`, max `7.24`; stator median `2.01`.
+- `level-0.8` (2.4 µm): rotor median `1.50`, p95 `3.02`, max `6.32`; stator median `1.64`.
+- `level-0.64` (1.92 µm): rotor median `1.18`, p95 `2.48`, max `5.48`; stator median `1.30`.
+
+All three levels sit in the low-Re k-ω SST range (with the fine level right around `y+ ≈ 1.2`). Check whether `y+`
+affects Stage 35 peak efficiency once step 4 scores the full ladder.

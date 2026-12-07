@@ -187,11 +187,27 @@ def test_every_default_uses_one_patch_set_and_a_patch_key_refuses_an_unqualified
     assert su2.patchset_of(su2.REMOTE_IMAGE) == su2.PATCHSET == su2.patchset_of(su2.IMAGE)
     assert su2.patchset_of("registry.example/cfd-worker-su2@sha256:" + "a" * 64) == su2.PATCHSET
     assert su2.patchset_of("registry.example/su2:stock") is None
-    assert len(su2.PATCHSET["patches"]) == 9
+    assert len(su2.PATCHSET["patches"]) == 10
     _, plain = su2.method_metadata(_sim(), "rotor", su2.REMOTE_IMAGE)
     model, notes = su2.method_metadata(_sim(multigrid=3), "rotor", su2.PATCHED_REMOTE_IMAGE)
     assert "8.5.0-oc1" in model and len(notes) == len(plain) + 1
     assert "3 coarse levels in a V CYCLE" in notes[-1] and "FROZEN_STATE" in notes[-1] and "8.5.0-oc1" in notes[-1]
+
+
+def test_moving_wall_rothalpy_energy_config_option_is_opt_in_and_requires_patchset():
+    meta, gs = {"markers": ["inlet", "outlet", "blade", "periodic1", "periodic2"], "pitch_mm": 57.5}, su2.gas(_sim())
+    default_cfg = su2.config(_case(), meta, _sim(), gs, warm=False, rotor=None)
+    assert "MOVING_WALL_ROTHALPY_ENERGY" not in default_cfg
+    assert not su2.patched(default_cfg)
+
+    opt_in_cfg = su2.config(_case(), meta, _sim(moving_wall_rothalpy_energy=True), gs, warm=False, rotor=None)
+    assert "MOVING_WALL_ROTHALPY_ENERGY= YES" in opt_in_cfg
+    assert su2.patched(opt_in_cfg)
+    with pytest.raises(ValueError, match="requires the OpenCAD SU2 patch set"):
+        su2.solver_image({"image": "registry.example/su2:stock"}, True, su2.patched(opt_in_cfg))
+
+    with pytest.raises(TypeError, match="moving_wall_rothalpy_energy must be a boolean"):
+        su2.config(_case(), meta, _sim(moving_wall_rothalpy_energy="yes"), gs, warm=False, rotor=None)
 
 
 def test_the_turbulence_and_transition_models_are_settings_and_part_of_the_reuse_key():

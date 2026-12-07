@@ -1820,7 +1820,13 @@ pub fn plan(spec: BladeRowSpec, params: &StackParams) -> Result<StackPlan, Stack
         }
     }
     let gap = match (params.clearance, gap::GapEnd::of(&blade.spec.clearance)) {
-        (ClearanceTreatment::Gap {}, Some((end, gap_m))) => {
+        (
+            ClearanceTreatment::Gap {
+                near_edge_first_factor,
+                near_edge_end_arc_m,
+            },
+            Some((end, gap_m)),
+        ) => {
             let _stage = stage_span("plan_gap");
             let inputs = gap::GapInputs {
                 frame: &frame,
@@ -1838,6 +1844,8 @@ pub fn plan(spec: BladeRowSpec, params: &StackParams) -> Result<StackPlan, Stack
                 blade_height_m: height,
                 span_cap_m: span_spacing,
                 ends: params.ends,
+                near_edge_first_factor,
+                near_edge_end_arc_m,
             };
             let planned = gap::plan(&inputs, end, gap_m, &mut etas)?;
             timings.gap = Some(planned.timings);

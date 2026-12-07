@@ -106,8 +106,16 @@ def evidence_option(settings, name, default):
 
 
 def run_seconds(settings: dict[str, Any]) -> int:
-    """The guest's solver time limit, which the study states explicitly."""
-    limit = settings.get("azure_run_seconds")
+    """The guest's solver time limit, which the study states explicitly (or via OPENCAD_AZURE_RUN_SECONDS)."""
+    if "azure_run_seconds" in settings:
+        limit = settings["azure_run_seconds"]
+    elif raw := os.environ.get("OPENCAD_AZURE_RUN_SECONDS", "").strip():
+        try:
+            limit = int(raw)
+        except ValueError as exc:
+            raise ValueError("Set azure_run_seconds to the run's time limit in seconds") from exc
+    else:
+        limit = None
     if type(limit) is not int or limit < 1:
         raise ValueError("Set azure_run_seconds to the run's time limit in seconds")
     return limit
@@ -168,6 +176,216 @@ def local_requested() -> bool:
     return os.environ.get("OPENCAD_LOCAL_CFD", "").strip() == "1"
 
 
+def _parallel_mode(settings: dict[str, Any]) -> str:
+    raw = settings.get("azure_parallel")
+    if raw is None:
+        raw = os.environ.get("OPENCAD_AZURE_PARALLEL", "auto")
+    if isinstance(raw, bool):
+        return "auto" if raw else "off"
+    mode = str(raw).strip().lower()
+    if mode not in ("auto", "cases", "levels", "off", "none", "false", "0"):
+        raise ValueError(f"azure_parallel must be auto, cases, levels or off, not {raw!r}")
+    return "off" if mode in ("off", "none", "false", "0") else mode
+
+
+def _abort_on_failure(settings: dict[str, Any]) -> bool:
+    if "azure_abort_on_failure" in settings:
+        return bool(settings["azure_abort_on_failure"])
+    raw = os.environ.get("OPENCAD_AZURE_ABORT_ON_FAILURE", "1").strip().lower()
+    return raw not in ("0", "false", "no", "off")
+
+
+def _parallel_units(sim: Any, obs: list, cases: dict, *, restore: list, retain: list) -> tuple[str, list[tuple[str, Any, list, dict]]] | None:
+    """Split an independent multi-level or multi-case SU2 study into parallel Azure VM jobs."""
+    settings = sim.settings
+    mode = _parallel_mode(settings)
+    if sim.solver != "su2" or mode == "off":
+        return None
+    if restore or retain or any(settings.get(k) for k in ("restart_case", "restart_from", "warm_start", "held", "adaptive_terminal_case")):
+        return None
+    if not hasattr(sim, "model_copy") or not hasattr(sim, "refinement"):
+        return None
+    levels = sim.levels()
+    raw_levels = list(getattr(sim, "refinement", None) or [1.0])
+    if len(raw_levels) != len(levels):
+        raw_levels = [lv.factor for lv in levels]
+    case_ids = [c for c in sim.cases if c in cases]
+    if not case_ids:
+        case_ids = [None]
+    effective = "cases" if mode in ("auto", "cases") else "levels"
+    units: list[tuple[str, Any, list, dict]] = []
+    if effective == "cases" and len(levels) * len(case_ids) > 1:
+        for raw_lv, lv in zip(raw_levels, levels):
+            for cid in case_ids:
+                sub_cases = [cid] if cid is not None else []
+                sub_obs = [o for o in obs if o.case in (cid, None)]
+                sub_case_map = {cid: cases[cid]} if cid is not None and cid in cases else {}
+                sub_sim = sim.model_copy(update={"refinement": [raw_lv], "cases": sub_cases,
+                                                 "outputs": [o.id for o in sub_obs]})
+                tag = f"L{lv.label}-{cid or 'all'}"
+                units.append((tag, sub_sim, sub_obs, sub_case_map))
+        return "cases", units
+    if len(levels) > 1:
+        for raw_lv, lv in zip(raw_levels, levels):
+            sub_sim = sim.model_copy(update={"refinement": [raw_lv]})
+            units.append((f"L{lv.label}", sub_sim, obs, cases))
+        return "levels", units
+    return None
+
+
+def _subjob_abort_reason(tag: str, root: Path, request_sha: str, outcome: dict[str, Any]) -> str | None:
+    """Return a concise reason to abort the whole parallel sweep when a sub-job hits a fatal or wasted-work condition."""
+    if outcome.get("code") == 130:
+        return None
+    if outcome.get("code") not in (0, None):
+        return f"{tag}: remote exit {outcome.get('code')} ({outcome.get('error') or 'worker failed'})"
+    receipt = root / "compact-handback" / RECEIPT
+    if not receipt.is_file():
+        return f"{tag}: missing CFD receipt"
+    try:
+        payload = json.loads(receipt.read_text(encoding="utf-8"))
+        res = payload.get("result") if payload.get("request_sha256") == request_sha else None
+    except (OSError, json.JSONDecodeError):
+        return f"{tag}: unreadable CFD receipt"
+    if not isinstance(res, dict):
+        return f"{tag}: invalid CFD receipt"
+    if res.get("status") != "ok":
+        return f"{tag}: {res.get('error') or res.get('reason') or 'simulation failed'}"
+    for run in res.get("runs") or []:
+        unres = run.get("unresolved") or {}
+        if unres.get("reason") in ("target_above_choke", "pressure_search_exhausted", "no_usable_pressure_below_failure", "pressure_trial_incomplete"):
+            return f"{tag}: {unres['reason']} (last_p={unres.get('last_attempted_pa')})"
+        if run.get("status") == "failed":
+            return f"{tag}: {run.get('branch_reason') or 'case failed'}"
+    return None
+
+
+def merge_su2_results(sim: Any, obs: list, sub_entries: list[dict[str, Any]], *, mode: str, aborted_reason: str | None = None) -> dict[str, Any]:
+    """Combine parallel single-level or single-(level,case) SU2 Azure receipts into one standard multi-level result."""
+    from opencad.sim import predict, refinement as study_refinement, su2
+
+    levels = sim.levels()
+    level_order = {lv.label: idx for idx, lv in enumerate(levels)}
+    level_by_label = {lv.label: lv for lv in levels}
+    kind = str(sim.settings.get("passage", "cascade"))
+    dim = 2 if kind == "cascade" else 3
+
+    meshes_by_label: dict[str, dict[str, Any]] = {}
+    runs: list[dict[str, Any]] = []
+    errors: list[str] = []
+    balances: list[float] = []
+    interface_balances: list[dict[str, float]] = []
+    rows: dict[str, list[dict[str, Any]]] = {}
+    series: dict[str, dict[str, Any]] = {}
+    template: dict[str, Any] | None = None
+
+    for entry in sub_entries:
+        res = entry.get("result")
+        if not isinstance(res, dict):
+            if err := entry.get("error"):
+                errors.append(f"{entry['tag']}: {err}")
+            continue
+        if template is None and res.get("solver"):
+            template = res
+        errors.extend(res.get("errors") or [])
+        for m in res.get("meshes") or []:
+            lbl = str(m.get("label") or m.get("level") or "")
+            if lbl and lbl not in meshes_by_label:
+                meshes_by_label[lbl] = m
+        for run in res.get("runs") or []:
+            runs.append(run)
+            bm = run.get("boundary_mass_conservation") or {}
+            if bm.get("relative_balance") is not None:
+                balances.append(float(bm["relative_balance"]))
+            for row in run.get("interface_conservation") or []:
+                interface_balances.append(row)
+        sub_obs = res.get("observables") or {}
+        ok_runs = {(r.get("case"), str(r.get("label"))): r for r in (res.get("runs") or []) if r.get("status") == "ok"}
+        for o in obs:
+            odata = sub_obs.get(o.id)
+            if not isinstance(odata, dict) or odata.get("status") != "ok" or odata.get("value") is None:
+                continue
+            # Identify the level this sub-job produced for this observable.
+            sub_labels = [str(r.get("label")) for r in (res.get("runs") or []) if r.get("case") == o.case and r.get("status") == "ok"]
+            if not sub_labels:
+                sub_labels = [str(m.get("label") or m.get("level")) for m in (res.get("meshes") or []) if m.get("label") or m.get("level")]
+            if not sub_labels:
+                continue
+            lbl = sub_labels[-1]
+            lv = level_by_label.get(lbl)
+            run = ok_runs.get((o.case, lbl)) or {}
+            if odata.get("series") is not None:
+                series.setdefault(o.id, {})[lbl] = odata["series"]
+            num = (run.get("numerical") or {}).get(o.quantity) or {}
+            rec = {
+                "label": lbl,
+                "factor": lv.factor if lv else float(run.get("level") or 1.0),
+                "regions": lv.regions if lv else {},
+                "value": float(odata["value"]),
+                "last": float(odata["value"]),
+                "u_iteration": float(num.get("u_iteration") or odata.get("u_iteration") or 0.0),
+                "drift": num.get("drift"),
+                "samples": 1,
+                "cells": run.get("cells") or (meshes_by_label.get(lbl) or {}).get("cells"),
+                "iterations": run.get("iterations"),
+                "dim": dim,
+            }
+            rows.setdefault(o.id, []).append(rec)
+
+    ordered_meshes = [meshes_by_label[lv.label] for lv in levels if lv.label in meshes_by_label]
+    ordered_meshes.extend(m for lbl, m in meshes_by_label.items() if lbl not in level_order)
+    runs.sort(key=lambda r: (level_order.get(str(r.get("label")), 999), str(r.get("case") or "")))
+    azure_summary = {
+        "parallel": mode,
+        "aborted": bool(aborted_reason),
+        **({"abort_reason": aborted_reason} if aborted_reason else {}),
+        "jobs": [entry["azure"] for entry in sub_entries],
+    }
+
+    if not any(r.get("status") == "ok" for r in runs) or template is None:
+        return failed(aborted_reason or "; ".join(errors) or "no parallel Azure SU2 sub-job succeeded",
+                      runs=runs, meshes=ordered_meshes, azure=azure_summary)
+
+    tol = float(sim.settings.get("refinement_tolerance", 0.05))
+    studies, out = {}, {}
+    for o in obs:
+        recs = sorted(rows.get(o.id, []), key=lambda r: level_order.get(r["label"], 999))
+        studies[o.id] = su2.observable_mesh_study(o.id, recs, series.get(o.id), sim.settings,
+                                                  expected=len(levels), quantity=o.quantity)
+        pr_ = predict(recs, studies[o.id], o.unit, o.case)
+        if o.id in series and pr_.get("status") == "ok" and recs:
+            pr_["series"] = series[o.id].get(recs[-1]["label"])
+            pr_["series_levels"] = series[o.id]
+            pr_["series_discretisation"] = studies[o.id].get("series_discretisation")
+        out[o.id] = pr_
+
+    mb_tol = float(sim.settings.get("mass_balance_tolerance", 0.005))
+    conservation: dict[str, Any] = {}
+    if balances:
+        worst = max(balances)
+        conservation["mass_balance"] = {"value": worst, "tolerance": mb_tol, "ok": worst <= mb_tol}
+    if interface_balances:
+        for quantity, check in su2.stage_interface_checks(interface_balances, sim.settings).items():
+            conservation[f"interface_{quantity}"] = check
+
+    merged = {
+        "status": "failed" if aborted_reason else "ok",
+        **({"error": f"Azure parallel sweep aborted: {aborted_reason}"} if aborted_reason else {}),
+        "solver": template.get("solver"),
+        "method_identity": template.get("method_identity"),
+        "model": template.get("model"),
+        "observables": out,
+        "meshes": ordered_meshes,
+        "runs": runs,
+        "errors": errors,
+        "conservation": conservation,
+        "refinement": study_refinement(studies, tol, []) if len(levels) > 1 else None,
+        "assumptions": template.get("assumptions"),
+        "azure": azure_summary,
+    }
+    return merged
+
+
 def dispatch(sim: Any, obs: list, geometry: Any, cases: dict, *, dry_run: bool = False) -> dict:
     """Normal orchestration enters here before any computational mesh is written locally."""
     from opencad.sim import remote
@@ -208,6 +426,76 @@ def dispatch(sim: Any, obs: list, geometry: Any, cases: dict, *, dry_run: bool =
         return unavailable(str(exc))
     destination = geometry.actx.results_dir / "sim" / sim.id / "azure"
     destination.mkdir(parents=True, exist_ok=True)
+    try:
+        plan = _parallel_units(sim, obs, cases, restore=restore, retain=retain)
+    except ValueError as exc:
+        return failed(str(exc))
+    if plan is not None:
+        mode, units = plan
+        abort_fail = _abort_on_failure(settings)
+        roots: list[tuple[str, TemporaryDirectory, Path, str]] = []
+        jobs: list[dict[str, Any]] = []
+        meta_by_dir: dict[Path, tuple[str, str]] = {}
+        try:
+            for tag, sub_sim, sub_obs, sub_cases in units:
+                td = TemporaryDirectory(prefix=f"request-{tag}-", dir=destination)
+                root = Path(td.name)
+                req_sha = packet(root, sub_sim, sub_obs, geometry, sub_cases, image)
+                roots.append((tag, td, root, req_sha))
+                meta_by_dir[root] = (tag, req_sha)
+                jobs.append({"case_dir": root, "work_mount": str(MOUNT), "image": image,
+                             "argv": ["/opt/opencad-python/bin/python", "-IB", "-m", "opencad.sim.azure_cfd", req_sha],
+                             "log": root / "log.azure", "timeout": timeout,
+                             "compact_handback": {"receipts": [RECEIPT], "native": [], "archive": None, "restore": []}})
+            print(f"azure_cfd: parallel fan-out ({mode}): {len(jobs)} jobs across {hosts} (abort_on_failure={abort_fail})", flush=True)
+
+            def check_abort(outcome: dict[str, Any]) -> str | None:
+                if not abort_fail:
+                    return None
+                root = Path(outcome["log"]).parent if outcome.get("log") else None
+                if root not in meta_by_dir:
+                    return None
+                tag, req_sha = meta_by_dir[root]
+                return _subjob_abort_reason(tag, root, req_sha, outcome)
+
+            try:
+                outcomes = remote.run_many(jobs, str(hosts), abort_on_failure=abort_fail, should_abort=check_abort)
+            except KeyboardInterrupt:
+                for _, _, root, req_sha in roots:
+                    keep_receipts(root, destination, req_sha)
+                raise
+            entries: list[dict[str, Any]] = []
+            aborted_reason: str | None = None
+            for (tag, _, root, req_sha), outcome in zip(roots, outcomes):
+                stored = keep_receipts(root, destination, req_sha)
+                evidence = {**outcome, "tag": tag, "request_sha256": req_sha, "evidence_dir": str(stored)}
+                if outcome.get("abort_reason") and aborted_reason is None:
+                    aborted_reason = str(outcome["abort_reason"])
+                receipt = stored / "compact-handback" / RECEIPT
+                if not receipt.is_file():
+                    reason = outcome.get("error") or "Azure worker did not return a CFD receipt"
+                    if abort_fail and outcome.get("code") not in (0, 130) and aborted_reason is None:
+                        aborted_reason = f"{tag}: {reason}"
+                    entries.append({"tag": tag, "azure": evidence, "result": None, "error": reason})
+                    continue
+                payload = json.loads(receipt.read_text(encoding="utf-8"))
+                if payload.get("request_sha256") != req_sha or not isinstance(payload.get("result"), dict):
+                    reason = "CFD receipt refers to a different or invalid request"
+                    entries.append({"tag": tag, "azure": evidence, "result": None, "error": reason})
+                    continue
+                sub_res = payload["result"]
+                evidence["receipt_sha256"] = file_sha(receipt)
+                if abort_fail and aborted_reason is None:
+                    why = _subjob_abort_reason(tag, stored, req_sha, outcome)
+                    if why:
+                        aborted_reason = why
+                entries.append({"tag": tag, "azure": evidence, "result": sub_res, "error": sub_res.get("error")})
+            return merge_su2_results(sim, obs, entries, mode=mode, aborted_reason=aborted_reason)
+        except (OSError, ValueError, RuntimeError) as exc:
+            return failed(str(exc))
+        finally:
+            for _, td, _, _ in roots:
+                td.cleanup()
     with TemporaryDirectory(prefix="request-", dir=destination) as name:
         root = Path(name)
         try:

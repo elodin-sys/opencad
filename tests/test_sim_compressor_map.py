@@ -7,7 +7,7 @@ import yaml
 from opencad.sim import compressor_map, measurement
 
 IMAGE = "opencadhpc65eca3.azurecr.io/su2:8.5.0-oc1-amd64-v3"
-DIGEST = "sha256:62eecea38c9a53a311b27dd0ac96a2b3932e104ae971c960aad0b344a03b990a"
+DIGEST = "sha256:031787984d6ce5ac6726c3a422755271637961a2246b3a2eabebdde6b4ea890f"
 QUANTITIES = (
     "corrected_mass_flow_kgs",
     "total_pressure_ratio",
