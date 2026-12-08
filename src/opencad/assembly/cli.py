@@ -6,6 +6,8 @@ import argparse
 import sys
 from pathlib import Path
 
+from opencad import workspace
+
 
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(prog="opencad assembly", description=__doc__)
@@ -49,6 +51,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("name")
     p.add_argument("stage")
     backend(p)
+    for command in sub.choices.values():
+        command.add_argument("--private", action="store_true", help="use the ocad design workspace")
     return ap
 
 
@@ -60,21 +64,26 @@ def main(argv: list[str] | None = None) -> int:
         set_backend(args.backend)
     from opencad.assembly import AssemblyError
     from opencad.contract import ContractError
+    from opencad.paths import PartNameError, resolve_assembly
 
     try:
+        if args.verb != "check" and hasattr(args, "name"):
+            args.name = resolve_assembly(args.name)
         if args.verb == "stage":
             from opencad.assembly.draft import stage_request
 
-            print(stage_request(args.name, args.intent, [Path(s) for s in args.source], [Path(i) for i in args.image], args.notes))
+            print(stage_request(args.name, args.intent, [workspace.attachment_path(s) for s in args.source],
+                                [workspace.attachment_path(i) for i in args.image], args.notes))
             return 0
         if args.verb == "check":
             from opencad.contract import check_assembly_bundle, lint_assembly, load_assembly
 
-            problems = check_assembly_bundle(Path(args.dir), args.name)
+            directory = workspace.workspace_path(args.dir)
+            problems = check_assembly_bundle(directory, args.name)
             if problems:
                 print("assembly bundle problems:\n  - " + "\n  - ".join(problems))
                 return 1
-            a = load_assembly(Path(args.dir))
+            a = load_assembly(directory)
             print(f"ok: {args.dir} ({len(a.parts)} bodies, {len(a.joints)} joints, {len(a.transmissions)} transmissions, {len(a.simulations)} simulations)")
             for w in lint_assembly(a)[1]:
                 print(f"warning: {w}")
@@ -86,15 +95,19 @@ def main(argv: list[str] | None = None) -> int:
 
             if args.tag:
                 os.environ["OPENCAD_TAG"] = args.tag
-            note = args.amend
-            if note and Path(note).is_file():
-                note = Path(note).read_text(encoding="utf-8")
+            note = workspace.note_argument(args.amend) if args.amend else None
+            if note:
+                try:
+                    if Path(note).is_file():
+                        note = Path(note).read_text(encoding="utf-8")
+                except OSError:
+                    pass  # inline amendment text may be longer than a filename
             from opencad.backends.registry import current_id, get
             from opencad.costing import begin_credits, mark_cell_start, write_cell_cost
             from opencad.paths import results_root
 
             be = args.backend or current_id()
-            results_dir = results_root(be) / Path(args.name).name
+            results_dir = workspace.check_tree(results_root(be) / args.name)
             mark_cell_start(results_dir, reset=args.fresh)
             if be == "zoo":
                 begin_credits(results_dir, get(be).engine.preflight().get("billing"), reset=args.fresh)
@@ -110,12 +123,12 @@ def main(argv: list[str] | None = None) -> int:
         if args.verb == "check-source":
             from opencad.assembly.verify import critic
 
-            return critic(args.name, ledger=Path(args.ledger) if args.ledger else None, as_json=args.json)
+            return critic(args.name, ledger=workspace.workspace_path(args.ledger) if args.ledger else None, as_json=args.json)
         if args.verb == "stage-run":
             from opencad.assembly.pipeline import run_stage
 
             return run_stage(args.name, args.stage)
-    except (AssemblyError, ContractError) as e:
+    except (AssemblyError, ContractError, PartNameError, workspace.WorkspaceError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
     return 2

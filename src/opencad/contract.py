@@ -12,12 +12,14 @@ from typing import Any
 import yaml
 from pydantic import ValidationError
 
+from opencad import workspace
 from opencad.paths import (
     ASSEMBLY_FILE,
     BRIEF_FILE,
     CONTRACT_FILE,
     DESIGNS,
     NESTED,
+    PartNameError,
     TEMPLATE,
     check_part_name,
     design_dir,
@@ -48,6 +50,11 @@ def load_contract(path: Path) -> PartContract:
     try:
         data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
         c = PartContract.model_validate(data)
+        for source in [*c.references, *c.acceptance.hardware]:
+            if source.path:
+                workspace.guard_path(path.parent / source.path, root=path.parent)
+    except workspace.WorkspaceError as e:
+        raise ContractError(str(e)) from e
     except ValidationError as e:
         raise ContractError(f"{path}: {e}") from e
     except yaml.YAMLError as e:
@@ -253,7 +260,9 @@ def check_bundle(design_dir: Path, name: str | None = None, *, lint: bool = True
     unless it is a dot-prefixed staging directory.
     """
     problems: list[str] = []
-    design_dir = Path(design_dir)
+    design_dir = workspace.check_tree(Path(design_dir))
+    if not design_dir.is_dir():
+        return [f"missing bundle directory {design_dir}"]
     if name is None and not design_dir.name.startswith("."):
         try:
             name = design_name(design_dir.resolve().relative_to(DESIGNS.resolve()))
@@ -303,7 +312,7 @@ def publish_bundle(staging_dir: Path, name: str) -> Path:
     target = design_dir(name)
     if target.exists():
         raise ContractError(f"{target} already exists; never merge into or replace an existing design")
-    staging_dir = Path(staging_dir)
+    staging_dir = workspace.guard_path(staging_dir, root=DESIGNS if workspace.private() else None)
     problems = check_bundle(staging_dir, name)
     if problems:
         raise ContractError("bundle not publishable:\n  - " + "\n  - ".join(problems))
@@ -316,7 +325,7 @@ def stage_bundle(name: str) -> Path:
     """Copy the template into designs/.staging-<name>/ with the name filled in."""
     if design_dir(name).exists():
         raise ContractError(f"{design_dir(name)} already exists")
-    staging = DESIGNS / f".staging-{name}"
+    staging = workspace.guard_path(DESIGNS / f".staging-{name}", root=DESIGNS)
     if staging.exists():
         raise ContractError(f"{staging} already exists; finish or discard it first")
     # copy only the two bundle files: anything else in the template (an editor's stray main.kcl, .DS_Store) would fail check-bundle
@@ -358,7 +367,17 @@ def load_assembly(path: Path) -> AssemblyContract:
     if not path.exists():
         raise ContractError(f"missing {path}")
     try:
-        return AssemblyContract.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")) or {})
+        assembly = AssemblyContract.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")) or {})
+        for ref in assembly.references:
+            workspace.guard_path(path.parent / ref.path, root=path.parent)
+        for body in assembly.parts:
+            if body.design:
+                check_part_name(body.design)
+            if body.catalog and body.catalog.path:
+                workspace.guard_path(path.parent / body.catalog.path, root=path.parent)
+        return assembly
+    except (workspace.WorkspaceError, PartNameError) as e:
+        raise ContractError(str(e)) from e
     except ValidationError as e:
         raise ContractError(f"{path}: {e}") from e
     except yaml.YAMLError as e:
@@ -511,7 +530,9 @@ def lint_assembly(a: AssemblyContract, designs_root: Path | None = None) -> tupl
 
 def check_assembly_bundle(design_dir: Path, name: str | None = None, *, lint: bool = True) -> list[str]:
     problems: list[str] = []
-    design_dir = Path(design_dir)
+    design_dir = workspace.check_tree(Path(design_dir))
+    if not design_dir.is_dir():
+        return [f"missing bundle directory {design_dir}"]
     if name is None and not design_dir.name.startswith("."):
         name = design_dir.name
     if name is not None:
@@ -548,7 +569,7 @@ def stage_assembly(name: str) -> Path:
     check_part_name(name)
     if (DESIGNS / name / ASSEMBLY_FILE).exists():
         raise ContractError(f"{DESIGNS / name} already exists")
-    staging = DESIGNS / f".staging-{name}"
+    staging = workspace.guard_path(DESIGNS / f".staging-{name}", root=DESIGNS)
     if staging.exists():
         raise ContractError(f"{staging} already exists; finish or discard it first")
     staging.mkdir(parents=True)
@@ -561,7 +582,8 @@ def stage_assembly(name: str) -> Path:
 def publish_assembly(staging_dir: Path, name: str) -> Path:
     """Its parts may have published into designs/<name>/parts/ first: the staged entries then move in beside them."""
     check_part_name(name)
-    target = DESIGNS / name
+    target = workspace.guard_path(DESIGNS / name, root=DESIGNS)
+    staging_dir = workspace.guard_path(staging_dir, root=DESIGNS if workspace.private() else None)
     if target.exists() and any(p.name not in NESTED for p in target.iterdir()):
         raise ContractError(f"{target} already exists; never merge into or replace an existing design")
     problems = check_assembly_bundle(Path(staging_dir), name)

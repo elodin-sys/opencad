@@ -170,6 +170,9 @@ def axial_span(shape: Any, point: np.ndarray, direction: np.ndarray) -> tuple[fl
 
 
 RACK_RATIO_REL = 1e-3  # a rack's pitch is measured from sampled flanks, not counted: relative band on its mm/deg ratio
+PARALLEL_AXIS_COS = 1.0 - 1e-3  # axes parallel within ~2.56 deg use the parallel-axis spur/internal tooth counter
+ENGAGEMENT_VOL_MIN = 1e-3  # mm3 net interference increase above rest required when rotating driver with driven fixed
+DEFAULT_COUPLED_BACKLASH_MAX = 0.5  # mm flank gap ceiling for non-parallel gears without an explicit GearMeshCheck
 
 
 def count_teeth(shape: Any, point: np.ndarray, direction: np.ndarray, at: float | None = None, internal: bool = False) -> dict[str, Any]:
@@ -274,6 +277,146 @@ def rack_ratio(pinion: Any, rack: Any, op: np.ndarray, ap: np.ndarray, slide: np
     return out
 
 
+def _rigid_cluster(a: Any, root: str) -> list[str]:
+    """`root` plus every physical descendant attached to it through rigid non-closure joints."""
+    roles = {p.name: p.role for p in a.parts}
+    out, seen, queue = [root], {root}, [root]
+    while queue:
+        cur = queue.pop(0)
+        for j in a.joints:
+            if j.kind == "rigid" and not j.closure and j.parent == cur and j.child not in seen:
+                if roles.get(j.child) in ("fluid", "construction"):
+                    continue
+                seen.add(j.child)
+                out.append(j.child)
+                queue.append(j.child)
+    return out
+
+
+def _aabb_gap(a: tuple[list[float], list[float]], b: tuple[list[float], list[float]]) -> float:
+    d = [max(0.0, a[0][i] - b[1][i], b[0][i] - a[1][i]) for i in range(3)]
+    return float(math.hypot(*d))
+
+
+def _gear_bodies(a: Any, jd: Any, jn: Any, shapes: dict[str, Any]) -> tuple[str | None, str | None]:
+    """Identify the meshing body pair across the rigid subtrees of `jd.child` and `jn.child`.
+    Prefers `(jd.child, jn.child)` when it is within 0.1 mm of the closest rigid-subtree pair, and otherwise selects the
+    closest pair (e.g., a pinion rigidly mounted downstream on a smooth drive shaft)."""
+    from opencad.geomcheck import assembly as geo
+
+    ca = [n for n in _rigid_cluster(a, jd.child) if n in shapes]
+    cb = [n for n in _rigid_cluster(a, jn.child) if n in shapes]
+    if not ca or not cb:
+        return None, None
+    if len(ca) == 1 and len(cb) == 1:
+        return ca[0], cb[0]
+    boxes = {n: brep.bbox(shapes[n]) for n in {*ca, *cb}}
+    candidates = sorted(((na, nb, _aabb_gap(boxes[na], boxes[nb])) for na in ca for nb in cb), key=lambda r: r[2])
+    best_pair: tuple[str, str] | None = None
+    best_dist = math.inf
+    direct_dist = math.inf
+    for na, nb, box_gap in candidates:
+        if box_gap > best_dist + 0.1 and not (na == jd.child and nb == jn.child):
+            continue
+        dist = float(geo.min_distance(shapes[na], shapes[nb]))
+        if na == jd.child and nb == jn.child:
+            direct_dist = dist
+        if dist < best_dist - 1e-6 or (abs(dist - best_dist) <= 1e-6 and (na == jd.child and nb == jn.child)):
+            best_dist = dist
+            best_pair = (na, nb)
+    if jd.child in ca and jn.child in cb and direct_dist <= best_dist + 0.1:
+        return jd.child, jn.child
+    return best_pair or (ca[0], cb[0])
+
+
+def _scan_teeth(shape: Any, point: np.ndarray, direction: np.ndarray, slices: int = 7) -> dict[str, Any]:
+    """Scan sections perpendicular to a gear's own axis to detect radial tooth relief (bevel, hypoid, or worm gears)."""
+    lo, hi = axial_span(shape, point, direction)
+    if hi <= lo:
+        return count_teeth(shape, point, direction)
+    best: dict[str, Any] | None = None
+    best_key = (-1, -1.0)
+    for h in np.linspace(lo, hi, slices + 2)[1:-1]:
+        res = count_teeth(shape, point, direction, float(h))
+        n = int(res.get("teeth") or 0)
+        relief = abs(float(res.get("tip_radius", 0.0)) - float(res.get("root_radius", 0.0)))
+        key = (n, relief)
+        if best is None or key > best_key:
+            best, best_key = res, key
+    return best or count_teeth(shape, point, direction)
+
+
+def _gear_engagement(
+    moving: Any,
+    fixed: Any,
+    origin: np.ndarray,
+    axis: np.ndarray,
+    *,
+    pitch_deg: float | None = None,
+    interference_tol: float = 1e-3,
+) -> dict[str, Any]:
+    """Verify positive 3-D mechanical tooth engagement: holding `fixed` stationary and rotating `moving` in both + and -
+    directions must increase interference above rest (smooth cones/cylinders or separated gears stay at 0 delta)."""
+    from opencad.geomcheck import assembly as geo
+    from opencad.geomcheck.gears import _rotate
+
+    rest_inter = float(geo.common_volume(moving, fixed))
+    rest_gap = float(geo.min_distance(moving, fixed)) if rest_inter <= interference_tol else 0.0
+    if pitch_deg is not None and pitch_deg > 0:
+        probes = [float(pitch_deg) * f for f in (0.5, 0.25, 0.75, 1.0)]
+    else:
+        probes = [3.0, 7.0, 15.0, 30.0]
+    best: dict[str, tuple[float, float]] = {}
+    for label, sign in (("positive", 1.0), ("negative", -1.0)):
+        top_delta, top_deg = -math.inf, 0.0
+        for deg in probes:
+            rot = _rotate(moving, origin.tolist(), axis.tolist(), math.radians(sign * deg))
+            delta = float(geo.common_volume(rot, fixed)) - rest_inter
+            if delta > top_delta:
+                top_delta, top_deg = delta, sign * deg
+            if delta > ENGAGEMENT_VOL_MIN:
+                break
+        best[label] = (max(0.0, top_delta), top_deg)
+    pos_delta, pos_deg = best["positive"]
+    neg_delta, neg_deg = best["negative"]
+    return {
+        "ok": pos_delta > ENGAGEMENT_VOL_MIN and neg_delta > ENGAGEMENT_VOL_MIN,
+        "rest_gap_mm": rest_gap,
+        "rest_interference_mm3": rest_inter,
+        "locked_positive_delta_mm3": pos_delta,
+        "locked_negative_delta_mm3": neg_delta,
+        "probe_positive_deg": pos_deg,
+        "probe_negative_deg": neg_deg,
+    }
+
+
+def _coupled_check(
+    ga: Any,
+    gb: Any,
+    od: np.ndarray,
+    ad: np.ndarray,
+    on: np.ndarray,
+    an: np.ndarray,
+    *,
+    ratio: float,
+    pitch_deg: float,
+    backlash_max: float = DEFAULT_COUPLED_BACKLASH_MAX,
+    interference_tol: float = 1e-3,
+) -> dict[str, Any]:
+    """Quick coupled-motion check at rest and +/- half-pitch when a non-parallel gear omits an explicit GearMeshCheck."""
+    from opencad.geomcheck.gears import _pose
+
+    rows = [_pose(ga, gb, (od.tolist(), ad.tolist()), (on.tolist(), an.tolist()), -ratio, deg, interference_tol, backlash_max)
+            for deg in (-0.5 * pitch_deg, 0.0, 0.5 * pitch_deg)]
+    return {
+        "poses": rows,
+        "max_interference": max(r["interference_volume"] for r in rows),
+        "gap_min": min(r["gap"] for r in rows),
+        "gap_max": max(r["gap"] for r in rows),
+        "ok": all(r["ok"] for r in rows),
+    }
+
+
 def transmission(actx: AsmCtx, t: Any, placements: dict[str, np.ndarray], shapes: dict[str, Any]) -> dict[str, Any]:
     from opencad.geomcheck import gears
 
@@ -282,19 +425,85 @@ def transmission(actx: AsmCtx, t: Any, placements: dict[str, np.ndarray], shapes
     axes = jm.world_axes(a, placements)
     (od, ad), (on, an) = axes[t.driver], axes[t.driven]
     out: dict[str, Any] = {"kind": t.kind, "driver": t.driver, "driven": t.driven, "ratio": t.ratio, "ok": True, **({"carrier": t.carrier} if t.carrier else {})}
-    ga, gb = shapes.get(jd.child), shapes.get(jn.child)
     fixed_member = t.carrier is not None and jd.kind == "rigid"  # a fixed ring or sun meshing with a planet
-    if t.kind == "gear" and ga is not None and gb is not None and (jd.rotates or fixed_member) and jn.rotates:
-        ta, tb = meshing_teeth(ga, gb, od, ad, on, an)
-        out["teeth"] = {jd.child: ta, jn.child: tb}
-        if ta.get("teeth") and tb.get("teeth"):
-            sense = 1.0 if float(np.dot(ad, an)) > 0 else -1.0
-            internal = bool(ta.get("internal") or tb.get("internal"))  # an internal mesh turns both gears the same way
-            measured = (sense if internal else -sense) * ta["teeth"] / tb["teeth"]
-            out["ratio_measured"] = measured
-            out["ratio_ok"] = abs(measured - t.ratio) <= 1e-6 * max(1.0, abs(t.ratio))
-            out["ok"] = out["ok"] and out["ratio_ok"]
-    elif t.kind == "gear" and ga is not None and gb is not None and {jd.kind, jn.kind} == {"revolute", "slider"}:
+    if t.kind != "gear":
+        ga, gb = shapes.get(jd.child), shapes.get(jn.child)
+        if t.mesh is not None and ga is not None and gb is not None:
+            mm = gears.mesh_motion(ga, gb, (od.tolist(), ad.tolist()), (on.tolist(), an.tolist()), ratio=-t.ratio, pitch_deg=t.mesh.pitch_deg,
+                                   steps=t.mesh.steps, backlash_max=t.mesh.backlash_max, interference_tol=t.mesh.interference_tolerance)
+            out["mesh"] = mm
+            out["ok"] = out["ok"] and bool(mm["ok"])
+        elif t.mesh is not None:
+            out.update(ok=False, error=f"bodies {jd.child} / {jn.child} missing from the export")
+        return out
+
+    na, nb = _gear_bodies(a, jd, jn, shapes)
+    if na is None or nb is None:
+        out.update(ok=False, error=f"bodies {jd.child} / {jn.child} missing from the export")
+        return out
+    ga, gb = shapes[na], shapes[nb]
+    out["bodies"] = [na, nb]
+    errors: list[str] = []
+    inter_tol = t.mesh.interference_tolerance if t.mesh is not None else 1e-3
+
+    if (jd.rotates or fixed_member) and jn.rotates:
+        parallel = abs(float(np.dot(ad, an))) >= PARALLEL_AXIS_COS
+        if parallel:
+            ta, tb = meshing_teeth(ga, gb, od, ad, on, an)
+            out["teeth"] = {na: ta, nb: tb}
+            meshing = bool(ta.get("heights_meshing")) and bool(tb.get("heights_meshing"))
+            if ta.get("teeth") and tb.get("teeth") and meshing:
+                sense = 1.0 if float(np.dot(ad, an)) > 0 else -1.0
+                internal = bool(ta.get("internal") or tb.get("internal"))  # an internal mesh turns both gears the same way
+                measured = (sense if internal else -sense) * ta["teeth"] / tb["teeth"]
+                out["ratio_measured"] = measured
+                out["ratio_ok"] = abs(measured - t.ratio) <= 1e-6 * max(1.0, abs(t.ratio))
+                if not out["ratio_ok"]:
+                    errors.append(f"measured tooth ratio {measured:.6g} != declared {t.ratio:.6g}")
+            elif not (ta.get("teeth") and tb.get("teeth")):
+                errors.append(f"no gear teeth measured ({na}: {ta.get('teeth', 0)}, {nb}: {tb.get('teeth', 0)})")
+            else:
+                errors.append(f"gears {na} and {nb} do not mesh across centre distance (0 meshing heights)")
+            moving, fixed, mo, ma = (gb, ga, on, an) if fixed_member else (ga, gb, od, ad)
+            n_mov = (tb if fixed_member else ta).get("teeth") or 0
+            pitch = t.mesh.pitch_deg if t.mesh is not None else (360.0 / n_mov if n_mov >= 2 else None)
+            eng = _gear_engagement(moving, fixed, mo, ma, pitch_deg=pitch, interference_tol=inter_tol)
+            out["engagement"] = eng
+            if not eng["ok"]:
+                errors.append(
+                    f"gear pair {na} / {nb} does not mechanically engage when driven body is held fixed "
+                    f"(rest gap {eng['rest_gap_mm']:.3f} mm, locked delta +{eng['locked_positive_delta_mm3']:.4g}/-{eng['locked_negative_delta_mm3']:.4g} mm3)"
+                )
+        else:
+            axis_angle = math.degrees(math.acos(max(-1.0, min(1.0, abs(float(np.dot(ad, an)))))))
+            out["axis_angle_deg"] = round(axis_angle, 3)
+            ta, tb = _scan_teeth(ga, od, ad), _scan_teeth(gb, on, an)
+            out["teeth"] = {na: ta, nb: tb}
+            if max(int(ta.get("teeth") or 0), int(tb.get("teeth") or 0)) < 2:
+                errors.append(
+                    f"no toothed gear profile on non-parallel pair {na} / {nb} "
+                    f"({axis_angle:.1f} deg axes; teeth {ta.get('teeth', 0)} / {tb.get('teeth', 0)})"
+                )
+            moving, fixed, mo, ma = (gb, ga, on, an) if fixed_member else (ga, gb, od, ad)
+            n_mov = int((tb if fixed_member else ta).get("teeth") or 0)
+            pitch = t.mesh.pitch_deg if t.mesh is not None else (360.0 / n_mov if n_mov >= 2 else None)
+            eng = _gear_engagement(moving, fixed, mo, ma, pitch_deg=pitch, interference_tol=inter_tol)
+            out["engagement"] = eng
+            if not eng["ok"]:
+                errors.append(
+                    f"non-parallel gear pair {na} / {nb} ({axis_angle:.1f} deg axes) does not mechanically engage when driven body is held fixed "
+                    f"(rest gap {eng['rest_gap_mm']:.3f} mm, locked delta +{eng['locked_positive_delta_mm3']:.4g}/-{eng['locked_negative_delta_mm3']:.4g} mm3)"
+                )
+            elif t.mesh is None:
+                coupled = _coupled_check(ga, gb, od, ad, on, an, ratio=t.ratio, pitch_deg=pitch or 10.0, interference_tol=inter_tol)
+                out["coupled_check"] = coupled
+                if not coupled["ok"]:
+                    errors.append(
+                        f"non-parallel gear pair {na} / {nb} jams or loses contact under coupled motion "
+                        f"(max interference {coupled['max_interference']:.4g} mm3, gap {coupled['gap_min']:.4g}..{coupled['gap_max']:.4g} mm)"
+                    )
+    elif {jd.kind, jn.kind} == {"revolute", "slider"}:
+        pinion_name, rack_name = (na, nb) if jd.rotates else (nb, na)
         pinion, rack, (op, ap), slide = (ga, gb, (od, ad), an) if jd.rotates else (gb, ga, (on, an), ad)
         rr = rack_ratio(pinion, rack, op, ap, slide)
         out["rack"] = rr
@@ -302,14 +511,32 @@ def transmission(actx: AsmCtx, t: Any, placements: dict[str, np.ndarray], shapes
             measured = rr["mm_per_deg"] if jd.rotates else 1.0 / rr["mm_per_deg"]
             out["ratio_measured"] = measured
             out["ratio_ok"] = abs(measured - t.ratio) <= RACK_RATIO_REL * abs(t.ratio)
-            out["ok"] = out["ok"] and out["ratio_ok"]
-    if t.mesh is not None and ga is not None and gb is not None:
+            if not out["ratio_ok"]:
+                errors.append(f"measured rack ratio {measured:.6g} != declared {t.ratio:.6g}")
+        else:
+            errors.append(rr.get("error") or f"rack-and-pinion tooth pitch not measured for {pinion_name} / {rack_name}")
+        n_pin = int((rr.get("pinion") or {}).get("teeth") or 0)
+        pitch = t.mesh.pitch_deg if t.mesh is not None else (360.0 / n_pin if n_pin >= 2 else None)
+        eng = _gear_engagement(pinion, rack, op, ap, pitch_deg=pitch, interference_tol=inter_tol)
+        out["engagement"] = eng
+        if not eng["ok"]:
+            errors.append(
+                f"rack-and-pinion {pinion_name} / {rack_name} does not mechanically engage when rack is held fixed "
+                f"(rest gap {eng['rest_gap_mm']:.3f} mm, locked delta +{eng['locked_positive_delta_mm3']:.4g}/-{eng['locked_negative_delta_mm3']:.4g} mm3)"
+            )
+    else:
+        errors.append(f"unsupported joint kinds ({jd.kind}, {jn.kind}) for gear transmission")
+
+    if t.mesh is not None:
         mm = gears.mesh_motion(ga, gb, (od.tolist(), ad.tolist()), (on.tolist(), an.tolist()), ratio=-t.ratio, pitch_deg=t.mesh.pitch_deg,
                                steps=t.mesh.steps, backlash_max=t.mesh.backlash_max, interference_tol=t.mesh.interference_tolerance)
         out["mesh"] = mm
-        out["ok"] = out["ok"] and bool(mm["ok"])
-    elif t.mesh is not None:
-        out.update(ok=False, error=f"bodies {jd.child} / {jn.child} missing from the export")
+        if not mm["ok"]:
+            errors.append(f"gear mesh sweep failed (max interference {mm['max_interference']:.4g} mm3, gap {mm['gap_min']:.4g}..{mm['gap_max']:.4g} mm)")
+
+    if errors:
+        out["ok"] = False
+        out["error"] = "; ".join(errors)
     return out
 
 

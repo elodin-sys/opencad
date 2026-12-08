@@ -7,7 +7,7 @@ disable-model-invocation: true
 
 # Create a CAD part or machine
 
-Treat the text after `/create-cad` as the design argument.
+Parse one design argument, an optional backend, and the optional `--private` flag. For private work, follow the [workspace and foreground log procedure](../initialize-cad/SKILL.md#private-workspace) before looking up the design or creating files. Carry the flag through blockout, drive, correction, resume and review, including any suggested initializer command.
 
 ## Resolve the argument
 
@@ -19,8 +19,8 @@ Treat the text after `/create-cad` as the design argument.
    python-env, `OPENCAD_PRISM_PYTHON` relocates it). A preflight
    failure stops the run — do not spend Zoo credits (account exhausted). `codex --version`
    only matters with `--worker codex`.
-3. Resolve the design inside this repository and reject `..` in the design argument. CAD outputs belong under
-   `parts/` and `results/`. The gallery build writes to the repository's `_site/` directory.
+3. Resolve the design inside the selected data workspace and reject `..` in the design argument. CAD outputs belong under
+   `parts/` and `results/`. The public gallery build writes to the repository's `_site/` directory.
 
 ## Missing design
 
@@ -128,6 +128,8 @@ at least one headline value is recomputed independently; open `view-all.png` and
 omissions and worker open questions are surfaced.
 
 ## Refresh the design gallery
+
+For `--private`, finish with the scored report and portable handoff in the Elodin workspace. Open the part's `handoff/viewer.html` or the assembly's `handoff/assembly.html` over loopback, verify the GLB and downloads when available, and read the current gate results in `report.html`. Return those private paths with the measured verdict, including failures. This completes the private presentation step. The following gallery commands are for public builds only.
 
 After QA, refresh the gallery for every completed build, rerun or correction with a current handoff, including failing
 verdicts. The part handoff contains `viewer.html` with its GLB and gate results. The assembly motion viewer is

@@ -16,17 +16,20 @@ from typing import Any
 
 import yaml
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-DESIGNS = REPO_ROOT / "designs"
-PARTS_BASE = REPO_ROOT / "parts"
-RESULTS_BASE = REPO_ROOT / "results"
+from opencad import workspace
+
+REPO_ROOT = workspace.CODE_ROOT
+DATA_ROOT = workspace.data_root()
+DESIGNS = DATA_ROOT / "designs"
+PARTS_BASE = DATA_ROOT / "parts"
+RESULTS_BASE = DATA_ROOT / "results"
 TRUTH = REPO_ROOT / "truth"
 DOCS = REPO_ROOT / "docs"
 CFD = REPO_ROOT / "cfd"
 SKILLS = REPO_ROOT / ".agents" / "skills"
 ZOO_SKILLS = SKILLS / "backends" / "zoo"
 CODEX_EXEC = SKILLS / "codex-worker" / "scripts" / "codex_exec.py"
-TEMPLATE = DESIGNS / "_template"
+TEMPLATE = REPO_ROOT / "designs" / "_template"
 CONTRACT_FILE = "contract.yaml"
 ASSEMBLY_FILE = "assembly.yaml"
 BRIEF_FILE = "brief.md"
@@ -58,11 +61,11 @@ def backend_id(explicit: str | None = None) -> str:
 
 
 def parts_root(backend: str | None = None) -> Path:
-    return PARTS_BASE / backend_id(backend)
+    return workspace.guard_path(PARTS_BASE / check_part_name(backend_id(backend)), root=PARTS_BASE)
 
 
 def results_root(backend: str | None = None) -> Path:
-    return RESULTS_BASE / backend_id(backend)
+    return workspace.guard_path(RESULTS_BASE / check_part_name(backend_id(backend)), root=RESULTS_BASE)
 
 
 class _BackendRoot:
@@ -146,7 +149,7 @@ def membership() -> dict[str, tuple[str, str]]:
             asm = d.name.removeprefix(".staging-")
             if asm.startswith((".", "_")) or not (d / ASSEMBLY_FILE).is_file():
                 continue
-            files.append((asm, d / ASSEMBLY_FILE))
+            files.append((asm, workspace.guard_path(d / ASSEMBLY_FILE, root=DESIGNS)))
     key = tuple((str(f), f.stat().st_mtime_ns) for _, f in files)
     if _members is not None and _members[0] == key:
         return _members[1]
@@ -174,7 +177,8 @@ def membership() -> dict[str, tuple[str, str]]:
 
 def _nest(root: Path, name: str) -> Path:
     m = membership().get(check_part_name(name))
-    return root / m[0] / ASSEMBLY_PARTS / m[1] if m else root / name
+    path = root / m[0] / ASSEMBLY_PARTS / m[1] if m else root / name
+    return workspace.guard_path(path, root=root)
 
 
 def design_dir(name: str) -> Path:
@@ -210,8 +214,8 @@ def resolve_part(arg: str | Path, *, backend: str | None = None) -> tuple[str, P
     if len(p.parts) == 1 and not p.is_absolute():
         name = p.parts[0]
     else:
-        full = (p if p.is_absolute() else REPO_ROOT / p).resolve()
         try:
+            full = workspace.workspace_path(p)
             rel = full.relative_to(DESIGNS.resolve())
         except ValueError as e:
             raise PartNameError(f"{arg} is not under {DESIGNS}") from e
@@ -221,4 +225,20 @@ def resolve_part(arg: str | Path, *, backend: str | None = None) -> tuple[str, P
         if len(rel.parts) == 3 and name == rel.parts[0]:
             raise PartNameError(f"{arg}: assembly {rel.parts[0]!r} names no design with folder {rel.parts[2]!r}")
     check_part_name(name)
-    return name, design_dir(name) / CONTRACT_FILE, results_dir(name, backend=backend)
+    return name, workspace.guard_path(design_dir(name) / CONTRACT_FILE, root=DESIGNS), results_dir(name, backend=backend)
+
+
+def resolve_assembly(arg: str | Path) -> str:
+    """Resolve the same workspace-qualified design spelling before creating any assembly results."""
+    p = Path(arg)
+    if p.name == ASSEMBLY_FILE:
+        p = p.parent
+    if not p.is_absolute() and len(p.parts) == 1:
+        return check_part_name(p.name)
+    try:
+        location = workspace.workspace_path(p).relative_to(DESIGNS.resolve())
+    except ValueError as e:
+        raise PartNameError(f"assembly {arg} is not under {DESIGNS}") from e
+    if len(location.parts) != 1:
+        raise PartNameError(f"assembly {arg} must be a top-level design in {DESIGNS}")
+    return check_part_name(location.name)

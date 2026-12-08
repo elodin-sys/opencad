@@ -18,6 +18,7 @@ from opencad.contract import check_bundle
 from opencad.io import sha256_file
 from opencad.paths import REPO_ROOT, TEMPLATE
 from opencad.paths import results_dir as results_of
+from opencad.workspace import attachment_path, check_tree, guard_path, private, private_flag
 
 EXEMPLAR_CONTRACT = REPO_ROOT / "docs" / "exemplar-contract.yaml"
 from opencad.worker import orders
@@ -32,12 +33,14 @@ SCHEMA_PATH = REPO_ROOT / "src" / "opencad" / "schemas.py"
 
 def copy_sources(staging: Path, sources: list[Path]) -> list[dict[str, Any]]:
     out = []
-    (staging / "sources").mkdir(exist_ok=True)
+    target = guard_path(staging / "sources", root=staging)
+    target.mkdir(exist_ok=True)
     for s in sources:
         s = Path(s)
-        dst = staging / "sources" / s.name
-        if s.resolve() != dst.resolve():
-            shutil.copy2(s, dst)
+        src = attachment_path(s)
+        dst = guard_path(target / s.name, root=target)
+        if src != dst:
+            shutil.copy2(src, dst)
         out.append({"path": f"sources/{s.name}", "sha256": sha256_file(dst), "suffix": s.suffix.lower()})
     return out
 
@@ -207,7 +210,7 @@ Reference ingest outputs (deterministic measurements of a mesh or a coordinate t
 
 Brief (`brief.md`): keep the template's eight section headings. Fill sections 1-7 with real content: source table (file, kind, role, sha256, notes), requirement record, frame/scale/measurement method (for images: which pixel features were read and how scale was established), the measurement and inference record (one row per parameter and per acceptance value with formula/evidence), defaults retained, unrepresentable or low-confidence features. Leave section 8 as the empty log table. No `REPLACE ME`, `<intent>`, or `new-part` may remain.
 
-Verification before you finish: `cd {REPO_ROOT} && .venv/bin/python -m opencad check-bundle {staging} --name {name}` must print `ok:`; fix every reported problem. Do not write any KCL. Do not create any other files in {staging}.
+Verification before you finish: `cd {REPO_ROOT} && .venv/bin/python -m opencad check-bundle {staging} --name {name}{private_flag()}` must print `ok:`; fix every reported problem. Do not write any KCL. Do not create any other files in {staging}.
 Under `## Result` summarise the frame, the parameter count by provenance, and the acceptance values; under `## Open questions` repeat the contract's open questions.
 {discipline}"""
 
@@ -259,9 +262,11 @@ def draft(
     checks: list[tuple[str, str]] | None = None,
 ) -> dict[str, Any]:
     """Up to MAX_ROUNDS worker turns until `check-bundle` passes. Re-entrant: with `cont=True` finished rounds are replayed from their orders."""
-    staging = Path(staging)
-    copied = copy_sources(staging, sources)
-    run_root = staging.parent / f".codex-draft-{name}"
+    staging = check_tree(Path(staging))
+    copied = copy_sources(staging, list(dict.fromkeys([*sources, *images])))
+    if private():
+        images = [staging / "sources" / image.name for image in images]
+    run_root = check_tree(staging.parent / f".codex-draft-{name}")
     run_root.mkdir(parents=True, exist_ok=True)
     results_dir = results_of(name)
     if not cont:

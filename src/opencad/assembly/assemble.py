@@ -13,6 +13,7 @@ from opencad import worker
 from opencad.assembly import AsmCtx, AssemblyError
 from opencad.io import sha256_file
 from opencad.paths import REPO_ROOT, design_dir
+from opencad.workspace import guard_path, private_flag
 
 # STEPControl_Writer numbers its own anonymous product once per export in a process.
 # Compare only those two generated counters; the input and both STEP files remain byte-exact.
@@ -51,19 +52,19 @@ def stage_inputs(actx: AsmCtx, *, retained: dict | None = None) -> dict[str, Any
     from opencad.geomcheck.multibody import build_hardware
     from opencad.geomcheck.qualify import qualify
 
-    actx.inputs_dir.mkdir(parents=True, exist_ok=True)
+    guard_path(actx.inputs_dir).mkdir(parents=True, exist_ok=True)
     staged, missing, qualified = {}, [], {}
     if retained is not None and set(retained) != {p.name for p in actx.contract.parts if p.kind != "derived"}:
         raise AssemblyError("correction input roster changed; rerun the assemble stage")
     for p in actx.contract.parts:
-        dest = actx.input_step(p.name)
+        dest = guard_path(actx.input_step(p.name), root=actx.inputs_dir)
         if p.kind == "derived":
             continue
         if retained is not None and (not dest.is_file() or retained[p.name].get("sha256") != sha256_file(dest)):
             raise AssemblyError(f"{p.name}: recorded staged input missing or changed; rerun the assemble stage")
         shape = None
         if p.kind == "modelled":
-            src = actx.handoff_step(p.design)
+            src = guard_path(actx.handoff_step(p.design))
             if not src.exists():
                 missing.append(f"{p.name}: no handoff STEP {src}")
                 continue
@@ -142,7 +143,7 @@ A gear on a joint a checked mesh couples must sit on its axis within a fifth of 
 
 Verify with the critic (it exports through the engine and prints every check the gates will apply: solid count, per-body agreement with
 input x placement, joint fidelity, clearances, envelope), iterate until every line reads ok, then open `assembly-views.png`:
-`cd {REPO_ROOT} && .venv/bin/python -m opencad assembly check-source {a.name} --backend {actx.backend_id}`
+`cd {REPO_ROOT} && .venv/bin/python -m opencad assembly check-source {a.name} --backend {actx.backend_id}{private_flag()}`
 Report the transforms under `## Result` and the critic's numbers under `## Verification`.
 """
 
@@ -195,4 +196,4 @@ def run(turn: Any, actx: AsmCtx, *, key: str = "assemble", message: str | None =
                                      context={"assembly": actx.name, "readable": readable(actx), "entry": str(actx.entry)},
                                      budget=worker.scaled_budget(role if role == "assemble" else "correction", n)))
     return {"ok": actx.entry.exists(), "inputs": staged["inputs"], "worker": r.summary(), "thread_id": r.thread_id, "report": r.sections,
-            "critic": f"cd {REPO_ROOT} && .venv/bin/python -m opencad assembly check-source {actx.name} --backend {actx.backend_id}"}
+            "critic": f"cd {REPO_ROOT} && .venv/bin/python -m opencad assembly check-source {actx.name} --backend {actx.backend_id}{private_flag()}"}

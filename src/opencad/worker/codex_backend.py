@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from opencad.paths import CODEX_EXEC, REPO_ROOT
+from opencad.workspace import guard_path, private
 from opencad.worker import state
 from opencad.worker.result import WorkerResult
 
@@ -294,7 +295,8 @@ def _rollout_usage(run_dir: Path, thread_id: str, sessions_root: Path | None = N
 def _dispatch_once(brief: str, *, cd: Path, run_dir: Path, images: list[Path] | None, read_only: bool, resume: str | None, add_dirs: list[Path] | None,
                    timeout: float, echo: bool, idle_timeout: float | None = None, effort: str | None = None, model: str | None = None) -> WorkerResult:
     idle_timeout = IDLE_TIMEOUT if idle_timeout is None else idle_timeout
-    run_dir = Path(run_dir)
+    run_dir = guard_path(run_dir)
+    cd = guard_path(cd)
     run_dir.mkdir(parents=True, exist_ok=True)
     cmd = [sys.executable, str(CODEX_EXEC), "--run-dir", str(run_dir), "--timeout", str(int(timeout))]
     if resume:
@@ -327,7 +329,7 @@ def _dispatch_once(brief: str, *, cd: Path, run_dir: Path, images: list[Path] | 
     started = time.time()
     try:
         # own process group so an idle kill takes `codex exec` down with the wrapper
-        p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=REPO_ROOT, start_new_session=True, env=env)
+        p = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, cwd=cd if private() else REPO_ROOT, start_new_session=True, env=env)
         stdout, stderr, idle_killed = _wait_with_watchdog(p, brief, run_dir / "events.jsonl", timeout=timeout + 120, idle_timeout=idle_timeout)
     finally:
         stop.set()

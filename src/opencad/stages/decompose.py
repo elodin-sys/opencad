@@ -38,6 +38,7 @@ from opencad.contract import load_contract
 from opencad.io import dump_json, sha256_file
 from opencad.orchestrator import Ctx, PipelineError
 from opencad.paths import REPO_ROOT
+from opencad.workspace import private_flag
 
 PARTITION_FILE = "partition.yaml"
 GROUP_RE = re.compile(r"^[a-z][A-Za-z0-9]{1,30}$")
@@ -98,7 +99,7 @@ def scratch_main(ctx: Ctx, applied: list[str], scratch: Path) -> str:
 
 
 def _critic(ctx: Ctx, entry: Path, contract: Path, extra: str = "") -> str:
-    return f"cd {REPO_ROOT} && .venv/bin/python -m opencad quick {entry} --contract {contract} --backend {ctx.backend_id}{extra}"
+    return f"cd {REPO_ROOT} && .venv/bin/python -m opencad quick {entry} --contract {contract} --backend {ctx.backend_id}{extra}{private_flag()}"
 
 
 def _bisect(ctx: Ctx, entry: Path) -> str:

@@ -1,5 +1,6 @@
 """The animated GLB: a viewer's interpolation between keyframes follows the forward kinematics, and the default file has one clip."""
 
+from html.parser import HTMLParser
 from types import SimpleNamespace
 
 import numpy as np
@@ -8,7 +9,9 @@ from pygltflib import GLTF2
 
 from opencad.assembly import joints as jm
 from opencad.assembly import viz
+from opencad.review_visibility import VOLUME_OPACITY
 from opencad.schemas import AssemblyContract
+from opencad.site import VIEWER_RUNTIME
 
 BOXES = {"base": ([0, -5, 0], [120, 5, 2]), "arm": ([50, -3, 2], [110, 3, 4]), "tip": ([95, -2, 4], [125, 2, 6])}
 RIG = {
@@ -26,6 +29,57 @@ RIG = {
     ],
     "acceptance": {"motions": [{"name": "swing", "drive": "armSpin", "range": [0.0, 90.0], "steps": 4}]},
 }
+
+
+def test_private_assembly_review_uses_the_bundled_runtime(tmp_path, monkeypatch):
+    from opencad import workspace
+
+    monkeypatch.setattr(workspace, "CODE_ROOT", tmp_path)
+    monkeypatch.setenv("OPENCAD_WORKSPACE", "ocad")
+    handoff = tmp_path / "ocad/results/cadquery/t-rig/handoff"
+    handoff.mkdir(parents=True)
+    actx = SimpleNamespace(name="t-rig", contract=AssemblyContract.model_validate(RIG))
+    verdict = {"ok": False, "gates": [{"tier": "A", "id": "motion", "ok": False}]}
+    result = viz.write_html(handoff / "assembly.html", actx, "assembly-clips.glb", ["operate"], verdict, {})
+    page = result.read_text()
+    assert f'src="{VIEWER_RUNTIME}"' in page and (handoff / VIEWER_RUNTIME).stat().st_size > 0
+    assert 'src="assembly-clips.glb"' in page and "motion" in page and "FAIL" in page
+    assert "https://" not in page
+
+
+def test_fluid_and_packaging_volumes_are_optional_in_both_glbs_and_the_viewer(tmp_path):
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
+
+    from opencad.backends.local import write_step
+
+    base, arm, tip = RIG["parts"]
+    parts = [base, {**arm, "display": "envelope"}, {"name": tip["name"], "kind": "derived", "role": "fluid"},
+             {**base, "name": "tool", "role": "construction"}]
+    contract = AssemblyContract.model_validate({**RIG, "parts": parts})
+    def placed_step(name):
+        return tmp_path / "export" / "bodies" / f"{name}.step"
+
+    for i, part in enumerate(parts, 1):
+        write_step(BRepPrimAPI_MakeBox(i, i, i).Shape(), placed_step(part["name"]))
+    actx = SimpleNamespace(name=contract.name, contract=contract, design_dir=tmp_path / "design",
+                           results_dir=tmp_path, placed_step=placed_step)
+    handoff = tmp_path / "handoff"
+    viz.generate(actx, handoff)
+    for filename in ("assembly.glb", "assembly-clips.glb"):
+        g = GLTF2().load(str(handoff / filename))
+        materials = {m.name: (m.alphaMode, m.pbrMetallicRoughness.baseColorFactor[3]) for m in g.materials}
+        assert materials == {"body:base": ("OPAQUE", 1), "body:arm": ("BLEND", 0), "body:tip": ("BLEND", 0)}
+        assert not any(n.name == "body:tool" for n in g.nodes)
+
+    checkboxes = {}
+    class Controls(HTMLParser):
+        def handle_starttag(self, tag, attrs):
+            fields = dict(attrs)
+            if tag == "input" and "data-body" in fields:
+                checkboxes[fields["data-body"]] = ("checked" in fields, float(fields["data-opacity"]))
+
+    Controls().feed((handoff / "assembly.html").read_text())
+    assert checkboxes == {"base": (True, 1), "arm": (False, VOLUME_OPACITY), "tip": (False, VOLUME_OPACITY)}
 
 
 def _read(g, blob, acc):
@@ -104,3 +158,22 @@ def test_interpolated_frames_follow_the_kinematics_and_the_default_file_has_one_
                 got = (_world(g, blob, anim, f"body:{n}", t) @ corners[n].T).T
                 want = (viz.ZUP_MM_TO_YUP_M @ poses[n] @ corners[n].T).T
                 assert np.abs(got - want).max() < 1e-6, (clip, k, n, np.abs(got - want).max())
+
+
+def test_oscillating_history_does_not_explode_on_zero_net_displacement():
+    joint = SimpleNamespace(
+        drive=SimpleNamespace(
+            history=[
+                (0.0, 0.1),
+                (1.499, 0.1),
+                (1.501, -0.1),
+                (4.499, -0.1),
+                (4.501, 0.1),
+                (6.0, 0.1),
+            ]
+        )
+    )
+    t = np.linspace(0.0, viz.CLIP_S, viz.KEYFRAMES)
+    shape = viz._history_shape(joint, t)
+    assert abs(float(shape[0])) < 1e-12 and abs(float(shape[-1])) < 1e-9
+    assert float(np.max(np.abs(shape))) < 0.2

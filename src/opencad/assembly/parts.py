@@ -12,6 +12,7 @@ from typing import Any
 
 from opencad.assembly import AsmCtx
 from opencad.io import load_json, sha256_file
+from opencad import workspace
 from opencad.paths import design_dir
 
 
@@ -37,7 +38,8 @@ def blockouts(actx: AsmCtx) -> dict[str, Any]:
 
 
 def lane_argv(design: str, backend: str, *, blockout_only: bool = False) -> list[str]:
-    return [sys.executable, "-m", "opencad", "assembly", "part", design, "--backend", backend, *(["--blockout-only"] if blockout_only else [])]
+    return [sys.executable, "-m", "opencad", "assembly", "part", design, "--backend", backend,
+            *(["--blockout-only"] if blockout_only else []), *(["--private"] if workspace.private() else [])]
 
 
 def run(actx: AsmCtx, session: Any, *, jobs: int = 4, force: bool = False, blockout_only: bool = False) -> dict[str, Any]:
@@ -105,7 +107,8 @@ def drive_part(design: str, *, timeout: float | None = None, blockout_only: bool
         print(f"error: {design_dir(design)} is not published", flush=True)
         return 2
     ctx = Ctx.load(design, timeout=timeout or 3600)
-    worker.set_continue_cmd(f"python -m opencad assembly part {design} --backend {ctx.backend_id}" + (" --blockout-only" if blockout_only else ""))
+    worker.set_continue_cmd(f"python -m opencad assembly part {ctx.name} --backend {ctx.backend_id}{workspace.private_flag()}"
+                            + (" --blockout-only" if blockout_only else ""))
     blk = ctx.load_stage("blockout")
     if (not blk or not blk.get("ok")) and (blockout_only or (acceptance_count(ctx.contract) > SMALL_CONTRACT_ITEMS and state.load(ctx.results_dir) is None)):
         cont = bool(orders.find(ctx.results_dir, "blockout-1"))

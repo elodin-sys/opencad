@@ -170,31 +170,38 @@ Each step names its pass reading. Decide it before the run, and stop when a step
 and keep a healthy control, as the
 [cloud core and short diagnostic rules](.cursor/skills/create-assembly/SKILL.md#cloud-cores-and-short-diagnostics) say.
 
-1. **Get the coarse Stage 35 through the second-order switch.** **Done (5 Dec 2026)** via SU2 patch
+1. **Get the coarse Stage 35 through the second-order switch.** **Done (5–6 Dec 2026)** via SU2 patch
    `0010-moving-wall-rothalpy-energy.patch` (`MOVING_WALL_ROTHALPY_ENERGY= YES`, confirmed across `level-1`, `0.8`,
-   and `0.64` at `CFL = 100`; local arm64 `opencad/su2:8.5.0-oc1` rebuilt and tested; `designs/stage-35/assembly.yaml`
-   amended to revision 5 with calibration-log attempt 308; prebuilt x86-64 binary saved at
-   `workspace://team/opencad/stage35-su2-patch/bin/SU2_CFD`).
-   - **Optional Azure follow-up (only if running on Azure instead of Prism):** build and push the amd64-v3 image via
-     `az acr build` and re-pin `REMOTE_IMAGE` in [su2.py](src/opencad/sim/su2.py).
+   and `0.64` at `CFL = 100`; local arm64 `opencad/su2:8.5.0-oc1` and Azure ACR `su2:8.5.0-oc1-amd64-v3@sha256:03178798...`
+   both rebuilt and pinned in [su2.py](src/opencad/sim/su2.py) and [remote.py](src/opencad/sim/remote.py);
+   [designs/stage-35/assembly.yaml](designs/stage-35/assembly.yaml) amended to revision 6 with calibration-log attempts
+   308–309).
 2. **Check the second-order switch in Ventus too.** **Done (5 Dec 2026)** — went cold in 10 steps (1,988 blade nodes
    `< 100 K`), confirming the issue was shared node-centred moving-wall energy treatment before patch `0010` solved it.
-3. **Verify the finer levels (`0.8` and `0.64`) through cold start and second-order switch.** **Pilots & 2nd-order
-   switch done (5 Dec 2026); full 4,000-iter cold starts pending compute budget.**
-   - Completed on `cpu-192` + `cpu-96` (`workspace://team/opencad/stage35-fine-pilots/fixed0010/`): 200-iter cold-start
-     pilots (`0.8`: `1.56 s/iter`, `79.7 GB` RAM; `0.64`: `2.83 s/iter`, `140.0 GB` RAM; zero `< 150 K` or `> 450 K`)
-     and warm-initialized `CFL = 100` 2nd-order switches (`0.8`: `196.0–423.2 K`, `blade1 max V_rel = 0.000e+00 m/s`;
-     `0.64`: `194.7–440.4 K`, `0 < 150 K`, `0 > 450 K`).
-   - **Measured pricing on `cpu-192` (`$19.78/h`) for full cold starts (4,000 1st-order + 1,500 2nd-order):**
-     `level-0.8` ≈ `2.2 h` (`~$44`), `level-0.64` ≈ `4.2 h` (`~$83`).
-4. **Run the Stage 35 study and score it.** Run the full three-level study (`choke`, `peak`, `nearstall` across
-   `level-1`, `0.8`, `0.64`) through the pipeline, then `python -m opencad.truth score`.
-   - **Measured cost estimate on `cpu-192`:** `level-1` full 3-case study ≈ `~$40–$55` (warm-startable from
-     `workspace://team/opencad/stage35-su2-patch/confirm1500/`); `level-0.8` ≈ `~$90–$120`; `level-0.64` ≈
-     `~$180–$240` (cheaper if warm-started from coarser levels via KDTree interpolation, now verified clean with fixed
-     patch `0010`, saving the 3,000-iter rotation ramp on `0.8` and `0.64`!).
-   - Needs owner approval to expand Prism compute credit beyond the `$200` cap (`$11` left today).
-   - The Stage 35 scorecard is INCOMPLETE today because its saved predictions are missing.
+3. **Verify the finer levels (`0.8` and `0.64`) through cold start and second-order switch.** **Done (6–7 Dec 2026)**
+   across all three mesh levels (`3.58M`, `6.84M`, `13.55M` cells) on Azure `Standard_HB368rs_v5` (`azure:auto`, 4 ×
+   368-core VMs = 1,472 cores, after fixing `/dev/shm` MPI backing in `azure-guest`, adding choked-target early abort
+   in [su2.py](src/opencad/sim/su2.py), and adding automatic multi-VM parallelization + fail-fast abort in
+   [azure_cfd.py](src/opencad/sim/azure_cfd.py) and [remote.py](src/opencad/sim/remote.py)).
+4. **Run the Stage 35 study and score it.** **Development split DONE & PASSED (7 Dec 2026); held-out `nearstall`
+   optional follow-up.**
+   - All 6 `choke` + `peak` jobs across all 3 mesh levels (`1.0 / 0.8 / 0.64`) finished with `0` retries and official
+     scoring (`python -m opencad.truth score stage-35`, `python -m opencad.truth report` updated
+     [docs/validation-envelope.md](docs/validation-envelope.md)):
+     - **Geometry:** `8/8 PASS`.
+     - **Development split (`3 PASS, 0 FAIL, 1 unresolved`):**
+       - `massFlowChoke`: **`20.738 kg/s`** (`[20.732, 20.748, 20.738]`, `GCI = 0.42%`, ref `20.95 ± 0.15`, `z = 1.22`, **PASS**)
+       - `temperatureRatioPeak`: **`1.2200`** (`[1.2193, 1.2211, 1.2200]`, `GCI = 0.74%`, ref `1.225`, `z = 0.28`, **PASS**)
+       - `efficiencyPeak`: **`84.13%`** (`[83.77%, 83.95%, 84.13%]`, `GCI = 1.12%`, ref `84.50%`, `z = 0.27`, **PASS**)
+       - `pressureRatioPeak`: **`1.8119`** (`[1.8047, 1.8145, 1.8119]`, `GCI = 2.83%`, ref `1.842`, `z = 0.38`, `unresolved` only because the 3 levels are slightly oscillatory)
+   - **Held-out `nearstall` (`3` missing):** Wave B exited during preprocess because `src/opencad/` was modified in the
+     working tree during the 16 h Wave A run (`source_sha256` mismatch). To score held-out `nearstall` too, rebuild the
+     35-second incremental `cfd-worker-su2` image for the current `src/opencad/` revision and run Wave B (`nearstall` ×
+     `1.0 / 0.8 / 0.64` with `abort_on_failure=False`), then re-merge with `scratch/stage35-azure/wave-A-choke-peak.json`
+     and re-run `opencad.truth score stage-35`.
+   - **SPLEEN C1 (`Re = 70k–120k`, 4 cases × 3 levels, local `$0`):** **Done & scored (6 Dec 2026)** — `3/4` total
+     pressure ratio PASS (`z = 0.98–1.75`), subsonic exit angle PASS (`z = 0.06`), transonic exit angle `+0.68–0.91°`
+     (endwall vs midspan `Ps6` + 2D `AVDR = 1`), and `+0.66 mm` LE datum offset identified on blade Mach.
 5. **Re-check the machines that already work.** **Done (5 Dec 2026).**
    - Rotor 37 levels `0.8` and `0.64` and every BabyJet-T1 study level re-gated against `moving_wall_short_edge` (all
      pass).

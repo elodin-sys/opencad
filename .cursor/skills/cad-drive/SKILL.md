@@ -18,6 +18,8 @@ NEXT {"action":"worker","part":"...","id":"003-model","role":"model","model":"in
 and exits with code **75**. Everything else (verify, export, inspect, edit, gates, report, scoring)
 runs inside the command.
 
+When driving a private design, use the [private workspace and log procedure](../initialize-cad/SKILL.md#private-workspace). Preserve `--private` when polling, dispatching and resuming, and give each Task the private order's workspace and file paths.
+
 ## Loop
 
 1. Run the command in the foreground from the repository root with `source .venv/bin/activate`,

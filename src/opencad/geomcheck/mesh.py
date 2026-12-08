@@ -286,9 +286,10 @@ def _as_mesh(mesh_or_path: Path | trimesh.Trimesh) -> trimesh.Trimesh:
 def step_tessellation(step: Path, *, deflection: float = 0.005, angular: float = 0.1) -> trimesh.Trimesh:
     """A mesh of the STEP for the symmetry check: finer than the export STL and independent of it.
 
-    The fine STL is cached by the STEP's sha256 under ~/.cache/opencad/tess so a repeated quick on the same export does not re-mesh.
+    Cache the fine STL by STEP hash in the selected workspace's tessellation cache.
     """
     import hashlib
+    import os
     import shutil
     import tempfile
 
@@ -296,7 +297,8 @@ def step_tessellation(step: Path, *, deflection: float = 0.005, angular: float =
     from opencad.geomcheck.brep import read_step
 
     digest = hashlib.sha256(Path(step).read_bytes()).hexdigest()
-    cache = Path.home() / ".cache" / "opencad" / "tess" / f"{digest}-{deflection:g}-{angular:g}.stl"
+    root = Path(os.environ.get("OPENCAD_TESS_CACHE") or Path.home() / ".cache" / "opencad" / "tess")
+    cache = root / f"{digest}-{deflection:g}-{angular:g}.stl"
     if cache.is_file() and cache.stat().st_size > 0:
         return load_mesh(cache)
     cache.parent.mkdir(parents=True, exist_ok=True)

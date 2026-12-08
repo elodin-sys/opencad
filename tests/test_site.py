@@ -599,3 +599,144 @@ def test_local_discovery_respects_git_visibility_and_includes_new_handoffs(repo)
     designs = {d.name: d for d in discover(repo, {})}
     assert set(designs) == {"rig", "bracket", "validation-fan"}
     assert set(designs["bracket"].results) == {"build123d"}
+
+
+def test_public_build_excludes_same_name_private_files_and_rejects_private_paths(repo, tmp_path, monkeypatch):
+    from opencad import workspace
+    from opencad.site.build import SiteBuildError, build_site
+
+    monkeypatch.setattr(workspace, "CODE_ROOT", repo)
+    private = repo / "ocad"
+    marker = b"synthetic-private-handoff-9401"
+    for name in ("bracket", "private-only-fixture"):
+        design = private / "designs" / name
+        design.mkdir(parents=True)
+        (design / "contract.yaml").write_text(f"intent: {marker.decode()}\n")
+        package = _result(private, "build123d", name, ok=False)
+        (package / "handoff" / f"{name}.step").write_bytes(marker)
+    out, cache = tmp_path / "site", tmp_path / "cache"
+    designs = build_site(repo, out, cache=cache, jobs=1, require_review=("bracket", "build123d"))
+    assert {d.name for d in designs} == {"rig", "bracket", "plate", "validation-fan"}
+    assert all(marker not in p.read_bytes() for p in out.rglob("*") if p.is_file())
+    step = Path("results/build123d/bracket/handoff/bracket.step")
+    assert (out / "d/bracket/build123d/handoff/bracket.step").read_bytes() == (repo / step).read_bytes()
+    original = (out / "index.html").read_bytes()
+    for source, dest, manifest, cards in (
+        (private, out, None, cache),
+        (repo, private / "_site", None, cache),
+        (repo, out, private / "designs.yaml", cache),
+        (repo, out, None, private / "card-cache"),
+    ):
+        with pytest.raises(SiteBuildError, match="private workspace"):
+            build_site(source, dest, manifest=manifest, cache=cards)
+    monkeypatch.setenv("OPENCAD_WORKSPACE", "ocad")
+    with pytest.raises(SiteBuildError, match="private workspace"):
+        build_site(repo, out, cache=cache)
+    assert (out / "index.html").read_bytes() == original
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "designs/bracket/contract.yaml",
+        "results/build123d/bracket/gate_feedback.json",
+        "results/build123d/bracket/handoff/bracket.glb",
+        "results/build123d/rig/parts/arm/handoff/rig-arm.stl",
+        "truth/cases/validation-case/manifest.yaml",
+        "truth/cases/validation-case/truth/profile.csv",
+        "docs/validation-envelope.json",
+        "results/_bakeoff/published.yaml",
+    ],
+)
+def test_public_gallery_refuses_private_symlinks(repo, tmp_path, monkeypatch, source):
+    from opencad.site import build
+
+    private = repo / "ocad/classified"
+    private.parent.mkdir()
+    private.write_text("private test marker")
+    link = repo / source
+    link.parent.mkdir(exist_ok=True, parents=True)
+    link.unlink(missing_ok=True)
+    link.symlink_to(private)
+    monkeypatch.setattr(build, "_cards", lambda *args: {})
+    with pytest.raises(build.SiteBuildError):
+        build.build_site(repo, tmp_path / "site", cache=tmp_path / "cache")
+    assert not (tmp_path / "site").exists()
+
+
+@pytest.mark.parametrize("viewer", ["assembly.html", "flow.html"])
+def test_model_references_must_stay_inside_the_public_handoff(repo, tmp_path, monkeypatch, viewer):
+    from opencad.site import build
+
+    private = repo / "ocad/model.glb"
+    private.parent.mkdir()
+    private.write_bytes(b"private fixture model")
+    handoff = repo / "results/build123d/rig/handoff"
+    (handoff / viewer).write_text("<model-viewer src='../../../../ocad/model.glb'></model-viewer>")
+    monkeypatch.setattr(build, "_cards", lambda *args: {})
+    with pytest.raises(build.SiteBuildError, match="gallery input escapes"):
+        build.build_site(repo, tmp_path / "site", cache=tmp_path / "cache")
+    assert not (tmp_path / "site").exists()
+
+
+def test_assembly_gallery_uses_initial_scene_and_packages_the_alternate(repo, tmp_path, monkeypatch):
+    from opencad.site import build
+
+    hd = repo / "results/build123d/rig/handoff"
+    trimesh.creation.box().export(hd / "reference-scene.glb")
+    (hd / "assembly.html").write_text(
+        "<html><head></head><body><model-viewer src='reference-scene.glb' data-scored-src='assembly-clips.glb'>"
+        "</model-viewer><select><option value='assembly-clips.glb'>Scored CAD</option></select></body></html>"
+    )
+    monkeypatch.setattr(build, "_cards", lambda *args: {})
+    out = tmp_path / "site"
+    designs = build.build_site(repo, out, cache=tmp_path / "cache")
+    rig = next(d for d in designs if d.name == "rig")
+    assert build._card_input(rig)[0] == hd / "reference-scene.glb"
+    public_handoff = out / "d/rig/build123d/handoff"
+    assert (public_handoff / "reference-scene.glb").read_bytes() == (hd / "reference-scene.glb").read_bytes()
+    assert (public_handoff / "assembly-clips.glb").read_bytes() == (hd / "assembly-clips.glb").read_bytes()
+    assert not build.check_links(out)
+    (public_handoff / "assembly-clips.glb").unlink()
+    assert any("assembly-clips.glb" in missing for missing in build.check_links(out))
+
+
+def test_gallery_card_renders_visible_instances_and_keeps_physical_derived_solids(tmp_path):
+    from opencad.site.build import _card_mesh, _hidden_bodies
+
+    parts = [
+        {"name": "air", "kind": "derived", "role": "fluid"},
+        {"name": "box", "kind": "modelled", "display": "envelope"},
+        {"name": "housing", "kind": "derived", "role": "solid"},
+    ]
+    hidden = _hidden_bodies({"parts": parts})
+    assert hidden == ("air", "box")
+    scene = trimesh.Scene()
+    for item in parts:
+        key = "body:" + item["name"]
+        shape = trimesh.creation.box(extents=[1, 2, 1] if key == "body:housing" else [10, 10, 10])
+        scene.add_geometry(shape, node_name=key, geom_name=key)
+    scene.graph.update(frame_to="second instance", geometry="body:housing",
+                       matrix=trimesh.transformations.translation_matrix([3, 0, 0]))
+    file = tmp_path / "assembly.glb"
+    scene.export(file)
+    card = _card_mesh(str(file), hidden)
+    assert card.extents == pytest.approx([4, 1, 2])
+    assert len(card.faces) == 24
+    with pytest.raises(ValueError, match="no visible triangle geometry"):
+        _card_mesh(str(file), hidden + ("housing",))
+
+
+@pytest.mark.parametrize("attr", ["data-scored-src", "option"])
+def test_alternate_gallery_view_cannot_reference_private_assets(repo, tmp_path, monkeypatch, attr):
+    from opencad.site import build
+
+    hd = repo / "results/build123d/rig/handoff"
+    escape = "../../../../ocad/secret.glb"
+    page = (f"<model-viewer src='assembly-clips.glb' data-scored-src='{escape}'></model-viewer>"
+            if attr == "data-scored-src" else
+            f"<model-viewer src='assembly-clips.glb'></model-viewer><option value='{escape}'>Alternate</option>")
+    (hd / "assembly.html").write_text(page)
+    monkeypatch.setattr(build, "_cards", lambda *args: {})
+    with pytest.raises(build.SiteBuildError, match="gallery input escapes"):
+        build.build_site(repo, tmp_path / "site", cache=tmp_path / "cache")

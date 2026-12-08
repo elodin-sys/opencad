@@ -1,0 +1,252 @@
+{
+  "ok": false,
+  "summary": "9 pass, 4 fail, 2 n/a",
+  "passed": [
+    "supplied_inputs",
+    "bom_complete",
+    "joint_fidelity",
+    "clearances",
+    "motion_clear",
+    "fluid_domain",
+    "export_agreement",
+    "source_hygiene",
+    "evidence_separation"
+  ],
+  "failed": [
+    "conservation",
+    "refinement",
+    "boundaries_complete",
+    "provenance"
+  ],
+  "not_applicable": [
+    "parts_pass",
+    "performance"
+  ],
+  "retryable_failed": [],
+  "tier_a_failed": [],
+  "gates": [
+    {
+      "id": "parts_pass",
+      "tier": "A",
+      "title": "Every part design passed its own 12 gates and has a handoff STEP",
+      "ok": null,
+      "evidence": [
+        "results/build123d/stage-35/parts.json designs.<design>.gates_ok: "
+      ],
+      "failure_means": "a part is wrong on its own, before any placement",
+      "knob": "the part's own pipeline (correct that design)",
+      "details": {
+        "failing": []
+      }
+    },
+    {
+      "id": "supplied_inputs",
+      "tier": "A",
+      "title": "Purchased inputs match their sources, staging and exported placements",
+      "ok": true,
+      "evidence": [
+        "results/build123d/stage-35/parts.json, assemble.json, verify.json; assembly.yaml references"
+      ],
+      "failure_means": "a supplied input cannot be traced",
+      "knob": "restore the declared sources and repeat staging and verification",
+      "details": {
+        "errors": [],
+        "staging": "required"
+      }
+    },
+    {
+      "id": "bom_complete",
+      "tier": "A",
+      "title": "Every body of the bill of materials is in the export, once, with a placement",
+      "ok": true,
+      "evidence": [
+        "results/build123d/stage-35/verify.json solid_count = 6 (expected 6); placements.missing = []; unmatched = []"
+      ],
+      "failure_means": "a body is missing, duplicated or fused",
+      "knob": "the assembly source's `result` / `placements`",
+      "details": {
+        "solid_count": {
+          "measured": 6,
+          "expected": 6,
+          "ok": true
+        },
+        "missing": []
+      }
+    },
+    {
+      "id": "joint_fidelity",
+      "tier": "A",
+      "title": "Every joint's child frame lies on its parent frame (axis, offset, rest angle)",
+      "ok": true,
+      "evidence": [
+        "results/build123d/stage-35/verify.json joints.joints.<joint>.checks; failing: none"
+      ],
+      "failure_means": "a body sits off its joint axis or at the wrong offset or phase",
+      "knob": "the placement transforms in the assembly source",
+      "details": {
+        "failing": []
+      }
+    },
+    {
+      "id": "clearances",
+      "tier": "A",
+      "title": "Static clearances and seats at rest",
+      "ok": true,
+      "evidence": [
+        "results/build123d/stage-35/verify.json clearances.<name>; failing: none"
+      ],
+      "failure_means": "bodies interpenetrate or do not seat at rest",
+      "knob": "the placement (or the part if its interface is wrong)",
+      "details": {
+        "failing": []
+      }
+    },
+    {
+      "id": "motion_clear",
+      "tier": "A",
+      "title": "Every drive moves through its range without interference; gears mesh; ratios match tooth counts",
+      "ok": true,
+      "evidence": [
+        "results/build123d/stage-35/kinematics.json motions.<name>.max_interference: rotorPitch=0",
+        "results/build123d/stage-35/kinematics.json transmissions.<name>: "
+      ],
+      "failure_means": "the machine jams, collides or is geared wrong",
+      "knob": "phasing and placement in the assembly source, or the part geometry",
+      "details": {
+        "failing": []
+      }
+    },
+    {
+      "id": "fluid_domain",
+      "tier": "A",
+      "title": "Each fluid region is one sealed piece within its volume band and agrees with the source's fluid body",
+      "ok": true,
+      "evidence": [
+        "results/build123d/stage-35/domains.json fluids.<name>: annularFlow sealed=True volume=10537807.531691147"
+      ],
+      "failure_means": "the analyses would run on a leaking or wrong fluid region",
+      "knob": "walls and caps in the parts, the fluid booleans in the source",
+      "details": {
+        "failing": []
+      }
+    },
+    {
+      "id": "export_agreement",
+      "tier": "B",
+      "title": "Each exported body equals its part handoff x placement; the assembled envelope matches",
+      "ok": true,
+      "evidence": [
+        "results/build123d/stage-35/verify.json agreement.bodies.<body>.volume_rel/hausdorff_mm; envelope.max_error = 1.4210854715202004e-14 (tol 0.05)"
+      ],
+      "failure_means": "a body was rebuilt, scaled or clipped instead of placed",
+      "knob": "the assembly source (import, never rebuild)",
+      "details": null
+    },
+    {
+      "id": "performance",
+      "tier": "B",
+      "title": "Every predicted observable meets the requirement the sources state over its numerical band (value +- 2 u_numerical)",
+      "ok": null,
+      "evidence": [
+        "results/build123d/stage-35/simulate.json observables.<id>.requirement: ",
+        "undetermined (the band straddles the requirement): none",
+        "unavailable predictions: pressureRatioStall, temperatureRatioStall, efficiencyStall"
+      ],
+      "failure_means": "the machine does not do what the sources require at an operating case",
+      "knob": "the design (a new change request), never the inputs",
+      "details": {
+        "unmet": [],
+        "undetermined": [],
+        "unavailable": [
+          "pressureRatioStall",
+          "temperatureRatioStall",
+          "efficiencyStall"
+        ]
+      }
+    },
+    {
+      "id": "conservation",
+      "tier": "B",
+      "title": "Energy, mass and force balances of every analysis close within their tolerance",
+      "ok": false,
+      "evidence": [
+        "results/build123d/stage-35/simulate.json simulations.<id>.conservation: stageRans.mass_balance=0.0021813975550545052, stageRans.interface_mass=0.0015730857054432057, stageRans.interface_total_enthalpy=0.002428436804051181, stageRans.interface_axial_momentum=0.0010242800284343296, stageRans.interface_tangential_momentum=0.0013145405831491853"
+      ],
+      "failure_means": "an analysis created or lost energy/mass: its predictions are not evidence",
+      "knob": "the analysis setup (boundaries, time step), never a fitted input",
+      "details": null
+    },
+    {
+      "id": "refinement",
+      "tier": "B",
+      "title": "Every prediction of a mesh ladder is resolved: all its levels finished and the grid-convergence index is within tolerance",
+      "ok": false,
+      "evidence": [
+        "results/build123d/stage-35/simulate.json simulations.<id>.refinement.observables: stageRans: massFlowChoke GCI 0.00418 resolved, pressureRatioPeak GCI 0.0283 unresolved (the finest levels are oscillatory), temperatureRatioPeak GCI 0.00737 resolved, efficiencyPeak GCI 0.0112 resolved, pressureRatioStall no GCI unresolved (0 of 3 mesh levels finished), temperatureRatioStall no GCI unresolved (0 of 3 mesh levels finished), efficiencyStall no GCI unresolved (0 of 3 mesh levels finished), pressureRatioSpanPeak GCI 0.0284 unresolved (the finest levels are oscillatory)",
+        "no discretisation estimate (one mesh level): none"
+      ],
+      "failure_means": "the prediction depends on the mesh: its discretisation error is unknown or above tolerance, so it supports no value",
+      "knob": "the refinement ladder (levels, regions, iterations) and mesh settings",
+      "details": {
+        "unresolved": {
+          "stageRans": [
+            "efficiencyStall",
+            "pressureRatioPeak",
+            "pressureRatioSpanPeak",
+            "pressureRatioStall",
+            "temperatureRatioStall"
+          ]
+        },
+        "no_estimate": []
+      }
+    },
+    {
+      "id": "source_hygiene",
+      "tier": "C",
+      "title": "The assembly source imports only its declared inputs, formats and lints clean",
+      "ok": true,
+      "evidence": [
+        "results/build123d/stage-35/verify.json hygiene: cad_refs=[] truth_refs=[]; ruff format True, ruff check True"
+      ],
+      "failure_means": "the source reads files it must not, or is unformatted",
+      "knob": "the assembly source",
+      "details": null
+    },
+    {
+      "id": "boundaries_complete",
+      "tier": "C",
+      "title": "Every face of a bounded body carries exactly one named boundary",
+      "ok": false,
+      "evidence": [
+        "results/build123d/stage-35/domains.json boundaries.<body>.unassigned/conflicts: {'air': {'unassigned': [1, 2, 10, 13, 16, 19, 22, 25, 28, 31, 34, 37, 40, 43, 46, 49, 52, 55, 58, 61, 64, 67, 70, 73, 76, 79, 82, 85, 88, 91, 94, 97, 100, 103, 106, 109, 112, 115, 118, 121, 124, 127, 130, 133, 136, 139, 142, 145, 677, 681], 'conflicts': {}}}"
+      ],
+      "failure_means": "an analysis would load a surface nobody named",
+      "knob": "boundary selectors in the contract (a drafting fix) or a missing face in the part",
+      "details": null
+    },
+    {
+      "id": "provenance",
+      "tier": "C",
+      "title": "Stage JSONs carry provenance stamps; part handoffs are hash-bound; inputs carry provenance",
+      "ok": false,
+      "evidence": [
+        "results/build123d/stage-35/<stage>.json provenance present for ['verify', 'kinematics', 'domains']; parts.json designs.<d>.step_sha256 present: True"
+      ],
+      "failure_means": "an artefact cannot be traced to its inputs",
+      "knob": "re-run the stage",
+      "details": null
+    },
+    {
+      "id": "evidence_separation",
+      "tier": "C",
+      "title": "No worker-visible artefact reads truth; the assembly source only places declared inputs",
+      "ok": true,
+      "evidence": [
+        "results/build123d/stage-35/verify.json hygiene.truth_refs = []"
+      ],
+      "failure_means": "evaluator truth leaked into the design",
+      "knob": "remove the reference",
+      "details": null
+    }
+  ]
+}

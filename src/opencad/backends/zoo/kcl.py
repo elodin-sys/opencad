@@ -9,6 +9,7 @@ from opencad.backends.zoo.engine import format_check, format_write, lint
 from opencad.backends.zoo.kclsrc import hygiene, kcl_files, parameter_values_from_tree, rewrite_parameter_in_tree
 from opencad.backends.zoo.rules import KCL_RULES, skills, skills_note
 from opencad.paths import REPO_ROOT
+from opencad.workspace import private_flag
 from opencad.schemas import PartContract
 
 
@@ -40,7 +41,7 @@ class ZooLanguage:
         return skills()
 
     def critics(self) -> dict[str, str]:
-        py = f"{REPO_ROOT}/.venv/bin/python -m opencad"
+        py = f"{REPO_ROOT}/.venv/bin/python -m opencad{private_flag()}"
         return {
             "quick": f"{py} quick {{entry}} --contract {{contract}} --ledger {{ledger}}",
             "bisect": f"{py} kcl-bisect {{entry}}",

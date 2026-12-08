@@ -16,6 +16,7 @@ from opencad.backends.pythonlang import (
     source_files,
 )
 from opencad.paths import REPO_ROOT
+from opencad.workspace import private_flag
 from opencad.schemas import PartContract
 
 
@@ -49,7 +50,7 @@ class PrismLanguage:
         return skills()
 
     def critics(self) -> dict[str, str]:
-        py = f"{REPO_ROOT}/.venv/bin/python -m opencad"
+        py = f"{REPO_ROOT}/.venv/bin/python -m opencad{private_flag()}"
         return {
             "quick": f"{py} quick {{entry}} --contract {{contract}} --ledger {{ledger}} --backend prism",
             "bisect": f"{py} engine --backend prism -- analyze {{entry}}",

@@ -26,8 +26,10 @@ from urllib.parse import unquote, urlsplit
 
 import yaml
 
-from opencad.assembly.viz import MODEL_VIEWER_CDN
+from opencad import workspace
 from opencad.paths import leaf_name
+from opencad.review_visibility import is_review_volume
+from opencad.site import MODEL_VIEWER_CDN, VIEWER_RUNTIME
 from opencad.site import templates as t
 
 BACKENDS = ("build123d", "cadquery", "freecad", "prism", "zoo")
@@ -45,6 +47,20 @@ class SiteBuildError(ValueError):
     pass
 
 
+def _in_tree(root: Path, *parts: str | Path) -> Path:
+    """Constrain a gallery input to its public tree, including the tree's own symlinks."""
+    path = root.joinpath(*parts)
+    if not path.resolve().is_relative_to(root.absolute()):
+        raise SiteBuildError(f"gallery input escapes {root}: {path}")
+    return path
+
+
+def _component(name: str) -> str:
+    if not isinstance(name, str) or not name or name in (".", "..") or Path(name).name != name:
+        raise SiteBuildError(f"invalid gallery path component: {name!r}")
+    return name
+
+
 @dataclass
 class Result:
     backend: str
@@ -60,9 +76,12 @@ class Result:
         fb = self.feedback
         return len(fb.get("passed") or []), len(fb.get("failed") or []), len(fb.get("not_applicable") or [])
 
+    def handoff_file(self, name: str) -> Path:
+        return _in_tree(self.dir / "handoff", name)
+
     def handoff(self) -> list[Path]:
-        hd = self.dir / "handoff"
-        return sorted(p for p in hd.iterdir() if p.is_file()) if hd.is_dir() else []
+        hd = _in_tree(self.dir, "handoff")
+        return sorted(self.handoff_file(p.name) for p in hd.iterdir() if p.is_file()) if hd.is_dir() else []
 
 
 @dataclass
@@ -87,7 +106,9 @@ class Design:
         return self.spec_path.name == "assembly.yaml"
 
     def leaf_dirs(self, r: Result) -> list[tuple[str, Path]]:
-        return [(design, r.dir / "parts" / leaf_name(design, self.name)) for design in self.leaves()]
+        return [
+            (design, _in_tree(r.dir / "parts", leaf_name(_component(design), self.name))) for design in self.leaves()
+        ]
 
     def prints(self) -> list[Path]:
         """The preferred backend's print files: a part's handoff STEP and STLs, or each printable leaf's for a machine."""
@@ -150,24 +171,29 @@ def _gallery_inputs(repo: Path) -> set[Path] | None:
 
 
 def discover(repo: Path, overrides: dict[str, dict[str, Any]]) -> list[Design]:
+    repo = repo.resolve()
     designs: dict[str, Design] = {}
     validation_designs = {arm["design"] for _, m in _validation_manifests(repo) for arm in m.get("arms") or []}
     eligible = _gallery_inputs(repo)
-    results = repo / "results"
+    results = _in_tree(repo / "results")
     for bdir in (
         sorted(p for p in results.iterdir() if p.is_dir() and not p.name.startswith(("_", ".")))
         if results.is_dir()
         else []
     ):
+        _in_tree(results, bdir.name)
         for rdir in sorted(p for p in bdir.iterdir() if p.is_dir() and not p.name.startswith(("_", "."))):
             name = rdir.name
             o = overrides.get(name, {})
-            ddir = repo / "designs" / name
             fb_path = rdir / "gate_feedback.json"
             if o.get("hidden") or (eligible is not None and fb_path not in eligible):
                 continue
+            _in_tree(rdir, "gate_feedback.json")
+            ddir = _in_tree(repo / "designs", name)
             specs = (ddir / "assembly.yaml", ddir / "contract.yaml")
-            spec_path = next((p for p in specs if (eligible is None or p in eligible) and p.is_file()), None)
+            spec_path = next(
+                (p for p in specs if (eligible is None or p in eligible) and _in_tree(ddir, p.name).is_file()), None
+            )
             if spec_path is None or not fb_path.is_file():
                 continue
             res = Result(bdir.name, rdir, json.loads(fb_path.read_text()))
@@ -176,7 +202,7 @@ def discover(repo: Path, overrides: dict[str, dict[str, Any]]) -> list[Design]:
             if name not in designs:
                 spec = yaml.safe_load(spec_path.read_text()) or {}
                 intent = " ".join(str(spec.get("intent") or "").split())
-                truth = name in validation_designs or (repo / "truth" / "cases" / name).is_dir()
+                truth = name in validation_designs or _in_tree(repo / "truth", "cases", name).is_dir()
                 section = o.get("section") or (
                     "validation"
                     if name in validation_designs
@@ -207,9 +233,13 @@ def discover(repo: Path, overrides: dict[str, dict[str, Any]]) -> list[Design]:
 
 def _validation_manifests(repo: Path) -> list[tuple[Path, dict[str, Any]]]:
     out = []
-    for path in sorted((repo / "truth" / "cases").glob("*/manifest.yaml")):
+    cases = _in_tree(repo / "truth", "cases")
+    for path in sorted(cases.glob("*/manifest.yaml")):
+        case = _in_tree(cases, path.parent.name)
+        _in_tree(case, path.name)
         manifest = yaml.safe_load(path.read_text()) or {}
         if manifest.get("kind") == "machine" and manifest.get("role") == "validation":
+            _component(manifest.get("id", path.parent.name))
             out.append((path, manifest))
     return out
 
@@ -218,7 +248,7 @@ def _reference_series(case_dir: Path, row: dict[str, Any]) -> dict[str, Any] | N
     if not row.get("series"):
         return None
     path = (case_dir / row["series"]).resolve()
-    if not path.is_relative_to(case_dir.resolve()):
+    if not path.is_relative_to(case_dir.absolute()):
         raise SiteBuildError(f"{case_dir.name}: reference series must be inside the case directory")
     if not path.is_file():
         return None
@@ -252,12 +282,13 @@ def _validation_run(
 ) -> dict[str, Any]:
     arms = manifest.get("arms") or []
     arm = next((a for a in arms if a["id"] == card.get("arm")), arms[0] if arms else {})
-    design = card.get("design") or arm.get("design") or manifest["id"]
-    sidecar = repo / "results" / backend / design / "handoff" / "validation.json"
+    design = _component(card.get("design") or arm.get("design") or manifest["id"])
+    handoff = _in_tree(repo / "results", backend, design, "handoff")
+    sidecar = _in_tree(handoff, "validation.json")
     data = json.loads(sidecar.read_text()) if sidecar.is_file() else {}
     predictions = {r["id"]: r for r in data.get("observables") or []}
     scored = {r["id"]: r for r in card.get("performance") or []}
-    spec_path = repo / "designs" / design / "assembly.yaml"
+    spec_path = _in_tree(repo / "designs", design, "assembly.yaml")
     spec = (yaml.safe_load(spec_path.read_text()) or {}) if spec_path.is_file() else {}
     simulations = {s["id"]: s for s in spec.get("simulations") or []}
     declared = {o["id"]: o for o in spec.get("observables") or []}
@@ -310,7 +341,7 @@ def _validation_run(
         "design": design,
         "scorecard": card,
         "rows": rows,
-        "flow": (repo / "results" / backend / design / "handoff" / "flow.html").is_file(),
+        "flow": _in_tree(handoff, "flow.html").is_file(),
         "solver": ", ".join(sorted(solvers - {"unknown"})) or "unknown",
         "verdict": card.get("verdict") or "not run",
         "passed": sum(r.get("ok") is True for r in required),
@@ -322,6 +353,7 @@ def _validation_run(
 
 def discover_validation(repo: Path) -> dict[str, Any]:
     """Read publishable manifests, latest scorecards, reference CSVs and handoff sidecars; never local simulation stages."""
+    repo = repo.resolve()
     cases = []
     for path, manifest in _validation_manifests(repo):
         manifest = {"id": path.parent.name, **manifest}
@@ -329,7 +361,9 @@ def discover_validation(repo: Path) -> dict[str, Any]:
             p["id"]: _reference_series(path.parent, p) for p in manifest.get("performance") or [] if p.get("series")
         }
         cards: dict[str, tuple[str, str, dict[str, Any]]] = {}
-        for cp in sorted((path.parent / "scorecards").glob("*@*-latest.json")):
+        scorecards = _in_tree(path.parent, "scorecards")
+        for cp in sorted(scorecards.glob("*@*-latest.json")):
+            _in_tree(scorecards, cp.name)
             arm, backend = cp.name.removesuffix("-latest.json").rsplit("@", 1)
             card = {"arm": arm, **json.loads(cp.read_text())}
             candidate = (card.get("scored_at") or "", cp.name, card)
@@ -344,7 +378,7 @@ def discover_validation(repo: Path) -> dict[str, Any]:
                     (b, a)
                     for b in order
                     for a in arms
-                    if (repo / "results" / b / a["design"] / "handoff" / "validation.json").is_file()
+                    if _in_tree(repo / "results", b, _component(a["design"]), "handoff", "validation.json").is_file()
                 ),
                 (BACKENDS[0], arms[0]),
             )
@@ -360,7 +394,7 @@ def discover_validation(repo: Path) -> dict[str, Any]:
                 "runs": runs,
             }
         )
-    envelope = repo / "docs" / "validation-envelope.json"
+    envelope = _in_tree(repo / "docs", "validation-envelope.json")
     data = json.loads(envelope.read_text()) if envelope.is_file() else {}
     return {"cases": cases, "envelope": data.get("envelope") or [], "generated": data.get("generated")}
 
@@ -408,24 +442,53 @@ def _site_output(out: Path, repo: Path) -> Iterator[Path]:
         os.close(directory)
 
 
+class _ViewerModels(HTMLParser):
+    """A presentation can open a reference model first, then switch to the scored model."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.default: list[str] = []
+        self.alternates: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        fields = dict(attrs)
+        if tag == "model-viewer":
+            if name := fields.get("src"):
+                self.default.append(name)
+            if name := fields.get("data-scored-src"):
+                self.alternates.append(name)
+        elif tag == "option":
+            if (name := fields.get("value")) and name.lower().endswith(".glb"):
+                self.alternates.append(name)
+
+
 def viewer_files(r: Result, name: str) -> list[Path]:
-    """What a backend page's viewer loads: a machine's assembly.html and the GLB it names, else the part's GLB."""
-    html = r.dir / "handoff" / "assembly.html"
+    """The native viewer and its local models, with the initial scene first."""
+    html = r.handoff_file("assembly.html")
     if html.is_file():
-        m = VIEWER_GLB_RE.search(html.read_text())
-        glb = r.dir / "handoff" / m.group(1) if m else None
-        return [html, *([glb] if glb and glb.is_file() else [])]
+        models = _ViewerModels()
+        models.feed(html.read_text())
+        sources = []
+        for url in dict.fromkeys([*models.default, *models.alternates]):
+            path = unquote(urlsplit(url).path)
+            if not path.lower().endswith(".glb"):
+                continue
+            model = r.handoff_file(path)
+            if model.is_file():
+                _component(path)
+                sources.append(model)
+        return [html, *sources]
     glbs = [p for p in r.handoff() if p.suffix == ".glb"]
     glb = next((p for p in glbs if p.stem == name), glbs[0] if glbs else None)
     return [glb] if glb else []
 
 
 def _hidden_bodies(spec: dict[str, Any]) -> tuple[str, ...]:
-    """Derived solids and fluid regions are analysis geometry; the viewer starts with them off, and so does the card."""
+    """Cards and native viewers open with physical bodies visible, including derived hardware."""
     return tuple(
         p["name"]
         for p in (spec.get("parts") or [])
-        if isinstance(p, dict) and p.get("name") and (p.get("kind") == "derived" or p.get("role") == "fluid")
+        if isinstance(p, dict) and p.get("name") and is_review_volume(p.get("role", "solid"), p.get("display", "physical"))
     )
 
 
@@ -439,22 +502,43 @@ def _card_input(d: Design) -> tuple[Path, tuple[str, ...]] | None:
     return (stl, ()) if stl else None
 
 
-def render_card(src: str, out: str, exclude: tuple[str, ...] = ()) -> str:
-    """Iso view of a handoff mesh without crease lines, cropped to the axes (module-level so a process pool can run it).
-
-    A GLB with `exclude` drops those named bodies (`body:<name>`), which is how a machine card leaves out the fluid box."""
+def _card_mesh(src: str, exclude: tuple[str, ...]):
     import trimesh
+
+    if not src.endswith(".glb"):
+        return trimesh.load(src, force="mesh")
+    scene = trimesh.load(src, force="scene")
+    drop = {f"body:{n}" for n in exclude}
+    kept = []
+    for node in scene.graph.nodes_geometry:
+        transform, name = scene.graph[node]
+        geometry = scene.geometry[name]
+        if not isinstance(geometry, trimesh.Trimesh):
+            continue  # reference scenes can include line outlines
+        material = getattr(geometry.visual, "material", None)
+        color = getattr(material, "baseColorFactor", None)
+        if node in drop or name in drop or getattr(material, "name", None) in drop:
+            continue
+        if getattr(material, "alphaMode", None) == "BLEND" and color is not None and color[3] == 0:
+            continue
+        mesh = geometry.copy()
+        mesh.apply_transform(transform)
+        kept.append(mesh)
+    if not kept:
+        raise ValueError("no visible triangle geometry for gallery card")
+    mesh = trimesh.util.concatenate(kept)
+    # GLBs use a Y-up frame; the technical drawing renderer expects Z-up.
+    mesh.apply_transform(trimesh.transformations.rotation_matrix(math.pi / 2, (1, 0, 0)))
+    return mesh
+
+
+def render_card(src: str, out: str, exclude: tuple[str, ...] = ()) -> str:
+    """Render visible mesh instances from the initial presentation scene."""
     from PIL import Image
 
     from opencad.render import _fine, render_view
 
-    if src.endswith(".glb"):
-        scene = trimesh.load(src, force="scene")
-        drop = {f"body:{n}" for n in exclude}
-        kept = [g for n, g in scene.geometry.items() if n not in drop]
-        m = trimesh.util.concatenate(kept) if kept else trimesh.load(src, force="mesh")
-    else:
-        m = trimesh.load(src, force="mesh")
+    m = _card_mesh(src, exclude)
     # subdivision keeps the painter's sort right on long wall triangles; past ~750k faces it costs more than it fixes
     fine = _fine(m, rel_edge=0.01, max_faces=1_500_000) if len(m.faces) < 750_000 else m
     render_view(m, "iso", Path(out), px=900, fine=fine, creases=False)
@@ -474,10 +558,13 @@ def _cards(designs: list[Design], out: Path, cache: Path, jobs: int) -> dict[str
             continue
         src, exclude = chosen
         blob = src.read_bytes()
-        # an empty exclusion list keeps the original cache key, so only cards that drop bodies are redrawn
-        prefix = f"{CARD_VERSION}\0{chr(0).join(exclude)}\0".encode() if exclude else CARD_VERSION.encode()
+        version = "glb-instances-v2" if src.suffix == ".glb" else CARD_VERSION
+        prefix = f"{version}\0{chr(0).join(exclude)}\0".encode() if exclude else version.encode()
         key = hashlib.sha256(prefix + blob).hexdigest()
-        todo[d.name] = (src, cache / f"{key}.png", exclude)
+        card = cache / f"{key}.png"
+        if card.is_symlink():
+            raise SiteBuildError(f"refusing to use a symlink as a gallery card: {card}")
+        todo[d.name] = (src, card, exclude)
     missing = {n: v for n, v in todo.items() if not v[1].exists()}
     with ProcessPoolExecutor(max_workers=max(1, jobs)) as pool:
         futures = {
@@ -504,7 +591,7 @@ def _files(paths: list[Path], dest: Path, rel: str) -> list[dict[str, Any]]:
     ]
 
 
-def _viewer(src: list[Path], hd: Path, title: str) -> str | None:
+def _viewer(src: list[Path], hd: Path, title: str, hidden: tuple[str, ...]) -> str | None:
     """handoff/viewer.html: the machine's own assembly.html on the vendored model-viewer, or a model-viewer page over the part GLB."""
     for p in src:
         if p.suffix == ".glb":
@@ -512,7 +599,7 @@ def _viewer(src: list[Path], hd: Path, title: str) -> str | None:
     html = next((p for p in src if p.suffix == ".html"), None)
     if html is not None:
         page = html.read_text().replace(MODEL_VIEWER_CDN, "../../../../assets/model-viewer.min.js")
-        (hd / "viewer.html").write_text(page.replace("</head>", t.ASSEMBLY_VIEWER_PATCH + "</head>", 1))
+        (hd / "viewer.html").write_text(page.replace("</head>", t.assembly_viewer_patch(hidden) + "</head>", 1))
         return "handoff/viewer.html"
     glb = next((p for p in src if p.suffix == ".glb"), None)
     if glb is None:
@@ -526,13 +613,13 @@ def _write_design(d: Design, r: Result, out: Path, cards: dict[str, str], built:
     page = out / "d" / d.name / r.backend
     hd = page / "handoff"
     hd.mkdir(parents=True, exist_ok=True)
-    viewer = _viewer(viewer_files(r, d.name), hd, d.title)
+    viewer = _viewer(viewer_files(r, d.name), hd, d.title, _hidden_bodies(d.spec))
     downloads = _files([p for p in r.handoff() if p.suffix in PRINT_SUFFIXES], hd, "handoff")
     leaves = []
     if d.machine:
         for design, ldir in d.leaf_dirs(r):
             leaf = ldir.name
-            fb_path = ldir / "gate_feedback.json"
+            fb_path = _in_tree(ldir, "gate_feedback.json")
             lr = Result(r.backend, ldir, json.loads(fb_path.read_text()) if fb_path.is_file() else {})
             prints = [p for p in lr.handoff() if p.suffix in PRINT_SUFFIXES]
             leaves.append(
@@ -544,21 +631,21 @@ def _write_design(d: Design, r: Result, out: Path, cards: dict[str, str], built:
                 }
             )
     _place(d.spec_path, page / d.spec_path.name)
-    props_path = r.dir / "handoff" / "properties.json"
+    props_path = r.handoff_file("properties.json")
     props = json.loads(props_path.read_text()) if props_path.is_file() and not d.machine else {}
     tabs = [(b, d.results[b]) for b in dict.fromkeys((*BACKENDS, *sorted(d.results))) if b in d.results]
     card = "../card.png" if d.name in cards else None
-    sidecar = r.dir / "handoff" / "validation.json"
+    sidecar = r.handoff_file("validation.json")
     if sidecar.is_file():
         _place(sidecar, hd / sidecar.name)
-    flow = r.dir / "handoff" / "flow.html"
+    flow = r.handoff_file("flow.html")
     if flow.is_file():
         _place(flow, hd / flow.name)
         for name in VIEWER_GLB_RE.findall(flow.read_text()):
-            glb = flow.parent / name
+            glb = r.handoff_file(name)
             if glb.is_file():
                 _place(glb, hd / glb.name)
-    map_page = r.dir / "handoff" / "map.html"
+    map_page = r.handoff_file("map.html")
     if map_page.is_file():
         _place(map_page, hd / map_page.name)
     (page / "index.html").write_text(
@@ -585,7 +672,7 @@ def _git_label(repo: Path) -> str:
             ["git", "rev-parse", "--short", "HEAD"], cwd=repo, capture_output=True, text=True, check=True
         ).stdout.strip()
         dirty = subprocess.run(
-            ["git", "status", "--porcelain", "--untracked-files=no"],
+            ["git", "status", "--porcelain", "--untracked-files=no", "--ignore-submodules=all"],
             cwd=repo,
             capture_output=True,
             text=True,
@@ -602,7 +689,10 @@ class _Links(HTMLParser):
         self.links: list[str] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        self.links += [v for k, v in attrs if k in ("href", "src") and v]
+        self.links += [v for k, v in attrs if v and (
+            k in ("href", "src") or (tag == "model-viewer" and k == "data-scored-src")
+            or (tag == "option" and k == "value" and v.lower().endswith(".glb"))
+        )]
 
 
 def check_links(out: Path) -> list[str]:
@@ -636,8 +726,16 @@ def build_site(
     require_review: tuple[str, str] | None = None,
 ) -> list[Design]:
     repo = repo.resolve()
+    if workspace.private():
+        raise SiteBuildError("the public gallery is unavailable in the private workspace")
+    private_roots = {(base / workspace.PRIVATE_NAME).resolve() for base in (workspace.CODE_ROOT, repo)}
+    manifest = manifest or _in_tree(repo / "site", "designs.yaml")
+    for path in (repo, out, manifest, cache):
+        if any(path.resolve().is_relative_to(private_root) for private_root in private_roots):
+            raise SiteBuildError(f"public gallery paths cannot point into the private workspace: {path}")
+    cache = cache.resolve()
     with _site_output(out, repo) as staging:
-        designs = discover(repo, load_overrides(manifest or repo / "site" / "designs.yaml"))
+        designs = discover(repo, load_overrides(manifest))
         if require_review:
             name, backend = require_review
             result = next((d.results[backend] for d in designs if d.name == name and backend in d.results), None)
@@ -669,14 +767,14 @@ def _write_site(repo: Path, out: Path, designs: list[Design], cache: Path, jobs:
     assets = out / "assets"
     assets.mkdir()
     (assets / "site.css").write_text(t.CSS)
-    _place(STATIC / "model-viewer.min.js", assets / "model-viewer.min.js")
+    _place(_in_tree(STATIC, VIEWER_RUNTIME), assets / VIEWER_RUNTIME)
     built = f"Built from {_git_label(repo)} on {datetime.now(UTC):%d %b %Y %H:%M} UTC"
     cards = _cards(designs, out, cache, jobs)
     for d in designs:
         for r in d.results.values():
             _write_design(d, r, out, cards, built, bool(validation["cases"]))
         (out / "d" / d.name / "index.html").write_text(t.redirect(f"{d.preferred.backend}/"))
-    log = repo / "results" / "_bakeoff" / "published.yaml"
+    log = _in_tree(repo / "results", "_bakeoff", "published.yaml")
     bakeoffs = list((yaml.safe_load(log.read_text()) or {}).get("entries") or []) if log.is_file() else []
     (out / "bakeoff").mkdir()
     (out / "bakeoff" / "index.html").write_text(t.bakeoff_page(bakeoffs, designs, built, bool(validation["cases"])))

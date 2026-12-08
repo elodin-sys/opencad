@@ -8,6 +8,8 @@ import math
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 
+from opencad.review_visibility import VOLUME_OPACITY
+
 if TYPE_CHECKING:
     from opencad.site.build import Design, Result
 
@@ -125,15 +127,35 @@ summary { cursor:pointer; font-weight:600; }
 """
 
 
-# assembly.html puts a fixed 380 px panel beside the model (stacked below 700 px here), and draws derived bodies such as
-# chamber walls and fluid regions, which can enclose the machine; the site starts with those switched off
-ASSEMBLY_VIEWER_PATCH = """<style>@media (max-width:700px){body{grid-template-columns:1fr;grid-template-rows:62vh auto;height:auto}
-aside{border-left:0;border-top:1px solid #ddd}}</style>
+def assembly_viewer_patch(volumes: tuple[str, ...]) -> str:
+    """Keep previously exported viewers usable with the current contract's volume classifications."""
+    style = """<style>@media (max-width:700px){body{grid-template-columns:1fr;grid-template-rows:62vh auto;height:auto}
+aside{border-left:0;border-top:1px solid #ddd}}</style>"""
+    if not volumes:
+        return style
+    names = json.dumps(volumes).replace("<", "\\u003c")
+    return style + f"""
 <script type="module">
 const mv = document.getElementById('mv');
-const hideDerived = () => { for (const cb of document.querySelectorAll('input[data-body]'))
-  if (cb.checked && cb.parentElement.textContent.includes('(derived')) cb.click(); };
-if (mv.loaded) hideDerived(); else mv.addEventListener('load', hideDerived, { once: true });
+const volumes = new Set({names});
+if (mv) {{
+  for (const cb of document.querySelectorAll('input[data-body]:not([data-opacity])')) {{
+    if (!volumes.has(cb.dataset.body)) continue;
+    cb.checked = false;
+    const apply = () => {{
+      for (const material of mv.model?.materials ?? []) {{
+        if (material.name !== 'body:' + cb.dataset.body) continue;
+        const pbr = material.pbrMetallicRoughness;
+        const [r, g, b] = pbr.baseColorFactor;
+        material.setAlphaMode('BLEND');
+        pbr.setBaseColorFactor([r, g, b, cb.checked ? {VOLUME_OPACITY} : 0]);
+      }}
+    }};
+    cb.onchange = apply;
+    mv.addEventListener('load', apply);
+    if (mv.loaded) apply();
+  }}
+}}
 </script>"""
 
 

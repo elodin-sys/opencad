@@ -15,11 +15,11 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import IO, Any
 
-from opencad import telemetry
+from opencad import telemetry, workspace
 from opencad.assembly import AsmCtx, AssemblyError
 from opencad.backends.registry import current_id
 from opencad.io import dump_json, dump_stage, load_json, utc_now
-from opencad.paths import ASSEMBLY_FILE, DESIGNS, RESULTS_BASE, design_dir, parts_root, results_root
+from opencad.paths import ASSEMBLY_FILE, DESIGNS, RESULTS_BASE, design_dir, parts_root, resolve_assembly, results_root
 from opencad.sim.monitor import lifecycle
 from opencad.worker import WorkerPending, orders, state
 
@@ -165,7 +165,9 @@ def drive(name: str, *, backend: str | None = None, from_stage: str | None = Non
     if stop_after and from_stage not in (None, "draft"):
         raise AssemblyError(f"--stop-after (the initialize checkpoint) does not combine with --from-stage {from_stage}")
     be = backend or current_id()
-    results_dir = results_root(be) / name
+    name = resolve_assembly(name)
+    results_dir = workspace.check_tree(results_root(be) / name)
+    part_source = workspace.check_tree(parts_root(be) / name)
     with _lock(results_dir):
         st = None if fresh or amend else state.load(results_dir)
         if st is not None and st.get("command") != "assembly":
@@ -180,10 +182,11 @@ def drive(name: str, *, backend: str | None = None, from_stage: str | None = Non
                 for key in ("assemble", "correction-"):
                     orders.supersede(results_dir, key)
                 if not amend:
-                    clear_sources(parts_root(be) / name)
+                    clear_sources(part_source)
         tag = os.environ.get("OPENCAD_TAG") or f"asm-{name}"
-        session = Session(RESULTS_BASE / "_logs" / tag, out)
-        (RESULTS_BASE / "_logs" / tag).mkdir(parents=True, exist_ok=True)
+        log_dir = workspace.guard_path(RESULTS_BASE / "_logs" / tag, root=RESULTS_BASE / "_logs")
+        workspace.check_tree(log_dir).mkdir(parents=True, exist_ok=True)
+        session = Session(log_dir, out)
         driver = Driver(session, Lane(case=name, design=name, backend=be))
         session.say(f"== assembly {name} ({be}): from {stage}{' (continuing)' if st else ''}; logs {RESULTS_BASE / '_logs' / tag} ==")
         base = {"command": "assembly", "assembly": name, "backend": be}
@@ -262,7 +265,8 @@ def _checkpoint(session: Any, actx: AsmCtx, stop_after: str) -> int:
     for d in actx.contract.designs():
         b = (blk or {"designs": {}})["designs"].get(d)
         session.say(f"  part {d}: {design_dir(d)}" + (f"; blockout {b['status']}" + (f" {b['four_ways']}" if b["four_ways"] else "") if b else ""))
-    session.say(f"== build: /create-cad designs/{actx.name} (python -m opencad assembly drive {actx.name} --backend {actx.backend_id}) ==")
+    session.say(f"== build: /create-cad designs/{actx.name} --backend {actx.backend_id}{workspace.private_flag()} "
+                f"(python -m opencad assembly drive {actx.name} --backend {actx.backend_id}{workspace.private_flag()}) ==")
     return 0 if blk is None or blk["ok"] else 1
 
 

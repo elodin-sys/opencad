@@ -15,7 +15,8 @@ from typing import Any
 from opencad.backends.registry import current_id, get
 from opencad.contract import ContractError, load_assembly
 from opencad.io import dump_stage, load_json
-from opencad.paths import ASSEMBLY_FILE, DESIGNS, check_part_name, parts_root, results_dir, results_root
+from opencad import workspace
+from opencad.paths import ASSEMBLY_FILE, DESIGNS, parts_root, resolve_assembly, results_dir, results_root
 from opencad.schemas import AssemblyContract
 
 
@@ -36,14 +37,14 @@ class AsmCtx:
     def load(cls, name: str, *, backend: str | None = None) -> AsmCtx:
         bid = backend or current_id()
         get(bid)
-        name = Path(name).name if "/" in str(name) else str(name)
-        check_part_name(name)
-        design_dir = DESIGNS / name
+        name = resolve_assembly(name)
+        design_dir = workspace.check_tree(DESIGNS / name)
         try:
             contract = load_assembly(design_dir / ASSEMBLY_FILE)
         except ContractError as e:
             raise AssemblyError(str(e)) from e
-        return cls(name, design_dir, contract, results_root(bid) / name, parts_root(bid) / name, bid)
+        return cls(name, design_dir, contract, workspace.check_tree(results_root(bid) / name),
+                   workspace.check_tree(parts_root(bid) / name), bid)
 
     @property
     def contract_path(self) -> Path:

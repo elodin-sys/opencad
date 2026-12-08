@@ -12,6 +12,7 @@ from typing import Any
 
 from opencad import __version__
 from opencad.paths import REPO_ROOT
+from opencad.workspace import data_root, private
 
 
 def utc_now() -> str:
@@ -41,10 +42,10 @@ def sha256_tree(root: Path, include: tuple[str, ...] = (), exclude: tuple[str, .
     return out
 
 
-def git_state() -> dict[str, Any]:
+def git_state(root: Path = REPO_ROOT) -> dict[str, Any]:
     def run(*args: str) -> str:
         try:
-            return subprocess.run(["git", *args], cwd=REPO_ROOT, capture_output=True, text=True, timeout=10).stdout.strip()
+            return subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, timeout=10).stdout.strip()
         except Exception:
             return ""
 
@@ -88,6 +89,8 @@ def provenance(extra: dict[str, Any] | None = None) -> dict[str, Any]:
         "host": platform.node(),
         "git": git_state(),
     }
+    if private():
+        p["workspace"] = {"name": "ocad", "git": git_state(data_root())}
     if extra:
         p.update(extra)
     return p

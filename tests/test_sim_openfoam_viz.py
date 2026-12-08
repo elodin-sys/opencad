@@ -9,6 +9,24 @@ vtk = pytest.importorskip("vtk")
 from opencad.sim import openfoam_viz
 
 
+def test_flow_context_skips_construction_inputs_and_packaging_envelopes(tmp_path):
+    from opencad.schemas import AssemblyPart
+
+    parts = [
+        AssemblyPart(name="shaft", design="rig-shaft"),
+        AssemblyPart(name="clearance", design="rig-clearance", display="envelope"),
+        AssemblyPart(name="tool", design="rig-tool", role="construction"),
+        AssemblyPart(name="air", kind="derived", role="fluid"),
+    ]
+    for part in parts:
+        if part.design:
+            root = tmp_path / part.design / "handoff"
+            root.mkdir(parents=True)
+            (root / f"{part.design}.stl").touch()
+    actx = SimpleNamespace(contract=SimpleNamespace(parts=parts), part_results=lambda design: tmp_path / design)
+    assert openfoam_viz._part_stls(actx) == [("shaft", tmp_path / "rig-shaft/handoff/rig-shaft.stl")]
+
+
 def uniform_duct_field():
     field = vtk.vtkImageData()
     field.SetDimensions(11, 11, 21)
@@ -85,7 +103,7 @@ def test_sliding_visual_selects_finest_step_longest_window_and_rotating_tree():
     assert openfoam_viz._moving_parts(actx, simulation) == {"shaft", "rotor"}
 
 
-def test_openfoam_viewer_page_labels_path_counts_and_claim_boundary():
+def test_openfoam_viewer_page_labels_path_counts_and_claim_boundary(tmp_path, monkeypatch):
     panel = {
         "case": "nominal",
         "glb": "flow.glb",
@@ -116,6 +134,21 @@ def test_openfoam_viewer_page_labels_path_counts_and_claim_boundary():
     assert "camera-orbit='90deg 75deg 0.45m'" in page
     assert "Cyan reaches OUT" in page and "orange terminates inside" in page
     assert "t=0.2 s" in page and "rotor phase=1.25 rad" in page and "rotor, shaft" in page
+
+    from opencad import workspace
+    from opencad.site import VIEWER_RUNTIME
+
+    monkeypatch.setattr(workspace, "CODE_ROOT", tmp_path)
+    monkeypatch.setenv("OPENCAD_WORKSPACE", "ocad")
+    handoff = tmp_path / "ocad/results/cadquery/rig/handoff"
+    handoff.mkdir(parents=True)
+    simulation = SimpleNamespace(id="flow", solver="openfoam", cases=["nominal"])
+    actx = SimpleNamespace(name="rig", contract=SimpleNamespace(simulations=[simulation]))
+    monkeypatch.setattr(openfoam_viz, "case_visual", lambda *args: panel)
+    openfoam_viz.generate(actx, handoff, {"flow": {"runs": [{"case": "nominal", "case_dir": str(handoff)}]}})
+    private_page = (handoff / "flow.html").read_text()
+    assert f"src='{VIEWER_RUNTIME}'" in private_page and (handoff / VIEWER_RUNTIME).stat().st_size > 0
+    assert "https://" not in private_page and "flow.glb" in private_page
 
 
 def test_field_hash_binds_mesh_and_latest_native_fields(tmp_path):

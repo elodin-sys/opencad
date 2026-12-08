@@ -6,12 +6,12 @@ import base64
 import html
 import json
 import shutil
-from importlib.resources import files as package_files
 from pathlib import Path
 from typing import Any
 
 from opencad.io import dump_json, provenance, sha256_file, sha256_tree
 from opencad.orchestrator import Ctx
+from opencad.site import VIEWER_RUNTIME, install_viewer_runtime
 from opencad.site.templates import part_handoff
 
 
@@ -182,13 +182,10 @@ This report establishes agreement between the {html.escape(lang_id)} model, its 
 
 def write_part_viewer(handoff: Path, title: str, glb: str | None, feedback: dict[str, Any]) -> Path:
     """Refresh just the portable presentation from the current export and its gate verdict."""
-    runtime = handoff / "model-viewer.min.js"
     if glb:
-        asset = package_files("opencad.site").joinpath("static", runtime.name)
-        with asset.open("rb") as source, runtime.open("wb") as dest:
-            shutil.copyfileobj(source, dest)
+        install_viewer_runtime(handoff)
     else:
-        runtime.unlink(missing_ok=True)
+        (handoff / VIEWER_RUNTIME).unlink(missing_ok=True)
     viewer = handoff / "viewer.html"
     viewer.write_text(part_handoff(title, glb, feedback), encoding="utf-8")
     return viewer

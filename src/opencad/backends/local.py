@@ -19,6 +19,8 @@ from typing import Any, Iterator
 
 from opencad import resources
 from opencad.backends.base import MEMORY_PHRASE, EngineError, FailureClass, ProgramError
+from opencad.runtime_paths import engine_cwd
+from opencad.workspace import workspace_path
 
 LEDGERS: dict[str, list[dict[str, Any]]] = {}
 
@@ -655,11 +657,11 @@ class LocalPythonEngine:
         cmd, *rest = argv
         try:
             if cmd == "analyze" and rest:
-                self.analyze(Path(rest[0]))
+                self.analyze(workspace_path(rest[0]))
             elif cmd == "export" and len(rest) >= 3:
-                self.export(Path(rest[1]), Path(rest[2]), rest[0])
+                self.export(workspace_path(rest[1]), workspace_path(rest[2]), rest[0])
             else:
-                row = run_script(argv, backend_id=self.id, cwd=Path.cwd())
+                row = run_script(argv, backend_id=self.id, cwd=engine_cwd())
                 raise_run(row, "engine")
         except EngineError as e:
             print(e, file=sys.stderr)

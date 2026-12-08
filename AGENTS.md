@@ -12,6 +12,7 @@ opencad: an agentic CAD pipeline for parts and machines with a scorer-only truth
 - No validation ceremony: no method freezes, shadow verdicts, holdout quarantines, enrollment or qualification gates, cost ledgers or spend guards. Evidence is the scorer's verdict and the mesh ladder's resolution; a run is bounded only by its own time limit.
 - Pipeline commands run in the foreground from the repo root with output redirected to `results/_logs/<name>.log` (never through `tee`); never detach (`nohup`, `setsid`, `disown`, `&`, `start_new_session`). Wait on worker orders with `python -m opencad next --watch --pid <pid>`. Never start a run for a part with a pending order (`python -m opencad next`).
 - Never edit `src/opencad` while a pipeline segment is running (the interpreter keeps its imported modules); between segments is safe.
+- `--private` selects the Elodin submodule at `ocad/` for design workflows. Resolve the workspace before opening logs and keep the flag on worker, QA and resume commands. Private handoffs include the scored report and portable viewer. Gallery refreshes apply only to public handoffs. See [private designs](README.md#private-designs).
 - Default backend `build123d` (`--backend`, `OPENCAD_BACKEND`); the others are `cadquery`, `freecad`, `prism` (Prism's managed build123d 0.11 + `navier_cad` env, millimetres) and `zoo`.
 - From Prism, a work order's `cad-worker` Task is a `spawn_sub_agent` (`.cursor/skills/cad-drive`, "Prism host"); the loop is otherwise the same.
 - Codex only when asked (`--worker codex`); its scratch is `results/_spikes/<name>`, never `/tmp`.
@@ -23,7 +24,7 @@ opencad: an agentic CAD pipeline for parts and machines with a scorer-only truth
 ## Routing
 
 - A command exits 75 and prints `NEXT {...}`: `.cursor/skills/cad-drive` (handback loop, `--wait`, `--amend`, model override).
-- New part or machine from sources: `/initialize-cad` (it states whether the goal is a part or an assembly, drafts, and runs the blockouts). Build or fix either with `/create-cad`, including the HTML handoff and [design gallery refresh](.cursor/skills/create-cad/SKILL.md#refresh-the-design-gallery). Review a part result: `.cursor/skills/cad-qa`.
+- New part or machine from sources: `/initialize-cad` (it states whether the goal is a part or an assembly, drafts, and runs the blockouts). Build or fix either with `/create-cad`, including the HTML handoff and, for public designs, the [design gallery refresh](.cursor/skills/create-cad/SKILL.md#refresh-the-design-gallery). Review a part result: `.cursor/skills/cad-qa`.
 - Bake-off across backends: `/bake-off` (Astra via `--worker codex` authors every CAD turn, the Zoo CLI is the zoo engine, Cursor only orchestrates; the report adds tokens, USD, and time, then rebuilds `_site`, including the bake-off page).
 - Machine detail (assemblies, motion, fluid domains, simulations, package; the checkpoint, revisions and amendments) and machine truth cases: `/create-assembly`.
 - New CFD diagnostics generate meshes, solver fields, and bulk scratch on the managed Azure worker, or, from Prism, on a Prism machine (see [Prism compute](.cursor/skills/create-assembly/SKILL.md#cloud-cores-and-short-diagnostics)). This workstation exports CAD and keeps compact evidence. If neither is available, leave the CFD job on hold. See [Azure CFD](cfd/azure-cfd.md).

@@ -17,6 +17,7 @@ from opencad.paths import RESULTS, TRUTH, design_dir, part_dir, results_dir
 from opencad.backends.base import EngineError
 from opencad.backends.registry import current_id, get
 from opencad.truth.manifest import CaseManifest, case_dir, load_manifest, load_registry, verify_pins
+from opencad.workspace import private
 
 
 def cmd_validate() -> int:
@@ -199,6 +200,9 @@ def _add_backend(p: argparse.ArgumentParser) -> None:
 
 
 def main(argv: list[str] | None = None, *, machine_continue: str | None = None) -> int:
+    if private() or "--private" in (sys.argv[1:] if argv is None else argv):
+        print("The truth corpus uses the public workspace.", file=sys.stderr)
+        return 2
     ap = argparse.ArgumentParser(prog="opencad.truth", description=__doc__)
     sub = ap.add_subparsers(dest="cmd", required=True)
     _add_backend(sub.add_parser("validate"))

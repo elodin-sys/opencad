@@ -12,9 +12,12 @@ from typing import Any
 import numpy as np
 import trimesh
 
+from opencad import workspace
 from opencad.io import dump_json, load_json
+from opencad.review_visibility import is_review_volume
+from opencad.site import MODEL_VIEWER_CDN, install_viewer_runtime
 
-VIEW_VERSION = 4
+VIEW_VERSION = 5
 
 
 def _frame(axis: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -312,7 +315,7 @@ def _arrow(path: np.ndarray) -> trimesh.Trimesh | None:
 def _part_stls(actx: Any) -> list[tuple[str, Path]]:
     out = []
     for part in actx.contract.parts:
-        if part.kind != "modelled":
+        if part.kind != "modelled" or not part.placed or is_review_volume(part.role, part.display):
             continue
         root = actx.part_results(part.design) / "handoff"
         path = root / f"{part.design}.stl"
@@ -499,7 +502,7 @@ def re_sub(value: str) -> str:
     return re.sub(r"[^A-Za-z0-9_.-]+", "-", value).strip("-") or "case"
 
 
-def page(title: str, panels: list[dict[str, Any]]) -> str:
+def page(title: str, panels: list[dict[str, Any]], *, runtime: str = MODEL_VIEWER_CDN) -> str:
     buttons, sections = [], []
     for index, panel in enumerate(panels):
         active = " class='on'" if index == 0 else ""
@@ -535,7 +538,7 @@ def page(title: str, panels: list[dict[str, Any]]) -> str:
             f"<p><small>visualization key {panel['provenance']['visualization_key']}</small></p></aside></section>"
         )
     return f"""<!doctype html><html><head><meta charset='utf-8'><title>{html.escape(title)}</title>
-<script type='module' src='https://ajax.googleapis.com/ajax/libs/model-viewer/3.5.0/model-viewer.min.js'></script>
+<script type='module' src='{runtime}'></script>
 <style>body{{font:14px system-ui;margin:0;background:#f5f6f7;color:#18212b}}header{{padding:12px 16px;background:#fff;border-bottom:1px solid #ddd}}
 button{{padding:6px 12px;margin-right:6px}}button.on{{background:#18212b;color:#fff}}section{{display:none;grid-template-columns:minmax(0,1fr) 390px;height:calc(100vh - 62px)}}
 section.on{{display:grid}}model-viewer{{width:100%;height:100%;background:#e9ecef}}aside{{padding:14px;overflow:auto;background:#fff;border-left:1px solid #ddd}}
@@ -580,7 +583,8 @@ def generate(actx: Any, out_dir: Path, simulations: dict[str, Any]) -> dict[str,
     if not panels:
         return {}
     path = Path(out_dir) / "flow.html"
-    path.write_text(page(f"{actx.name}: OpenFOAM flow", panels), encoding="utf-8")
+    runtime = install_viewer_runtime(path.parent) if workspace.private() else MODEL_VIEWER_CDN
+    path.write_text(page(f"{actx.name}: OpenFOAM flow", panels, runtime=runtime), encoding="utf-8")
     metrics = Path(out_dir) / "flow.json"
     dump_json(
         metrics,

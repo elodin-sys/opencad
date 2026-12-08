@@ -16,6 +16,8 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from opencad.backends.base import BillingError, EngineError, FailureClass, ProgramError
+from opencad.runtime_paths import engine_cwd
+from opencad.workspace import guard_path, private, workspace_path
 
 LEDGER: list[dict[str, Any]] = []
 
@@ -232,7 +234,7 @@ def outside_imports(entry: Path) -> dict[str, Path]:
     for m in IMPORT_RE.finditer(entry.read_text(encoding="utf-8", errors="replace")):
         p = (entry.parent / m.group(2)).resolve()
         if p.is_file() and not p.is_relative_to(home):
-            out[m.group(2)] = p
+            out[m.group(2)] = guard_path(p)
     return out
 
 
@@ -662,11 +664,23 @@ def ledger_wrapper(argv: list[str], ledger: Path | None) -> int:
     path = ledger or Path(
         os.environ.get("OPENCAD_ENGINE_LEDGER") or (Path.home() / ".cache" / "opencad" / "engine-ledger.jsonl")
     )
+    cwd = engine_cwd()
+    scoped = []
+    for arg in argv:
+        flag, sep, value = arg.partition("=") if arg.startswith("-") and "=" in arg else ("", "", arg)
+        p = Path(value)
+        logical = p.parts and p.parts[0] in ("ocad", "designs", "parts", "results")
+        if (logical or p.is_absolute() or ".." in p.parts or (cwd / p).exists()
+                or p.suffix.lower() in (".kcl", ".stl", ".step", ".glb", ".png")) and not value.startswith("-"):
+            resolved = workspace_path(p) if logical else guard_path(cwd / p)
+            if private():
+                value = str(resolved)
+        scoped.append(flag + sep + value)
     engine = bool(argv) and argv[0] in ("kcl", "file") and (len(argv) < 2 or argv[1] not in ("format", "lint"))
     t0 = time.time()
     try:
-        with _engine_slot() if engine else nullcontext(), staged_args(argv) as staged:
-            code = subprocess.run([zoo_bin(), *staged]).returncode
+        with _engine_slot() if engine else nullcontext(), staged_args(scoped) as staged:
+            code = subprocess.run([zoo_bin(), *staged], cwd=cwd).returncode
     except ZooError as e:
         print(str(e), file=sys.stderr)
         return 127

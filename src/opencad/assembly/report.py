@@ -249,7 +249,13 @@ def markdown(actx: AsmCtx, fb: dict[str, Any], ho: dict[str, Any]) -> str:
             lines.append(_row(f"motion {n}", f"{m.get('steps')} steps over {m.get('range')}, {len(m.get('pairs') or [])} pairs, max interference {m.get('max_interference'):.4g} mm3", m.get("ok")))
         for n, t in (kin.get("transmissions") or {}).items():
             mesh = t.get("mesh") or {}
-            lines.append(_row(f"transmission {n}", f"ratio {t.get('ratio')} (teeth {t.get('ratio_measured')}); mesh gap {mesh.get('gap_min')}..{mesh.get('gap_max')}, interference {mesh.get('max_interference')}", t.get("ok")))
+            eng = t.get("engagement") or {}
+            detail = f"ratio {t.get('ratio')} (teeth {t.get('ratio_measured')}); mesh gap {mesh.get('gap_min')}..{mesh.get('gap_max')}, interference {mesh.get('max_interference')}"
+            if eng:
+                detail += f"; engaged {eng.get('ok')} (rest gap {eng.get('rest_gap_mm'):.3f} mm)"
+            if t.get("error"):
+                detail += f"; error: {t['error']}"
+            lines.append(_row(f"transmission {n}", detail, t.get("ok")))
     if dom.get("fluids") or dom.get("boundaries"):
         lines += ["", "## Fluid regions and boundaries", ""]
         for n, f in (dom.get("fluids") or {}).items():

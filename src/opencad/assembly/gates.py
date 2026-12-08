@@ -133,7 +133,12 @@ def evaluate(actx: AsmCtx) -> dict[str, Any]:
                     [f"{R}/kinematics.json motions.<name>.max_interference: " + ", ".join(f"{n}={m.get('max_interference', 0):.4g}" for n, m in motions.items()),
                      *([f"{R}/kinematics.json motions.<name>.loop.closure_mm_max: " + ", ".join(f"{n}={m['loop']['closure_mm_max']:.3g}" for n, m in motions.items() if m.get("loop"))]
                        if any(m.get("loop") for m in motions.values()) else []),
-                     f"{R}/kinematics.json transmissions.<name>: " + ", ".join(f"{n} ratio {t.get('ratio_measured')} vs {t.get('ratio')}, mesh ok {(t.get('mesh') or {}).get('ok')}" for n, t in trans.items())],
+                     f"{R}/kinematics.json transmissions.<name>: " + ", ".join(
+                         f"{n} ratio {t.get('ratio_measured')} vs {t.get('ratio')}, mesh ok {(t.get('mesh') or {}).get('ok')}"
+                         + (f", engagement ok {t['engagement']['ok']}" if isinstance(t.get("engagement"), dict) else "")
+                         + (f" ({t['error']})" if t.get("error") else "")
+                         for n, t in trans.items()
+                     )],
                     "the machine jams, collides or is geared wrong", "phasing and placement in the assembly source, or the part geometry", {"failing": bad_m}))
     fl = dom.get("fluids") or {}
     bad_f = [n for n, f in fl.items() if not f.get("ok")]

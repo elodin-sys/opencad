@@ -22,6 +22,7 @@ from opencad.backends.registry import get
 from opencad.contract import load_contract
 from opencad.io import sha256_file, utc_now
 from opencad.paths import NESTED, PARTS_BASE, REPO_ROOT, design_dir, design_name, results_root
+from opencad.workspace import guard_path
 
 QUOTED_RE = re.compile(r"""["']([^"'\n]+)["']""")
 SYMMETRY_SAMPLES = 8000  # the inspect gate samples 60,000; the inner loop needs the band, not the rarest outlier
@@ -40,6 +41,7 @@ def referenced_sources(entry: Path, suffixes: tuple[str, ...]) -> list[Path]:
         p = (Path(lit) if lit.startswith("/") else home / lit).resolve()
         if p == REPO_ROOT or not p.is_relative_to(REPO_ROOT) or p.is_relative_to(home) or not p.exists():
             continue
+        guard_path(p)
         out += [p] if p.is_file() and p.suffix in suffixes else sorted(q for q in p.rglob("*") if q.suffix in suffixes) if p.is_dir() else []
     return out
 

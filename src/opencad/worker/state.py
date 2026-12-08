@@ -8,22 +8,28 @@ from typing import Any
 
 from opencad.io import dump_json, load_json, utc_now
 from opencad.paths import RESULTS
+from opencad.workspace import WorkspaceError, guard_path, private
 
 STATE_FILE = "pipeline-state.json"
-CAMPAIGN_STATE = RESULTS / "_campaign" / "worker-state.json"
+CAMPAIGN_STATE = None  # tests can replace the campaign store; resolve the backend and workspace at use time
 
 
 def path(results_dir: Path) -> Path:
-    return Path(results_dir) / STATE_FILE
+    return guard_path(Path(results_dir) / STATE_FILE)
 
 
 def load(results_dir: Path) -> dict[str, Any] | None:
     p = path(results_dir)
-    return load_json(p) if p.exists() else None
+    if not p.exists():
+        return None
+    checkpoint = load_json(p)
+    if checkpoint.get("workspace", "public") != ("ocad" if private() else "public"):
+        raise WorkspaceError("The saved pipeline checkpoint belongs to a different workspace.")
+    return checkpoint
 
 
 def save(results_dir: Path, data: dict[str, Any]) -> Path:
-    data = {**data, "updated": utc_now()}
+    data = {**data, "workspace": "ocad" if private() else "public", "updated": utc_now()}
     return dump_json(path(results_dir), data)
 
 
@@ -32,11 +38,13 @@ def clear(results_dir: Path) -> None:
 
 
 def campaign_load() -> dict[str, Any]:
-    return load_json(CAMPAIGN_STATE) if CAMPAIGN_STATE.exists() else {}
+    p = guard_path(CAMPAIGN_STATE or RESULTS / "_campaign" / "worker-state.json")
+    return load_json(p) if p.exists() else {}
 
 
 def campaign_save(data: dict[str, Any]) -> None:
-    dump_json(CAMPAIGN_STATE, {**data, "updated": utc_now()})
+    p = guard_path(CAMPAIGN_STATE or RESULTS / "_campaign" / "worker-state.json")
+    dump_json(p, {**data, "updated": utc_now()})
 
 
 def mark_codex_exhausted(reason: str, *, until_ts: float | None = None) -> None:

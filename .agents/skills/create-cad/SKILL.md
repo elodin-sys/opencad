@@ -1,13 +1,13 @@
 ---
 name: create-cad
-description: Build an initialized OpenCAD part or assembly in local Codex, verify its gates, and deliver the CAD handoff, interactive HTML review and updated design gallery.
+description: Build an initialized OpenCAD part or assembly in local Codex, verify its gates, and deliver the CAD handoff, interactive HTML review and public or private design review.
 ---
 
 # Create CAD in Codex
 
-Use `$create-cad designs/<name>` with an optional `--backend <id>`. Run this workflow when the user asks to build an initialized design.
+Use `$create-cad designs/<name>` with optional `--backend <id>` and `--private`. Run this workflow when the user asks to build an initialized design.
 
-Read the [shared build procedure](../../../.cursor/skills/create-cad/SKILL.md) and apply `AGENTS.md`. Follow its argument resolution, part or assembly route, and preconditions. If the design has no contract, direct the user to `$initialize-cad`. Use the backend-scoped paths in `AGENTS.md` for assembly parts. Check for pending orders before driving the design.
+Read the [shared build procedure](../../../.cursor/skills/create-cad/SKILL.md) and apply `AGENTS.md`. Follow its argument resolution, part or assembly route, and preconditions. If the design has no contract, direct the user to `$initialize-cad`. Use the backend-scoped paths in `AGENTS.md` for assembly parts. Check for pending orders before driving the design. With `--private`, first resolve the Elodin workspace and log path using the [private workspace procedure](../../../.cursor/skills/initialize-cad/SKILL.md#private-workspace). Pass the flag through the launcher to every design command. Read the contract, evidence and handoff from that workspace.
 
 ## Run the build
 
@@ -24,5 +24,5 @@ Read the [shared build procedure](../../../.cursor/skills/create-cad/SKILL.md) a
 
 - Follow [part QA](../../../.cursor/skills/cad-qa/SKILL.md) or the [assembly review](../../../.cursor/skills/create-assembly/SKILL.md#5-review). The coordinator reviews gate evidence and independently verifies the relevant exported STEP measurements.
 - Delegate render comparisons to a separate [read-only visual review worker](../initialize-cad/SKILL.md#visual-review). For assembly motion, ask a read-only Codex subagent with viewer access to inspect the animation. Let it inherit the active chat's model and reasoning effort. Include observed per-view or motion findings and identify unavailable evidence. Use the measured gates and the review together when reporting the verdict.
-- Complete the [design gallery step](../../../.cursor/skills/create-cad/SKILL.md#refresh-the-design-gallery) for every new or corrected handoff. Check the current backend's gallery page, its GLB viewer and gate results before reporting completion.
-- Return the gallery page and handoff viewer alongside the report, CAD files, measured evidence, worker telemetry, and open questions. For assemblies, include the simulation status and the numerical resolution and validation basis of each prediction as defined in the assembly review.
+- For public builds, complete the [design gallery step](../../../.cursor/skills/create-cad/SKILL.md#refresh-the-design-gallery) for every new or corrected handoff. Check the current backend's gallery page, its GLB viewer and gate results before reporting completion.
+- For private builds, check the portable viewer and scored report over loopback from the selected result directory. Skip the gallery build, including on corrections and failed gates. Return the private review or public gallery page and handoff viewer alongside the report, CAD files, measured evidence, worker telemetry, and open questions. For assemblies, include the simulation status and the numerical resolution and validation basis of each prediction as defined in the assembly review.

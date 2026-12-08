@@ -7,6 +7,8 @@ description: Gate-by-gate review checklist for a opencad part after /create-cad.
 
 `ok: true` in any stage JSON is a claim. The verdict comes from evidence paths.
 
+For a private design, resolve the [private workspace](../initialize-cad/SKILL.md#private-workspace) first and read evidence only from its design, source and backend result trees. Store QA notes and visual review scratch there.
+
 ## 1. Load the evidence
 
 Paths below are for a standalone part; a part of an assembly is at `results/<backend>/<asm>/parts/<leaf>/` and

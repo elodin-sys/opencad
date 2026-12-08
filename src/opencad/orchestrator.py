@@ -11,12 +11,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from opencad import zoo
+from opencad import workspace, zoo
 from opencad.backends.base import BillingError, EngineError
 from opencad.backends.registry import current_id, get
 from opencad.contract import ContractError, check_bundle, load_contract
 from opencad.io import dump_stage, load_json
-from opencad.paths import PartNameError, part_dir, resolve_part
+from opencad.paths import DESIGNS, RESULTS_BASE, PartNameError, check_part_name, part_dir, resolve_part
 from opencad.schemas import PartContract
 
 
@@ -59,7 +59,8 @@ class Ctx:
             contract = load_contract(contract_path)
         except ContractError as e:
             raise PipelineError(str(e)) from e
-        return cls(name, design_dir, contract_path, contract, results_dir, part_dir(name, backend=bid), timeout, bid)
+        part = workspace.check_tree(part_dir(name, backend=bid))
+        return cls(name, design_dir, contract_path, contract, workspace.check_tree(results_dir), part, timeout, bid)
 
     @property
     def backend(self):
@@ -114,13 +115,11 @@ def _prepare_worker(args: argparse.Namespace) -> None:
         os.environ["OPENCAD_TAG"] = args.tag
     part = getattr(args, "part", None)
     be = getattr(args, "backend", None) or current_id()
-    flag = f" --backend {be}"
+    flag = f" --backend {be}{workspace.private_flag()}"
     if part and getattr(args, "parallel", False):
         # concurrent drive loops: one engine lock per part instead of the global one
-        os.environ.setdefault(
-            "OPENCAD_ZOO_LOCK",
-            str(Path.home() / ".cache" / "opencad" / f"zoo-{resolve_part(part, backend=be)[0]}.lock"),
-        )
+        lock_dir = workspace.data_root() / "results" / "_locks" if workspace.private() else Path.home() / ".cache" / "opencad"
+        os.environ.setdefault("OPENCAD_ZOO_LOCK", str(workspace.guard_path(lock_dir / f"zoo-{resolve_part(part, backend=be)[0]}.lock")))
     if part:
         name = resolve_part(part, backend=be)[0]
         drive = f"python -m opencad drive {name}{flag}" + (" --wait" if getattr(args, "wait", False) else "")
@@ -153,9 +152,9 @@ def _telemetry(args: argparse.Namespace) -> int:
             except ValueError as e:
                 raise PipelineError(str(e)) from e
         if file:
-            return telemetry.rows_for(path=Path(file), tag=tag)
+            return telemetry.rows_for(path=workspace.workspace_path(file), tag=tag)
         if spec and (spec.endswith(".jsonl") or "/" in spec):
-            return telemetry.rows_for(path=Path(spec), tag=tag)
+            return telemetry.rows_for(path=workspace.workspace_path(spec), tag=tag)
         return telemetry.rows_for(spec, tag=tag)
 
     if args.tcmd == "summary":
@@ -173,7 +172,7 @@ def _telemetry(args: argparse.Namespace) -> int:
     if args.tcmd == "bench":
         from opencad.paths import REGRESS
 
-        out = Path(args.out) if args.out else REGRESS / f"bench-{args.tag}.md"
+        out = workspace.workspace_path(args.out) if args.out else workspace.guard_path(REGRESS / f"bench-{args.tag}.md", root=REGRESS)
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(telemetry.bench(args.tag, telemetry.bench_rows(args.tag), against=getattr(args, "against", None), suite=getattr(args, "suite", "parts")),
                        encoding="utf-8")
@@ -182,7 +181,7 @@ def _telemetry(args: argparse.Namespace) -> int:
         return 0
     if args.tcmd == "promote":
         try:
-            info = telemetry.promote(args.tag, report=Path(args.report) if args.report else None, suite=getattr(args, "suite", "parts"))
+            info = telemetry.promote(args.tag, report=workspace.workspace_path(args.report) if args.report else None, suite=getattr(args, "suite", "parts"))
         except ValueError as e:
             raise PipelineError(str(e)) from e
         print(json.dumps(info, indent=2))
@@ -198,16 +197,16 @@ def dispatch(args: argparse.Namespace) -> int:
         set_backend(args.backend)
     if args.cmd in ("zoo", "engine"):
         argv = list(getattr(args, "engine_args", None) or getattr(args, "zoo_args", None) or [])
-        return engine_wrapper(argv, Path(args.ledger) if args.ledger else None)
+        return engine_wrapper(argv, workspace.workspace_path(args.ledger) if args.ledger else None)
     if args.cmd == "telemetry":
         return _telemetry(args)
     if args.cmd == "kcl-bisect":
         from opencad import bisect
 
         return bisect.main(
-            Path(args.target),
+            workspace.workspace_path(args.target),
             mode=args.mode,
-            ledger=Path(args.ledger) if args.ledger else None,
+            ledger=workspace.workspace_path(args.ledger) if args.ledger else None,
             no_cache=args.no_cache,
             as_json=args.json,
         )
@@ -215,10 +214,10 @@ def dispatch(args: argparse.Namespace) -> int:
         from opencad import quick
 
         return quick.run(
-            Path(args.target),
-            Path(args.contract) if args.contract else None,
+            workspace.workspace_path(args.target),
+            workspace.workspace_path(args.contract) if args.contract else None,
             with_stl=args.stl,
-            ledger=Path(args.ledger) if args.ledger else None,
+            ledger=workspace.workspace_path(args.ledger) if args.ledger else None,
             as_json=args.json,
             show_all=args.all,
         )
@@ -230,11 +229,10 @@ def dispatch(args: argparse.Namespace) -> int:
                 return orders.pending(resolve_part(args.part)[2])
             if getattr(args, "backend", None):
                 return orders.all_pending()
-            from opencad.paths import RESULTS_BASE  # no backend named: every backend's results tree, not just the default one
-
             if not RESULTS_BASE.exists():
                 return []
-            return [o for d in sorted(RESULTS_BASE.iterdir()) if d.is_dir() and not d.name.startswith("_") for o in orders.all_pending(d)]
+            return [o for d in sorted(RESULTS_BASE.iterdir()) if d.is_dir() and not d.name.startswith("_")
+                    for o in orders.all_pending(workspace.guard_path(d, root=RESULTS_BASE))]
 
         if getattr(args, "watch", False):
             return orders.watch(pending, stale_s=args.stale, pid=args.pid, timeout=args.timeout)
@@ -250,7 +248,7 @@ def dispatch(args: argparse.Namespace) -> int:
     if args.cmd == "dispatch":
         from opencad.worker import orders
 
-        p = Path(args.order)
+        p = workspace.guard_path(workspace.workspace_path(args.order), root=RESULTS_BASE if workspace.private() else None)
         order_dir = p.parent if p.name == orders.DISPATCH_FILE else p
         try:
             order = orders.load(order_dir)
@@ -274,6 +272,12 @@ def dispatch(args: argparse.Namespace) -> int:
             print(f"usage {usage['mode']}: input {usage['input']} cached {usage['cached']} output {usage['output']} over {usage['requests']} requests"
                   f"{'; turn row restamped' if n else '; kept for the turn row'}")
         return 0
+    if args.cmd in {"draft", "check-bundle", "publish"}:
+        args.dir = str(workspace.workspace_path(args.dir))
+        if workspace.private() and args.cmd != "check-bundle":
+            workspace.guard_path(args.dir, root=DESIGNS)
+        if args.name is not None:
+            check_part_name(args.name)
     _prepare_worker(args)
     if args.cmd == "validate":
         ctx = Ctx.load(args.part)
@@ -313,8 +317,8 @@ def dispatch(args: argparse.Namespace) -> int:
                 Path(args.dir),
                 args.name,
                 args.intent,
-                sources=[Path(s) for s in args.source] + [Path(i) for i in args.image],
-                images=[Path(i) for i in args.image],
+                sources=[workspace.attachment_path(s) for s in [*args.source, *args.image]],
+                images=[workspace.attachment_path(i) for i in args.image],
                 notes=args.notes,
                 timeout=args.timeout,
                 cont=args.cont,
@@ -387,7 +391,7 @@ def dispatch(args: argparse.Namespace) -> int:
 
             ctx = Ctx.load(args.part, timeout=args.timeout)
             try:
-                data = correct.run(ctx, note=args.note, allow_retry=not args.no_retry, cont=args.cont)
+                data = correct.run(ctx, note=workspace.note_argument(args.note), allow_retry=not args.no_retry, cont=args.cont)
             except WorkerPending as wp:
                 for o in wp.orders:
                     print(orders.next_line(o), flush=True)
@@ -400,9 +404,9 @@ def dispatch(args: argparse.Namespace) -> int:
             try:
                 data = ecr.run(
                     name,
-                    Path(args.request),
-                    delta_path=Path(args.contract_delta) if args.contract_delta else None,
-                    label=args.label,
+                    workspace.attachment_path(args.request),
+                    delta_path=workspace.attachment_path(args.contract_delta) if args.contract_delta else None,
+                    label=check_part_name(args.label),
                     expect_infeasible=args.expect_infeasible,
                     timeout=args.timeout,
                     allow_retry=not args.no_retry,

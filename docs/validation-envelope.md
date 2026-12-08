@@ -1,6 +1,6 @@
 # Validation envelope
 
-Generated 2026-12-04T02:50:00Z by `python -m opencad.truth report`. Modelling backend: `build123d`. Every verdict below is a CAD-reconstruction verdict: agreement between the exported geometry and the pinned truth, by truth class. Nothing here is physical or engineering validation, and downstream targets (flow, distortion) are recorded, not scored.
+Generated 2026-12-07T23:40:18Z by `python -m opencad.truth report`. Modelling backend: `build123d`. Every verdict below is a CAD-reconstruction verdict: agreement between the exported geometry and the pinned truth, by truth class. Nothing here is physical or engineering validation, and downstream targets (flow, distortion) are recorded, not scored.
 
 ## Truth classes
 
@@ -47,7 +47,7 @@ Generated 2026-12-04T02:50:00Z by `python -m opencad.truth report`. Modelling ba
 | rpi5-enclosure-ecr1 | C | validation | ecr1 | build123d | 5 | 4 | 4 | PASS | 28/28 | - |
 | rpi5-enclosure-ecr2 | C | validation | ecr2 | build123d | 5 | 5 | 4 | PASS | 28/28 | - |
 | rpi5-enclosure-ecr3 | C | validation | ecr3 | build123d | 5 | 4 | 4 | PASS | 36/36 | - |
-| spleen-c1 | A | validation | supplied-cad | build123d | 0 | 0 | 0 | not scored | - | - |
+| spleen-c1 | A | validation | supplied-cad | build123d | 0 | 0 | 0 | FAIL | 2/2 | - |
 | spleen-c1-blade | B | validation | table-and-notes | freecad | 15 | 12 | 11 | PASS | 12/12 | - |
 | stage-35 | A | validation | supplied-cad | build123d | 3 | 3 | 0 | INCOMPLETE | 8/8 | - |
 | voron-sb-duct | B | validation | renders-sections-sheet | freecad | 17 | 14 | 5 | PASS | 21/21 | deviation_vs_voron |
@@ -982,6 +982,13 @@ Attempts: 2026-09-18T08:07 reached scored, scorecard PASS; 2026-09-20T08:00 reac
 
 VKI SPLEEN C1 high-speed low-pressure turbine cascade (flat endwall, steady inflow): placed blade, periodic passage domain, mid-span blade isentropic Mach, Plane 06 total-pressure ratio and exit flow angle at four Mach and Reynolds points. Source: Lavagnoli S., Lopes G., Simonassi L., Torre F. A. M. (von Karman Institute), SPLEEN - High Speed Turbine Cascade - Test Case Database v5 (2024-09-09), Zenodo 13712768, doi:10.5281/zenodo.13712768; H2020 Clean Sky 2 SPLEEN (grant 820883) (accessed 2026-12-04, database v5, archive SPLEEN_HighSpeedTurbineCascade_Database_v5.zip (796668032 bytes, md5 e85ff6468e90477d2895817e349d30fc); the members used are pinned with their archive paths in provenance.yaml).
 
+| check | kind | required | verdict | measured | expected / band |
+|---|---|---|---|---|---|
+| blade | solid | yes | PASS | {"volume": 38101.58599676578, "bbox_min": [-0.1968638524840991, -21.698652354842178, -1e-07], "bbox_max": [47.7759625... |  |
+| midspan_profile | profile2d | yes | PASS | {"area": 230.6394148715341, "chord": 52.28423081422882, "stagger_deg": -24.39164150786265, "bbox_min": [-0.1966841337... |  |
+
+Pipeline gates: {'ok': True, 'summary': '9 pass, 0 fail, 6 n/a', 'failed': []}. STEP sha256 `922ee0be14b4daeb`; manifest `60742c61123d0585`.
+
 ### spleen-c1-blade — table-and-notes
 
 SPLEEN C1 high-speed low-pressure turbine cascade blade: published airfoil coordinates extruded over the 165 mm cascade span. Source: Lavagnoli, Lopes, Simonassi, Torre (VKI), SPLEEN - High Speed Turbine Cascade - Test Case Database v5, Zenodo 13712768, doi:10.5281/zenodo.13712768 (CC-BY-4.0); Test_Case_Setup/SPLEENC1_Geometry_Airfoil_2D_v1.xlsx, SPLEENC1_Geometry_Airfoil_2D_CAD_v2.stp, SPLEEN-HSTC-DB-Geometry_TestSection_Info_v2.pdf (accessed 2026-09-15, database v5 (2024-09-09); archive md5 e85ff6468e90477d2895817e349d30fc; v1 CAD with the wrong stagger is Zenodo 7264762 (2022-10-30, zip md5 73af4bf92c5ac51d86e4e06ed6dbdef4) and is no longer shipped; the coordinate table is the authoritative geometry per the v2 update note).
@@ -1020,9 +1027,9 @@ NASA Stage 35: Rotor 35 and Stator 35 at nominal 100 percent speed. Source: Reid
 | casing | solid | yes | PASS | {"volume": 3428894.4678452425, "bbox_min": [-266.54, -266.54, -76.20000000000002], "bbox_max": [266.54, 266.54, 154.0... |  |
 | rotor_section_z20 | section | yes | PASS | {"area": 46153.42705187569, "loops": 1, "holes": 1} |  |
 | stator_section_z65 | section | yes | PASS | {"area": 10382.627695604791, "loops": 1, "holes": 1} |  |
-| tip_clearance | clearance | yes | PASS | {"gap": 0.34972236828451836, "interference_volume": 0.0} | {"min_gap": 0.28772940302775324, "max_gap": 0.46537972656690746} |
+| tip_clearance | clearance | yes | PASS | {"gap": 0.44832945887540687, "interference_volume": 0.0} | {"min_gap": 0.28772940302775324, "max_gap": 0.46537972656690746} |
 
-Pipeline gates: {'ok': False, 'summary': '10 pass, 2 fail, 2 n/a', 'failed': ['conservation', 'refinement']}. STEP sha256 `f97f46da2790a194`; manifest `89deb27358c37dfd`.
+Pipeline gates: {'ok': False, 'summary': '9 pass, 4 fail, 2 n/a', 'failed': ['conservation', 'refinement', 'boundaries_complete', 'provenance']}. STEP sha256 `f97f46da2790a194`; manifest `df2e3f05e664f1ec`.
 
 Attempts: 2026-10-25T13:35 reached scored, scorecard FAIL; 2026-10-25T14:46 reached scored, scorecard FAIL; 2026-10-26T10:35 reached scored, scorecard INCOMPLETE
 
@@ -1137,14 +1144,26 @@ Latest scorecard per machine case. `unresolved` predictions are not supported by
 | rotor-37 | temperatureRatioStall | total_temperature_ratio | nearstall | held_out | su2 | 1.278 | 1.286 | -0.6 % | 0.2518 | no | unresolved |
 | rotor-37 | efficiencyStall | isentropic_efficiency | nearstall | held_out | su2 | 0.8346 | 0.85 | -1.8 % | 1.077 | yes | PASS |
 | rotor-37 | pressureRatioSpanPeak | total_pressure_ratio | peak | held_out | su2 | - | - | - | 0.5267 | no | unresolved |
-| stage-35 | massFlowChoke | mass_flow | choke | development | su2 | 21 | 20.95 | +0.2 % | 0.3386 | no | unresolved |
-| stage-35 | pressureRatioPeak | total_pressure_ratio | peak | development | su2 | 1.794 | 1.842 | -2.6 % | 1.012 | no | unresolved |
-| stage-35 | temperatureRatioPeak | total_temperature_ratio | peak | development | su2 | 1.209 | 1.225 | -1.3 % | 2.617 | no | unresolved |
-| stage-35 | efficiencyPeak | isentropic_efficiency | peak | development | su2 | 0.8711 | 0.845 | +3.1 % | 1.343 | no | unresolved |
+| spleen-c1 | isentropicMachRe70M090 | isentropic_mach | Re70M090 | development | su2 | - | - | - | 3.198 | no | unresolved |
+| spleen-c1 | totalPressureRatioRe70M090 | total_pressure_ratio | Re70M090 | development | su2 | 0.9809 | 0.9846 | -0.4 % | 1.751 | yes | PASS |
+| spleen-c1 | exitFlowAngleRe70M090 | exit_flow_angle | Re70M090 | development | su2 | 53.69 | 52.91 | +1.5 % | 3.368 | yes | FAIL |
+| spleen-c1 | isentropicMachRe70M070 | isentropic_mach | Re70M070 | development | su2 | - | - | - | 3.694 | no | unresolved |
+| spleen-c1 | totalPressureRatioRe70M070 | total_pressure_ratio | Re70M070 | development | su2 | 0.9867 | 0.9887 | -0.2 % | 0.9826 | yes | PASS |
+| spleen-c1 | exitFlowAngleRe70M070 | exit_flow_angle | Re70M070 | development | su2 | 53.1 | 53.08 | +0.0 % | 0.0557 | yes | PASS |
+| spleen-c1 | isentropicMachRe120M090 | isentropic_mach | Re120M090 | held_out | su2 | - | - | - | 5.765 | no | unresolved |
+| spleen-c1 | totalPressureRatioRe120M090 | total_pressure_ratio | Re120M090 | held_out | su2 | 0.9834 | 0.986 | -0.3 % | 1.228 | yes | PASS |
+| spleen-c1 | exitFlowAngleRe120M090 | exit_flow_angle | Re120M090 | held_out | su2 | 53.57 | 52.89 | +1.3 % | 2.949 | yes | FAIL |
+| spleen-c1 | isentropicMachRe70M095 | isentropic_mach | Re70M095 | held_out | su2 | - | - | - | 3.883 | no | unresolved |
+| spleen-c1 | totalPressureRatioRe70M095 | total_pressure_ratio | Re70M095 | held_out | su2 | 0.979 | 0.9844 | -0.5 % | 2.503 | yes | FAIL |
+| spleen-c1 | exitFlowAngleRe70M095 | exit_flow_angle | Re70M095 | held_out | su2 | 53.82 | 52.91 | +1.7 % | 3.891 | yes | FAIL |
+| stage-35 | massFlowChoke | mass_flow | choke | development | su2 | 20.74 | 20.95 | -1.0 % | 1.225 | yes | PASS |
+| stage-35 | pressureRatioPeak | total_pressure_ratio | peak | development | su2 | 1.812 | 1.842 | -1.6 % | 0.3757 | no | unresolved |
+| stage-35 | temperatureRatioPeak | total_temperature_ratio | peak | development | su2 | 1.22 | 1.225 | -0.4 % | 0.2834 | yes | PASS |
+| stage-35 | efficiencyPeak | isentropic_efficiency | peak | development | su2 | 0.8413 | 0.845 | -0.4 % | 0.2678 | yes | PASS |
 | stage-35 | pressureRatioStall | total_pressure_ratio | nearstall | held_out | su2 | - | - | - | - | no | FAIL |
 | stage-35 | temperatureRatioStall | total_temperature_ratio | nearstall | held_out | su2 | - | - | - | - | no | FAIL |
 | stage-35 | efficiencyStall | isentropic_efficiency | nearstall | held_out | su2 | - | - | - | - | no | FAIL |
-| stage-35 | pressureRatioSpanPeak | total_pressure_ratio | peak | held_out | su2 | - | - | - | 1.05 | no | unresolved |
+| stage-35 | pressureRatioSpanPeak | total_pressure_ratio | peak | held_out | su2 | - | - | - | 1.046 | no | unresolved |
 
 ## Validation envelope per solver and quantity
 
@@ -1171,12 +1190,13 @@ What a machine without truth data can quote for a prediction (`docs/validation-e
 | reduced:reynolds_film | min_film_angle | 6 (1 / 5) | nottingham-bearing | +100.6 % | 111.3 % | 334.3 % | 6.312 | 2 / 4 / 0 | 0 of 6 (6 without a ladder) |
 | reduced:reynolds_film | min_film_thickness | 6 (1 / 5) | nottingham-bearing | +57.8 % | 12.7 % | 78.1 % | 8.603 | 0 / 6 / 0 | 0 of 6 (6 without a ladder) |
 | reduced:reynolds_film | pressure | 6 (3 / 3) | nottingham-bearing | +7.6 % | 7.2 % | 23.4 % | 5.439 | 2 / 4 / 0 | 0 of 6 (6 without a ladder) |
+| su2 | exit_flow_angle | 4 (2 / 2) | spleen-c1 | +1.1 % | 0.7 % | 1.7 % | 3.891 | 1 / 3 / 0 | 4 of 4 |
 | su2 | heat_transfer_coefficient | 2 (1 / 1) | ls-89 | - | - | - | 33.32 | 0 / 0 / 2 | 0 of 2 |
-| su2 | isentropic_efficiency | 3 (2 / 1) | rotor-37, stage-35 | -0.3 % | 2.4 % | 3.1 % | 2.653 | 1 / 1 / 1 | 2 of 3 |
-| su2 | isentropic_mach | 2 (1 / 1) | ls-89 | - | - | - | 3.998 | 0 / 2 / 0 | 2 of 2 |
-| su2 | mass_flow | 2 (2 / 0) | rotor-37, stage-35 | -0.1 % | 0.4 % | 0.5 % | 0.6968 | 1 / 0 / 1 | 1 of 2 |
-| su2 | total_pressure_ratio | 5 (2 / 3) | rotor-37, stage-35 | -2.2 % | 0.8 % | 3.1 % | 1.05 | 0 / 0 / 5 | 0 of 5 |
-| su2 | total_temperature_ratio | 3 (2 / 1) | rotor-37, stage-35 | -0.6 % | 0.6 % | 1.3 % | 2.617 | 1 / 0 / 2 | 1 of 3 |
+| su2 | isentropic_efficiency | 3 (2 / 1) | rotor-37, stage-35 | -1.4 % | 0.7 % | 2.0 % | 2.653 | 2 / 1 / 0 | 3 of 3 |
+| su2 | isentropic_mach | 6 (3 / 3) | ls-89, spleen-c1 | - | - | - | 5.765 | 0 / 2 / 4 | 2 of 6 |
+| su2 | mass_flow | 2 (2 / 0) | rotor-37, stage-35 | -0.8 % | 0.3 % | 1.0 % | 1.225 | 2 / 0 / 0 | 2 of 2 |
+| su2 | total_pressure_ratio | 9 (4 / 5) | rotor-37, spleen-c1, stage-35 | -1.0 % | 1.0 % | 3.1 % | 2.503 | 3 / 1 / 5 | 4 of 9 |
+| su2 | total_temperature_ratio | 3 (2 / 1) | rotor-37, stage-35 | -0.3 % | 0.3 % | 0.6 % | 0.2834 | 2 / 0 / 1 | 2 of 3 |
 
 ## Held-out assembly tasks
 
@@ -1229,9 +1249,9 @@ Hosted runs only; score-only re-judgements are excluded. `first` is the first ho
 | rpi5-enclosure-ecr1 | ecr1 | 5 | no | yes | 0 | 274 | 505 | 13 | 21 | 0 | 1 | blockout 195, ecr 428, model 310 | cursor | 0 | 125 |
 | rpi5-enclosure-ecr2 | ecr2 | 4 | no | yes | 0 | 623 | 505 | 13 | 21 | 0 | 1 | blockout 195, ecr 428, model 310 | cursor | 0 | 125 |
 | rpi5-enclosure-ecr3 | ecr3 | 5 | yes | yes | 0 | 1068 | 505 | 13 | 21 | 0 | 1 | blockout 195, ecr 428, model 310 | cursor | 0 | 125 |
-| spleen-c1 | supplied-cad | 0 | no | no | 0 | - | 0 | 0 | 0 | 0 | - | assemble 177 | cursor | 0 | 80 |
+| spleen-c1 | supplied-cad | 0 | no | no | 0 | - | 0 | 0 | 0 | 0 | - | assemble 177 | cursor | 0 | 4564 |
 | spleen-c1-blade | table-and-notes | 5 | no | yes | 0 | 1741 | 546 | 11 | 10 | 0 | 1 | blockout 312, model 234 | cursor | 0 | 101 |
-| stage-35 | supplied-cad | 3 | no | no | 0 | 17127 | 0 | 0 | 0 | 0 | - | asm-draft 1359, assemble 3290, correction 338 | codex, cursor | 0 | 51052 |
+| stage-35 | supplied-cad | 3 | no | no | 0 | 17127 | 0 | 0 | 0 | 0 | - | asm-draft 1403, assemble 3290, correction 338 | codex, cursor | 0 | 74244 |
 | voron-sb-duct | renders-sections-sheet | 16 | no | yes | 15 | 10776 | 939 | 16 | 14 | 0 | 1 | blockout 213, correction 34995, integrate 419, model 1351, module 6151, partition 350 | cursor | 16 | 1498 |
 | voron-sb-duct-ecr1 | ecr1 | 0 | no | no | 0 | - | 939 | 16 | 14 | 0 | 1 | blockout 213, correction 34995, integrate 419, model 1351, module 6151, partition 350 | cursor | 16 | 1498 |
 
@@ -2051,3 +2071,6 @@ Hosted runs only; score-only re-judgements are excluded. `first` is the first ho
 - 2026-12-04 [ls-89] Owner decision 2026-12-04 (policy, usable pipeline with known limits): sim/series_resolution.py accepts a station, and an interval touching such a station, when its two finest levels agree within max(refinement_tolerance x |fine|, floor), floor 0.005 for isentropic_mach and none for other quantities; the failed or ill-conditioned local GCI stays reported (series_discretisation.engineering_accepted) and is not a miss. ARCHITECTURE.md states it as the official rule. LS-89 rescored from the same solved cases (no new solve). — Make the official resolution test the documented engineering station test instead of a relative test that is singular at stagnation; no laboratory value is consulted.
 - 2026-12-04 [ls-89] Owner decision 2026-12-04: the between-station check uses the same rule. An interval whose strict certificate fails passes when both ends meet max(refinement_tolerance x |fine|, floor) and the fine curve keeps its sign (every level is linear between adjacent union knots, so |fine - medium| peaks at an end), or, with a floor, when both ends are within the floor (the stagnation zero). The strict result stays reported as series_discretisation.intervals_certified. The two guarding tests now assert the strict certificate still sees the oscillation and that a manufactured fine-medium error of 0.06 or 0.1 (well above 0.005 and 5 %) is still rejected. LS-89 rescored from the same solved cases: MUR43 and MUR47 blade Mach now resolved, z 2.23 and 4.00, FAIL; verdict FAIL. — Make the official resolution test the documented engineering rule end to end; no laboratory value is consulted.
 - 2026-12-04 [spleen-c1] Convention fix, not tuning: the four manifest references become magnitudes (52.9127, 53.0812, 52.8898, 52.9111 deg; uncertainty unchanged) with notes; truth/references.yaml keeps the source's signed values. Read from the adapter code, not from the result. — Compare the reference and the prediction in one sign convention.
+- 2026-12-04 [stage-35] Owner decision 2026-12-04. Assembly revision 4: stageRans.settings.wall_um 2.0 -> 3.0; nothing else changed. Then one SU2 cold start of the coarse level (factor 1), peak case, through the rotation ramp, reading the minimum temperature in both zones against the 100 K floor. — A mesh-resolution change made to pass a solver-robustness gate, not tuning against truth: no scored quantity was read to choose it, and the observables, thresholds and ladder are unchanged.
+- 2026-12-05 [stage-35] Owner decision 2026-12-05. Add opt-in SU2 patch 0010-moving-wall-rothalpy-energy.patch (MOVING_WALL_ROTHALPY_ENERGY= YES, default NO; LinSysRes(1..3)=0 with coupled Jacobian row d(rho u) = u_grid d(rho)) to docker/su2/patches/8.5.0-oc1 and enable stageRans.settings.moving_wall_rothalpy_energy: true in assembly revision 5. Confirmed at CFL 100 across all three levels: level-1 1,500 updates (202.7 to 441.1 K, 0 < 150 K, mass flow/PR within 0.016% of baseline, LS-89 MUR43 level-1 bit-for-bit identical; workspace://team/opencad/stage35-su2-patch/); level-0.8 (6.84M cells: 196.0 to 423.2 K, blade1 max V_rel = 0.0 m/s, y+ med 1.50, 0 > 450 K) and level-0.64 (13.55M cells: 194.7 to 440.4 K, y+ med 1.18, 0 > 450 K; workspace://team/opencad/stage35-fine-pilots/fixed0010). — A moving-wall energy BC consistency fix, not tuning against truth: stationary walls are untouched, no laboratory target was consulted, and the observables, thresholds and ladder are unchanged.
+- 2026-12-06 [stage-35] Owner decision 2026-12-06 (Option B1). Assembly revision 6: settle_stop '{"drop": 2.5}', keep mixing_plane_relax 1.0 / 1.0 for tight interface conservation, and place peak.massFlowKgs at 20.44 kg/s (98.5% of Rev-5 computed choke 20.75 kg/s per ARCHITECTURE.md stage design-flow convention). Run choke+peak (6 jobs, fail-fast) followed by nearstall (3 jobs, independent) across all 4 Azure HB368rs_v5 nodes (azure:auto) and score. — Convergence-criteria and choked-characteristic design-flow placement while preserving 1.0/1.0 mixing-plane conservation; scored references, uncertainties and thresholds are unchanged.

@@ -77,9 +77,27 @@ blockout | drive | run | next | telemetry | <stage>`. `python -m opencad --help`
    the report.
 3. Once reporting finishes, open `results/<backend>/my-mixer/report.html`, the animated viewer `handoff/assembly.html`, and `package/`. The report stage writes the handoff after simulation and gate checks. If a run stops during simulation, its verified CAD can already exist before the viewer is published. [Handoff writer](src/opencad/assembly/report.py#L94)
 
+## Private designs
+
+Initialize the Elodin submodule once from the OpenCAD repository root with
+`git submodule update --init -- ocad`. Use `git -C ocad lfs pull` to download existing CAD assets.
+The clone uses your Elodin credentials. Add `--private` to each design command, including a later rerun or correction.
+
+```text
+$initialize-cad fixture-plate "Build the fixture plate from the attached drawing." --backend cadquery --private
+$create-cad designs/fixture-plate --backend cadquery --private
+```
+
+In Cursor, use `/initialize-cad` and `/create-cad` with the same arguments. Codex uses the chat's model and reasoning
+effort. The logical path `designs/fixture-plate` now names `ocad/designs/fixture-plate/`. Backend source goes into
+`ocad/parts/<backend>/`, and `ocad/results/<backend>/<name>/` holds the verdict, report and portable handoff.
+For interactive review, serve that result directory on loopback and open `report.html`. The public gallery reads
+only public designs. Model providers and remote simulation use the configured accounts. Use a branch in the private
+repository to version design changes independently of OpenCAD's submodule pin.
+
 ## Design gallery
 
-For each new or corrected handoff, `/create-cad` rebuilds the local gallery and returns the selected backend's review
+For each new or corrected public handoff, `/create-cad` rebuilds the local gallery and returns the selected backend's review
 page with its GLB viewer, gate results and downloads. To refresh an existing design from the repository root, run
 `.venv/bin/python -m opencad.site build --out _site --require-review <name> <backend>`. The gallery card leads to
 `_site/d/<name>/<backend>/index.html` through the backend tabs. To preview the interactive pages locally, serve

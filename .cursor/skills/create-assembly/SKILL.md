@@ -31,6 +31,8 @@ Each part design `<asm>-<leaf>` lives under its assembly: `designs/<asm>/parts/<
 - After the build, evaluator evidence goes back as `--amend <evidence.md>` without `--stop-after`: one drafter turn on the
   published assembly contract, re-publish, re-place from `assemble` (see section 5 and `.cursor/skills/cad-drive`).
 
+For a design invoked with `--private`, use the [private workspace procedure](../initialize-cad/SKILL.md#private-workspace) for the machine and every member, including logs, pending orders, reviews, simulations and amendments. Pass the flag to each design command. Truth cases use their own public workflow.
+
 ## Arguments
 
 `/create-assembly <asm> "<intent>" @sources... [--backend build123d|cadquery|freecad]`, or a machine case:
@@ -122,6 +124,10 @@ Use the `/regress` worker prompt template verbatim. Do not model, place or draft
 
 ## 5. Review
 
+The assembly viewer opens with hardware visible. Fluid regions are review layers. For a solid that represents a packaging or clearance envelope, set `display: envelope` on its assembly part. Both kinds of volume start hidden and appear translucent when enabled. A derived physical part uses the normal hardware style. Confirm the hardware stays visible when each volume is shown, hidden and shown again.
+
+For an assembly whose scored CAD is an envelope, an authored static reference scene can show the supplied hardware first. Store a self-contained `scene.glb` and a `scene.json` manifest in the design's `reference/review/` directory. The manifest defines a `description` and a list of `layers`. Each layer names a GLB `material`, a user-facing `label`, and a `role` of `reference`, `volume`, or `envelope`. Auxiliary materials use `BLEND` and an initial alpha of zero. Their optional `opacity` sets the translucent appearance on enable, with 0.18 as the default. Check the reference layers and the **Scored CAD** view in the delivered HTML. Gate results and STEP measurements apply to the scored CAD.
+
 On exit the command prints the verdict and writes:
 
 - `results/<be>/<asm>/report.md` and `report.html` (BOM, joints, motion, fluid, simulations, gates);
@@ -144,6 +150,6 @@ angles or a missing mesh), so it goes back as `--amend`, not as a placement corr
 `joint_range`, `point_*`) are evaluator measurements with the measured tooth/rack ratios substituted; `simulate.json` names the source.
 Individual stages re-run without workers: `python -m opencad assembly stage-run <asm> <stage> --backend <be>`.
 
-After a full build, correction or amendment produces its handoff, [refresh the design gallery](../create-cad/SKILL.md#refresh-the-design-gallery)
+After a private build, correction or amendment, review the local scored report, animated handoff and printable files in the selected Elodin workspace. Return those links directly. After a public build, correction or amendment produces its handoff, [refresh the design gallery](../create-cad/SKILL.md#refresh-the-design-gallery)
 once for the machine. Verify the backend page's motion viewer, gate results and printable-part downloads. Return the gallery
 page alongside the assembly report and handoff.

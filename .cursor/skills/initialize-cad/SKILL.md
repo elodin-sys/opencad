@@ -9,10 +9,23 @@ disable-model-invocation: true
 Interpret the invocation as:
 
 ```text
-/initialize-cad <name> "<intent>" @requirement-docs @drawings-or-images @coordinate-tables @reference-mesh [--kind part|assembly]
+/initialize-cad <name> "<intent>" @requirement-docs @drawings-or-images @coordinate-tables @reference-mesh [--kind part|assembly] [--backend <id>] [--private]
 ```
 
 Sections 1 to 7 initialize a part; section 8 initializes a machine. Decide which first (section 0).
+
+## Private workspace
+
+With `--private`, run `.venv/bin/python -m opencad workspace --private` from the OpenCAD root before inspecting a design or creating files. Its output is the data workspace. Use it for every filesystem access to `designs/`, `parts/` and `results/` in this procedure, including manual input copies, reads, QA and attachments. Keep the OpenCAD checkout as the command working directory. Pass `--private` to every design CLI invocation, including preflight, reference ingest, next, dispatch and continuations. The same logical `designs/<name>` argument works in either workspace.
+
+For a foreground segment, resolve the log before opening the redirect. This example uses the shared Cursor command. In Codex, run the same drive through the Codex workflow launcher.
+
+```bash
+cad_log=$(.venv/bin/python -m opencad workspace --private --log fixture-plate-initialize.log) &&
+  .venv/bin/python -m opencad blockout designs/fixture-plate --private > "$cad_log" 2>&1
+```
+
+A missing checkout stops initialization. Show the reported `git submodule update --init -- ocad` command. Preserve `--private` and the selected backend in the suggested build command, including after an assembly checkpoint.
 
 ## 0. Part or assembly
 
@@ -180,6 +193,8 @@ The machine pipeline drafts everything itself: one `asm-draft` turn writes the A
 per modelled part writes that part's contract in parallel, the joint frames are cross-checked against the part envelopes,
 everything is published, and every part's blockout runs. Nothing is modelled until `/create-cad`. Do not run sections 1 to 7
 per part. `.cursor/skills/create-assembly/SKILL.md` is the full machine reference.
+
+Mark a placed packaging or clearance proxy with `display: envelope` in `assembly.yaml`. Fluid domains already use `role: fluid`. Both appear as optional translucent layers in the [assembly review](../create-assembly/SKILL.md#5-review).
 
 1. **Guard.** Names as in section 1. Refuse if `designs/<asm>` or `results/<backend>/<asm>` exists, and
    `python -m opencad next --backend <be>` must list nothing for this machine. `python -m opencad preflight --backend <be>`

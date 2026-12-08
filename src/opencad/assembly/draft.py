@@ -15,7 +15,7 @@ from typing import Any, get_args, get_origin
 
 from pydantic import BaseModel
 
-from opencad import worker
+from opencad import worker, workspace
 from opencad.contract import (
     ContractError,
     check_assembly_bundle,
@@ -38,6 +38,7 @@ from opencad.paths import (
     NESTED,
     REPO_ROOT,
     RESULTS,
+    check_part_name,
     design_dir,
     membership,
 )
@@ -53,11 +54,11 @@ SHARED_MODELS = {"Parameter", "Frame", "Datum", "Envelope", "Quantity", "PointQu
 
 
 def staging(name: str) -> Path:
-    return DESIGNS / f".staging-{name}"
+    return workspace.guard_path(DESIGNS / f".staging-{check_part_name(name)}", root=DESIGNS)
 
 
 def request_path(name: str) -> Path:
-    return DESIGNS / f".codex-draft-{name}" / "request.json"
+    return workspace.guard_path(DESIGNS / f".codex-draft-{check_part_name(name)}" / "request.json", root=DESIGNS)
 
 
 def save_request(name: str, intent: str, *, images: list[Path], notes: str = "", checks: list[tuple[str, str]] | None = None) -> Path:
@@ -139,6 +140,9 @@ Rules:
   a seed point at least 1 mm from every wall, a volume band). A supplied model that is not a physical body (a flow-region or cavity
   model) is a `purchased` part with a `catalog` STEP and `role: construction`: staged for the assembly source to build derived bodies
   from (a housing wall around it, the fluid inside it), never placed, and not referenced by joints, boundaries or fluid walls.
+- Set `display: envelope` on a placed body that represents reserved space, packaging bounds or a clearance envelope. Its CAD
+  remains available for measurements. The viewer hides it initially and shows it translucently on request. Physical components,
+  including simplified catalog parts, keep their normal appearance.
 - `joints[]` form a tree rooted at `datum_part`: every other body is the child of exactly one joint. Frames are in each body's OWN
   frame (the part contract frame), not the assembly frame; `offset` is along the parent axis. Rigid joints need `ref` on both frames.
   State `ref` on a revolute joint when its rest phase matters (meshing gears) and set `angle`. A driven joint has a `drive`
@@ -172,7 +176,7 @@ Rules:
 Brief (`brief.md`): keep the template's section headings and fill them (sources table with sha256, bill of materials, frames/joints/motion,
 fluid regions and boundaries, the input record with provenance, defaults and open questions). No `REPLACE ME` or `<intent>` may remain.
 
-Verification before you finish: `cd {REPO_ROOT} && .venv/bin/python -m opencad assembly check {stage} --name {name}` must print `ok:`;
+Verification before you finish: `cd {REPO_ROOT} && .venv/bin/python -m opencad assembly check {stage} --name {name}{workspace.private_flag()}` must print `ok:`;
 fix every problem and every `warning:` line once. Do not write part contracts or any CAD; do not create other files in {stage}.
 Under `## Result` list the bodies, joints, transmissions, cases and simulations; under `## Open questions` repeat the contract's.
 Do not open `src/opencad`, `truth/` or `results/`.
@@ -235,7 +239,8 @@ def _cross_check(turn: Any, name: str, stage: Path, todo: list[str], thread: str
         msg = ("The part contracts were drafted from your part intents, and the assembly no longer agrees with them:\n- " + "\n- ".join(cross)
                + f"\nFix `{stage / ASSEMBLY_FILE}` (joint frames, offsets, envelope) or the part contract that misread its intent "
                + ", ".join(f"`{staging(d) / CONTRACT_FILE}`" for d in todo)
-               + f". Re-run `.venv/bin/python -m opencad assembly check {stage} --name {name}` and `check-bundle` on every part you touched until both print ok.")
+               + f". Re-run `.venv/bin/python -m opencad assembly check {stage} --name {name}{workspace.private_flag()}` "
+                 f"and `check-bundle{workspace.private_flag()}` on every part you touched until both print ok.")
         r = turn(lambda msg=msg, k=k, thread=thread: worker.dispatch(msg, role="asm-draft", key=f"{key}-{k}", results_dir=results_dir, part=name, cd=stage,
                                                                      run_dir=stage.parent / f".codex-draft-{name}" / f"{key}-{k}", resume=thread, timeout=timeout,
                                                                      add_dirs=[staging(d) for d in todo],
@@ -526,7 +531,9 @@ def stage_request(name: str, intent: str, sources: list[Path], images: list[Path
     """`python -m opencad assembly stage`: designs/.staging-<name>/ with the sources copied in and the request recorded."""
     from opencad.contract import stage_assembly
 
-    st = staging(name)
+    sources = [workspace.attachment_path(p) for p in sources]
+    images = [workspace.attachment_path(p) for p in images]
+    st = workspace.check_tree(staging(name))
     if not st.exists():
         st = stage_assembly(name)
     copy_sources(st, [*sources, *images])

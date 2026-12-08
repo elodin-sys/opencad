@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Dispatch one task to the local Codex CLI (the opt-in worker path) and collect its output.
 
-  codex_exec.py [--cd DIR] [--read-only] [--image PATH]... [--resume THREAD_ID]
+  codex_exec.py [--private] [--cd DIR] [--read-only] [--image PATH]... [--resume THREAD_ID]
                 [--run-dir DIR] [--timeout SEC] PROMPT [-- extra codex exec args]
 
 PROMPT may be "-" to read the brief from stdin. Artifacts land in the run dir:
@@ -62,7 +62,7 @@ def parse(argv: list[str]) -> tuple[argparse.Namespace, list[str]]:
         argv, extra = argv[:i], argv[i + 1:]
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("prompt", help='task brief, or "-" for stdin')
-    ap.add_argument("--cd", default=os.getcwd(), help="Codex working root (the writable tree); default cwd")
+    ap.add_argument("--cd", help="Codex working root (default cwd, or the selected private workspace)")
     ap.add_argument("--read-only", action="store_true", help="review mode: no writes, no network")
     ap.add_argument("--image", action="append", default=[], help="attach an image (repeatable)")
     ap.add_argument("--resume", metavar="THREAD_ID", help="continue an existing thread")
@@ -72,13 +72,36 @@ def parse(argv: list[str]) -> tuple[argparse.Namespace, list[str]]:
 
 
 def main() -> int:
-    args, extra = parse(sys.argv[1:])
-    prompt = sys.stdin.read() if args.prompt == "-" else args.prompt
-    prompt = (CONTRACT_RESUME if args.resume else CONTRACT) + prompt.strip() + "\n"
-
     if str(REPO_SRC) not in sys.path:
         sys.path.insert(0, str(REPO_SRC))
     from opencad.codex import record_worker_settings, sum_turn_usage, thread_settings
+    from opencad.workspace import WorkspaceError, attachment_path, bootstrap, data_root, guard_path, private
+
+    try:
+        args, extra = parse(bootstrap(sys.argv[1:]))
+        cwd = guard_path(Path(args.cd) if args.cd else data_root() if private() else Path.cwd())
+        args.image = [str(attachment_path(Path(image))) for image in args.image]
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        if args.run_dir:
+            run = guard_path(Path(args.run_dir))
+        else:
+            scratch = (data_root() / "results" / "_spikes") if private() else Path(os.environ.get("TMPDIR", "/tmp")) / "codex-worker"
+            run = guard_path(scratch / f"{stamp}-{os.getpid()}")
+        for i, arg in enumerate(extra):
+            if arg in ("--add-dir", "--cd", "-C") and i + 1 < len(extra):
+                extra[i + 1] = str(guard_path(Path(extra[i + 1])))
+            elif arg.startswith(("--add-dir=", "--cd=")):
+                option, value = arg.split("=", 1)
+                extra[i] = f"{option}={guard_path(Path(value))}"
+    except WorkspaceError as e:
+        print(f"codex-worker: {e}", file=sys.stderr)
+        return 2
+
+    prompt = sys.stdin.read() if args.prompt == "-" else args.prompt
+    scope = ""
+    if private():
+        scope = f"\nUse the private design workspace at {data_root()}. Include --private in every OpenCAD CLI command.\n"
+    prompt = (CONTRACT_RESUME if args.resume else CONTRACT) + scope + prompt.strip() + "\n"
 
     if args.resume:
         model, effort = thread_settings(args.resume)
@@ -88,14 +111,13 @@ def main() -> int:
         model = os.environ.get("CODEX_MODEL") or parent_model
         effort = os.environ.get("CODEX_REASONING_EFFORT") or parent_effort
 
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    run = Path(args.run_dir or Path(os.environ.get("TMPDIR", "/tmp")) / "codex-worker" / f"{stamp}-{os.getpid()}")
     run.mkdir(parents=True, exist_ok=True)
     (run / "prompt.md").write_text(prompt, encoding="utf-8")
     settings = {
         "model": None, "reasoning_effort": None, "requested_model": model, "requested_reasoning_effort": effort,
         "service_tier": SERVICE_TIER or None, "compact_limit": COMPACT_LIMIT,
         "context_window": CONTEXT_WINDOW or "catalog", "resume": args.resume or None, "started": stamp,
+        "workspace": "ocad" if private() else "public",
     }
     (run / "settings.json").write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
     result = run / "result.md"
@@ -104,7 +126,10 @@ def main() -> int:
     if args.resume:
         cmd += ["resume", args.resume]
     else:
-        cmd += ["--cd", str(Path(args.cd).resolve()), "--sandbox", "read-only" if args.read_only else "workspace-write"]
+        cmd += ["--cd", str(cwd), "--sandbox", "read-only" if args.read_only else "workspace-write"]
+        if private() and not args.read_only:
+            for name in ("_cache", "_tmp"):
+                cmd += ["--add-dir", str(data_root() / "results" / name)]
     cmd += OVERRIDES
     if model:
         cmd += ["-c", f"model={json.dumps(model)}"]
@@ -117,7 +142,7 @@ def main() -> int:
     t0 = time.time()
     with (run / "events.jsonl").open("w", encoding="utf-8") as events, (run / "stderr.log").open("w", encoding="utf-8") as err:
         try:
-            code = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=events, stderr=err, timeout=args.timeout).returncode
+            code = subprocess.run(cmd, cwd=cwd if private() else None, stdin=subprocess.DEVNULL, stdout=events, stderr=err, timeout=args.timeout).returncode
         except subprocess.TimeoutExpired:
             err.write(f"\ncodex_exec.py: killed after {args.timeout:.0f}s\n")
             code = 124

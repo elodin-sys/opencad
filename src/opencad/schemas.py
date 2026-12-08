@@ -750,6 +750,8 @@ class AssemblyPart(Strict):
     catalog: HardwareEnvelope | None = Field(default=None, description="purchased: evaluator-built geometry in the part's own frame")
     role: Literal["solid", "fluid", "compliant", "construction"] = Field(
         default="solid", description="construction: a supplied solid staged as an input only to build derived bodies (e.g. a flow-region model); never placed or exported")
+    display: Literal["physical", "envelope"] = Field(
+        default="physical", description="Use envelope for a packaging or clearance proxy. Viewers hide it by default and show it translucently on request. Display does not change CAD evaluation.")
     material: str | None = None
     density_kg_m3: float | None = Field(default=None, gt=0)
     description: str = ""

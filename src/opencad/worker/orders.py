@@ -18,7 +18,8 @@ from pathlib import Path
 from typing import Any
 
 from opencad.io import dump_json, load_json, utc_now
-from opencad.paths import ASSEMBLY_PARTS, NESTED, REPO_ROOT, RESULTS, design_dir
+from opencad.paths import ASSEMBLY_PARTS, NESTED, REPO_ROOT, RESULTS, design_dir, part_dir
+from opencad.workspace import WorkspaceError, attachment_path, guard_path, private, private_flag
 from opencad.worker.profiles import lean_turns
 from opencad.worker.result import WorkerResult
 
@@ -67,6 +68,7 @@ class WorkOrder:
     continue_cmd: str = ""
     finished_at: str | None = None
     backend: str = "zoo"
+    workspace: str = "public"  # historical work orders were all public
 
     @property
     def brief_path(self) -> Path:
@@ -120,7 +122,7 @@ class WorkOrder:
 
 
 def orders_root(results_dir: Path) -> Path:
-    return Path(results_dir) / ORDERS_DIRNAME
+    return guard_path(Path(results_dir) / ORDERS_DIRNAME)
 
 
 def save(order: WorkOrder) -> None:
@@ -128,7 +130,14 @@ def save(order: WorkOrder) -> None:
 
 
 def load(order_dir: Path) -> WorkOrder:
-    return _rebase(WorkOrder.from_json(load_json(Path(order_dir) / ORDER_FILE)), Path(order_dir).absolute())
+    here = guard_path(order_dir)
+    order = WorkOrder.from_json(load_json(guard_path(here / ORDER_FILE)))
+    if order.workspace != ("ocad" if private() else "public"):
+        raise WorkspaceError("The saved worker order belongs to a different workspace.")
+    order = _rebase(order, here)
+    for path in [order.dir, order.cwd, *order.writable_dirs, *order.deliverables]:
+        guard_path(path)
+    return order
 
 
 def _rebase(order: WorkOrder, here: Path) -> WorkOrder:
@@ -333,11 +342,11 @@ def issue(
         role=role,
         part=part,
         dir=root / oid,
-        cwd=Path(cwd),
-        writable_dirs=[Path(p) for p in (writable_dirs or [])],
-        images=[Path(p) for p in (images or [])],
+        cwd=guard_path(cwd),
+        writable_dirs=[guard_path(p) for p in (writable_dirs or [])],
+        images=[attachment_path(p) for p in (images or [])],
         read_only=read_only,
-        deliverables=[Path(p) for p in (deliverables or [])],
+        deliverables=[guard_path(p) for p in (deliverables or [])],
         resume_of=resume_of,
         model=model,
         budget_s=float(budget_s),
@@ -346,6 +355,7 @@ def issue(
         context=dict(context or {}),
         continue_cmd=continue_cmd,
         backend=current_id(),
+        workspace="ocad" if private() else "public",
     )
     order.dir.mkdir(parents=True, exist_ok=True)
     order.brief_path.write_text(
@@ -409,7 +419,7 @@ def _critic_method(contract: str | None) -> str:
     return (
         "How the critic measures (do not reimplement these, and do not read `src/opencad` to find out):\n"
         + lines
-        + "\n`python -m opencad quick <entry> --contract <contract> --stl --all` prints every check, passing and failing. "
+        + f"\n`python -m opencad quick <entry> --contract <contract> --stl --all{private_flag()}` prints every check, passing and failing. "
         "It is the only measurement. Do not write your own probe script.\n"
     )
 
@@ -469,7 +479,7 @@ def prompt(order: WorkOrder, brief: str, previous: list[Path] | None = None) -> 
         if assembly:
             critic_line = (
                 f"- Local critic: `cd {REPO_ROOT} && .venv/bin/python -m opencad assembly check-source {assembly} --backend {order.backend} "
-                f"--ledger {order.ledger_path}` builds the assembly source through the engine and prints every check the assembly gates apply "
+                f"--ledger {order.ledger_path}{private_flag()}` builds the assembly source through the engine and prints every check the assembly gates apply "
                 "(solid count, per-body agreement, joint fidelity, clearances, envelope) and writes `assembly-views.png` next to the ledger. "
                 "You MAY run this command (it is the critic, not a pipeline drive)."
             )
@@ -512,6 +522,7 @@ def prompt(order: WorkOrder, brief: str, previous: list[Path] | None = None) -> 
         f"You are a opencad CAD worker (work order `{order.id}`, role `{order.role}`, part `{order.part}`, backend `{order.backend}`). Finish the task below on your own; nobody will answer questions mid-turn.",
         "",
         "## Worker protocol",
+        *(["- This is an Elodin private run. Include `--private` on all OpenCAD commands. Use the workspace paths below."] if private() else []),
         f"- Working directory (scratch): `{order.cwd}`. Writable locations: {writable}. Deliverables: {deliverables}. Write nowhere else."
         + (
             " This is a READ-ONLY reasoning turn: change no file anywhere; the only files you create are the three protocol files listed below."
@@ -520,7 +531,7 @@ def prompt(order: WorkOrder, brief: str, previous: list[Path] | None = None) -> 
         ),
         *(
             [
-                f"- Read only this brief, the attached images, this order's directory, `parts/{order.backend}/{order.part}`, `designs/{order.part}`"
+                f"- Read only this brief, the attached images, this order's directory, `{part_dir(order.part, backend=order.backend)}`, `{design_dir(order.part)}`"
                 + "".join(f", `{p}`" for p in order.context.get("readable") or [])
                 + " and the inlined skill. "
                 "Do not open `src/opencad`, `tests/`, `truth/`, other orders under `results/`, or any other part under `parts/` or `designs/`."
@@ -539,7 +550,7 @@ def prompt(order: WorkOrder, brief: str, previous: list[Path] | None = None) -> 
             else f"- Skills: read {skill_paths} before any CAD work. {resume_note.strip()}"
         ),
         f"- Every engine call (analyze, export) MUST run through the ledger wrapper so it is recorded: "
-        f"`cd {REPO_ROOT} && .venv/bin/python -m opencad engine --backend {order.backend} --ledger {order.ledger_path} -- ...`. Format and lint may run without the ledger.",
+        f"`cd {REPO_ROOT} && .venv/bin/python -m opencad engine --backend {order.backend} --ledger {order.ledger_path}{private_flag()} -- ...`. Format and lint may run without the ledger.",
         *([critic_line] if critic_line else []),
         visual,
         f"- Budget: {order.budget_s:.0f} s of wall time for this turn. When you are close to it, stop at an executing checkpoint and report; an on-time executing file beats a late perfect one.",
@@ -845,6 +856,7 @@ def next_line(order: WorkOrder, *, idle: bool = False) -> str:
         "action": "worker",
         "part": order.part,
         "backend": order.backend,
+        "workspace": order.workspace,
         "order": str(order.dir),
         "id": order.id,
         "role": order.role,
@@ -861,5 +873,5 @@ def next_line(order: WorkOrder, *, idle: bool = False) -> str:
         dispatched = order.dispatch_path.exists()
         d["idle_s"] = round(idle_seconds(order))
         d["dispatched"] = dispatched
-        d["dispatch"] = f"python -m opencad dispatch {order.dir} --agent-id <id>"
+        d["dispatch"] = f"python -m opencad dispatch {order.dir} --agent-id <id>{private_flag()}"
     return "NEXT " + json.dumps(d)

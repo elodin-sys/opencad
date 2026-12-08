@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from opencad import telemetry
+from opencad.workspace import attachment_path, guard_path, private_flag
 from opencad.worker import orders, profiles
 from opencad.worker.result import WorkerResult
 
@@ -85,6 +86,10 @@ def dispatch(brief: str, *, role: str, key: str, results_dir: Path, part: str, c
     budget = profiles.budget_for(role, timeout, budget)
     fallback_from: str | None = None
     ctx: dict[str, Any] = dict(context or {})
+    cd, results_dir, run_dir = guard_path(cd), guard_path(results_dir), guard_path(run_dir)
+    add_dirs = [guard_path(p) for p in (add_dirs or [])]
+    deliverables = [guard_path(p) for p in (deliverables or [])]
+    images = [attachment_path(p) for p in (images or [])]
     if selected_backend() == "codex":
         from opencad.worker import codex_backend
 
@@ -132,6 +137,6 @@ def dispatch(brief: str, *, role: str, key: str, results_dir: Path, part: str, c
     order = orders.issue(
         results_dir, key=key, role=role, part=part, brief=brief, cwd=Path(cd), writable_dirs=[Path(d) for d in (add_dirs or [])],
         images=images, read_only=read_only, deliverables=deliverables, resume_of=resume_of, model=prof.model, budget_s=budget,
-        context={**ctx, **({"fallback_from": fallback_from} if fallback_from else {})}, continue_cmd=_continue_cmd or f"python -m opencad drive {part}",
+        context={**ctx, **({"fallback_from": fallback_from} if fallback_from else {})}, continue_cmd=_continue_cmd or f"python -m opencad drive {part}{private_flag()}",
     )
     raise WorkerPending(order)

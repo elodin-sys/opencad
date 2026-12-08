@@ -23,6 +23,7 @@ from typing import Any, Iterable, Iterator
 from opencad.io import load_json, utc_now
 from opencad.paths import REGRESS, RESULTS_BASE, results_root
 from opencad.paths import results_dir as results_of
+from opencad.workspace import guard_path
 
 PART_FILE = "telemetry.jsonl"
 
@@ -67,6 +68,7 @@ PICKUP_SLOW_S = 120.0
 
 
 def _append(path: Path, row: dict[str, Any]) -> None:
+    path = guard_path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("a", encoding="utf-8") as f:
         # rows longer than PIPE_BUF interleave between concurrent writers without the lock
@@ -123,6 +125,7 @@ def restamp_turn(part: str, order_id: str, usage: dict[str, Any], *, results_dir
     changed = 0
     # results/<backend>/<part> -> results/<backend>/_campaign, not the current backend's campaign file
     for path in (results_dir / PART_FILE, campaign or results_dir.parent / "_campaign" / PART_FILE):
+        path = guard_path(path)
         if not path.exists():
             continue
         with path.open("r+", encoding="utf-8") as f:

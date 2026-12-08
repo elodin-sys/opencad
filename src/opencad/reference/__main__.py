@@ -8,10 +8,8 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from pathlib import Path
 
-from opencad.reference.mesh import IngestError, ingest
-from opencad.reference.profile import ingest_profile
+from opencad.workspace import WorkspaceError, attachment_path, bootstrap, check_tree, workspace_path
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -40,7 +38,15 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--skip", type=int, default=0)
     p.add_argument("--out", required=True)
 
-    a = ap.parse_args(argv)
+    try:
+        a = ap.parse_args(bootstrap(list(sys.argv[1:] if argv is None else argv)))
+        source = attachment_path(a.mesh if a.cmd == "ingest" else a.table)
+        out = check_tree(workspace_path(a.out))
+    except WorkspaceError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+    from opencad.reference.mesh import IngestError, ingest
+    from opencad.reference.profile import ingest_profile
     try:
         if a.cmd == "ingest":
             planes = None
@@ -50,7 +56,7 @@ def main(argv: list[str] | None = None) -> int:
                     ax, at = s.split("=")
                     planes.append((ax.strip(), float(at)))
             rec = ingest(
-                Path(a.mesh), Path(a.out), units=a.units, axes=a.axes, datum=a.datum, expect_size_mm=a.expect_size_mm,
+                source, out, units=a.units, axes=a.axes, datum=a.datum, expect_size_mm=a.expect_size_mm,
                 anchor_tolerance_rel=a.anchor_tolerance_rel, section_planes=planes, dry_run=a.dry_run, treatment=a.treatment,
                 stations=a.stations, station_axis=a.station_axis,
             )
@@ -63,7 +69,7 @@ def main(argv: list[str] | None = None) -> int:
                                                 "hull": ((s.get("hull") or {}).get("fit") or {}).get("best")} for s in st.get("sections", [])],
                                   "station_axis": st.get("axis")} if st else {})}, indent=2))
         else:
-            rec = ingest_profile(Path(a.table), Path(a.out), units=a.units, sheet=a.sheet, columns=tuple(a.columns), skip=a.skip, sides=[tuple(s) for s in a.side] if a.side else None)
+            rec = ingest_profile(source, out, units=a.units, sheet=a.sheet, columns=tuple(a.columns), skip=a.skip, sides=[tuple(s) for s in a.side] if a.side else None)
             m = dict(rec["measurements"])
             m.pop("thickness_bins", None)
             print(json.dumps(m, indent=2))

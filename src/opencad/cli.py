@@ -11,7 +11,10 @@ inline through the local Codex CLI instead (falls back to the handback when its 
 from __future__ import annotations
 
 import argparse
+import subprocess
 import sys
+
+from opencad import workspace
 
 
 def _add_part(p: argparse.ArgumentParser) -> None:
@@ -59,6 +62,9 @@ def build_parser() -> argparse.ArgumentParser:
         prog="opencad", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     sub = ap.add_subparsers(dest="cmd", required=True)
+    ap.add_argument("--private", action="store_true", help="use the ocad submodule for design data and results")
+    p = sub.add_parser("workspace", help="print the selected, validated data root or log path")
+    p.add_argument("--log", metavar="FILENAME", help="prepare results/_logs and print the checked path for redirection")
 
     sub.add_parser("assembly", help="machines: `python -m opencad assembly stage|check|drive|part|check-source|stage-run ...` (see `assembly --help`)")
     sub.add_parser("sim", help="`python -m opencad sim study <asm> <sim> --case <id> [--levels ...] [--dry-run]`: one simulation's mesh ladder (see `sim --help`)")
@@ -363,11 +369,30 @@ def build_parser() -> argparse.ArgumentParser:
         _add_backend(p)
         _add_continue(p)
 
+    for command in sub.choices.values():
+        command.add_argument("--private", action="store_true", help="use the ocad design workspace")
     return ap
 
 
 def main(argv: list[str] | None = None) -> int:
-    argv = sys.argv[1:] if argv is None else argv
+    try:
+        arguments = sys.argv[1:] if argv is None else argv
+        before_separator = arguments[:arguments.index("--")] if "--" in arguments else arguments
+        active_paths = sys.modules.get("opencad.paths")
+        if "--private" in before_separator and (
+            (argv is not None and not workspace.private())
+            or (active_paths is not None and active_paths.DATA_ROOT != workspace.CODE_ROOT / workspace.PRIVATE_NAME)
+        ):
+            # Embedded callers and the assembly module can have public path constants imported already.
+            # A separately scoped CLI invocation also leaves the embedding interpreter's environment intact.
+            return subprocess.run([sys.executable, "-m", "opencad", *arguments], check=False).returncode
+        return _run(workspace.bootstrap(arguments))
+    except workspace.WorkspaceError as e:
+        print(f"error: {e}", file=sys.stderr)
+        return 2
+
+
+def _run(argv: list[str]) -> int:
     if argv[:1] == ["assembly"]:
         from opencad.assembly.cli import main as assembly_main
 
@@ -377,6 +402,9 @@ def main(argv: list[str] | None = None) -> int:
 
         return sim_main(argv[1:])
     args = build_parser().parse_args(argv)
+    if args.cmd == "workspace":
+        print(workspace.log_path(args.log) if args.log is not None else workspace.data_root())
+        return 0
     if args.cmd == "zoo" and getattr(args, "zoo_args", None) and args.zoo_args[0] == "--":
         args.zoo_args = args.zoo_args[1:]
     if args.cmd == "engine" and getattr(args, "engine_args", None) and args.engine_args[0] == "--":
@@ -389,7 +417,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         return orchestrator.dispatch(args)
-    except orchestrator.PipelineError as e:
+    except (orchestrator.PipelineError, orchestrator.PartNameError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2
 

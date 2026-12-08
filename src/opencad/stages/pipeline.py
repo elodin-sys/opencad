@@ -25,6 +25,7 @@ from opencad.contract import load_contract
 from opencad.io import dump_json, load_json, sha256_file
 from opencad.orchestrator import Ctx, PipelineError
 from opencad.worker import EXIT_WORKER_PENDING, WorkerPending, orders, state
+from opencad.workspace import private_flag
 
 ORDER = ["plan", "model", "verify", "export", "inspect", "edit", "gates", "report"]  # edit needs inspect (STEP baseline)
 ARTIFACTS = {
@@ -373,7 +374,7 @@ def _run(ctx: Ctx, *, skip_blockout: bool, from_stage: str, allow_retry: bool, c
 
             blk = ctx.load_stage("blockout")
             if (not blk or not blk.get("ok")) and acceptance_count(ctx.contract) > SMALL_CONTRACT_ITEMS:
-                raise PipelineError("blockout checkpoint missing or failed; run `python -m opencad blockout <part>` or pass --skip-blockout")
+                raise PipelineError(f"blockout checkpoint missing or failed; run `python -m opencad blockout <part>{private_flag()}` or pass --skip-blockout")
         start = ORDER.index(from_stage)
         pf = ctx.backend.engine.preflight()
         if not pf.get("ok") and pf.get("class") == "billing":
@@ -428,7 +429,7 @@ def _run(ctx: Ctx, *, skip_blockout: bool, from_stage: str, allow_retry: bool, c
                     break
                 if str(data.get("error") or "").startswith("tooling exception") and name in ("plan", "model"):
                     # a pipeline bug, not a design failure: keep the state (and the finished worker turn) so `drive` re-enters here after the fix
-                    print(f"== {name} hit a tooling exception; state kept at stages/{name}; fix the pipeline and run `python -m opencad drive {ctx.name}` ==", flush=True)
+                    print(f"== {name} hit a tooling exception; state kept at stages/{name}; fix the pipeline and run `python -m opencad drive {ctx.name}{private_flag()}` ==", flush=True)
                     return EXIT_TOOLING
                 if not data.get("ok") and name in ("plan", "model"):
                     break  # nothing downstream can run without a model

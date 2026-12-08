@@ -9,22 +9,26 @@ that play every animation at once, which is why the default file carries one cli
 from __future__ import annotations
 
 import math
+from html import escape
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 import trimesh
 
+from opencad import workspace
 from opencad.assembly import AsmCtx
 from opencad.assembly import joints as jm
+from opencad.assembly.presentation import REFERENCE_GLB, ReferenceScene, publish_reference
+from opencad.review_visibility import VOLUME_OPACITY, is_review_volume
+from opencad.site import MODEL_VIEWER_CDN, install_viewer_runtime
 
 PALETTE = ((205, 70, 60), (60, 120, 220), (240, 170, 40), (80, 170, 90), (150, 90, 200), (40, 170, 180), (200, 110, 150), (120, 120, 120))
-FLUID_RGBA = (90, 160, 240, 60)
+HIDDEN_VOLUME_RGBA = (90, 160, 240, 0)
 CLIP_S = 6.0
 KEYFRAMES = 61
 EXPLODE = 1.2
 ZUP_MM_TO_YUP_M = np.array([[1e-3, 0, 0, 0], [0, 0, 1e-3, 0], [0, -1e-3, 0, 0], [0, 0, 0, 1]])
-MODEL_VIEWER_CDN = "https://ajax.googleapis.com/ajax/libs/model-viewer/3.5.0/model-viewer.min.js"
 
 
 def _speed(j: Any, case: Any) -> float:
@@ -47,7 +51,7 @@ def _history_shape(j: Any, t: np.ndarray) -> np.ndarray:
     tau = ht[0] + (ht[-1] - ht[0]) * t / t[-1]
     v = np.interp(tau, ht, hv)
     disp = np.concatenate([[0.0], np.cumsum((v[1:] + v[:-1]) / 2 * np.diff(tau))])
-    return disp / (disp[-1] or 1.0)
+    return disp / (disp[-1] if abs(float(disp[-1])) > 1e-9 else 1.0)
 
 
 def clip_values(actx: AsmCtx, placements: dict[str, np.ndarray]) -> dict[str, list[dict[str, float]]]:
@@ -102,12 +106,14 @@ def build_scene(actx: AsmCtx) -> tuple[trimesh.Scene, dict[str, np.ndarray], dic
     scene.graph.update(frame_to="root", frame_from=scene.graph.base_frame, matrix=ZUP_MM_TO_YUP_M)
     coms = {}
     for i, p in enumerate(actx.contract.parts):
+        if not p.placed:
+            continue
         placements.setdefault(p.name, np.eye(4))
         f = actx.placed_step(p.name)
         if not f.exists():
             continue
         m = tessellate(f, deflection=0.05)
-        rgba = FLUID_RGBA if p.role == "fluid" else (*PALETTE[i % len(PALETTE)], 255)
+        rgba = HIDDEN_VOLUME_RGBA if is_review_volume(p.role, p.display) else (*PALETTE[i % len(PALETTE)], 255)
         _paint(m, rgba, f"body:{p.name}")
         scene.add_geometry(m, node_name=f"body:{p.name}", geom_name=f"body:{p.name}", parent_node_name="root")
         coms[p.name] = np.asarray(brep.volume_props(brep.read_step(f))["center_of_mass"])
@@ -211,34 +217,92 @@ def rig(glb: Path, contract: Any, placements: dict[str, np.ndarray], clips: dict
     g.save(str(glb))
 
 
-def write_html(path: Path, actx: AsmCtx, glb_name: str, clips: list[str], fb: dict[str, Any] | None, sim: dict[str, Any] | None) -> Path:
+def write_html(path: Path, actx: AsmCtx, glb_name: str, clips: list[str], fb: dict[str, Any] | None,
+               sim: dict[str, Any] | None, *, reference: ReferenceScene | None = None, reference_error: str = "") -> Path:
     gates = "".join(f"<tr><td>[{g['tier']}] {g['id']}</td><td class='{'pass' if g['ok'] else ('fail' if g['ok'] is False else '')}'>{'PASS' if g['ok'] else ('FAIL' if g['ok'] is False else 'n/a')}</td></tr>"
                     for g in (fb or {}).get("gates") or [])
     obs = "".join(f"<tr><td>{k}</td><td>{v.get('status')}</td><td>{_fmt(v.get('value'))}" + (f" &plusmn; {_fmt(v['u_numerical'])}" if v.get("u_numerical") else "")
                   + f" {v.get('unit') or ''}</td><td>{ {True: 'yes', False: 'no'}.get(v.get('resolved'), '-') }</td><td>{v.get('case') or ''}</td></tr>"
                   for k, v in ((sim or {}).get("observables") or {}).items())
-    bodies = "".join(f"<label><input type='checkbox' checked data-body='{p.name}'> {p.name} <small>({p.kind}{', ' + p.role if p.role != 'solid' else ''})</small></label>" for p in actx.contract.parts if p.placed)
+    bodies, volumes = [], []
+    for p in actx.contract.parts:
+        if not p.placed:
+            continue
+        if is_review_volume(p.role, p.display):
+            label = "fluid volume" if p.role == "fluid" else "packaging envelope"
+            envelope = " data-envelope" if p.display == "envelope" and p.role != "fluid" else ""
+            volumes.append(f"<label><input type='checkbox' data-body='{p.name}' data-opacity='{VOLUME_OPACITY}'{envelope}> {p.name} <small>({label})</small></label>")
+        else:
+            label = p.kind if p.role == "solid" else f"{p.kind}, {p.role}"
+            bodies.append(f"<label><input type='checkbox' checked data-body='{p.name}' data-opacity='1'> {p.name} <small>({label})</small></label>")
+    volume_hint = "<p data-volume-hint>Select a review volume below to inspect its extent.</p>" if volumes and not bodies else ""
+    volume_controls = "<fieldset><legend>Review volumes</legend>" + "".join(volumes) + "</fieldset>" if volumes else ""
     options = "".join(f"<option value='{c}'{' selected' if c == 'operate' else ''}>{c}</option>" for c in clips)
     verdict = "PASS" if (fb or {}).get("ok") else ("FAIL" if fb else "unscored")
-    html = f"""<!doctype html><html><head><meta charset="utf-8"><title>{actx.name} assembly: {verdict}</title>
-<script type="module" src="{MODEL_VIEWER_CDN}"></script>
-<style>body{{font:14px system-ui,sans-serif;margin:0;display:grid;grid-template-columns:1fr 380px;height:100vh}}model-viewer{{width:100%;height:100%;background:#f4f4f4}}
+    runtime = install_viewer_runtime(path.parent) if workspace.private() else MODEL_VIEWER_CDN
+    chooser = ""
+    initial_glb, model_attributes = glb_name, "autoplay"
+    if reference:
+        initial_glb = REFERENCE_GLB
+        model_attributes = f'data-scored-src="{escape(glb_name)}" camera-orbit="-40deg 74deg 95%"'
+        chooser = (f'<label>View <select id="scene-choice"><option value="{REFERENCE_GLB}">Reference assembly</option>'
+                   f'<option value="{escape(glb_name)}">Scored CAD</option></select></label>' + reference.controls())
+    elif reference_error:
+        chooser = f'<p role="status">Reference scene unavailable. {escape(reference_error)}</p>'
+    html = f"""<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>{escape(actx.name)} assembly: {verdict}</title>
+<script type="module" src="{runtime}"></script>
+<style>body{{font:14px system-ui,sans-serif;margin:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(270px,360px);height:100vh}}model-viewer{{width:100%;height:100%;background:#f4f4f4}}
 aside{{padding:14px;overflow:auto;border-left:1px solid #ddd}}table{{border-collapse:collapse;width:100%;margin:6px 0 12px}}td{{border-bottom:1px solid #eee;padding:3px 4px;font-variant-numeric:tabular-nums}}
-h1{{font-size:16px;margin:0 0 8px}}.pass{{color:#177a2a}}.fail{{color:#b3261e}}label{{display:block;margin:4px 0}}</style></head><body>
-<model-viewer id="mv" src="{glb_name}" camera-controls autoplay animation-name="{'operate' if 'operate' in clips else (clips[0] if clips else '')}" shadow-intensity="0.6" exposure="1.0" interaction-prompt="none"></model-viewer>
+h1{{font-size:16px;margin:0 0 8px}}.pass{{color:#177a2a}}.fail{{color:#b3261e}}label{{display:block;margin:4px 0}}
+fieldset{{border:1px solid #bbb;margin:12px 0;padding:6px 12px}}[hidden]{{display:none!important}}
+@media(max-width:700px){{body{{display:block;height:auto}}model-viewer{{height:54vh;height:54svh}}aside{{border:0}}}}</style></head><body>
+<model-viewer id="mv" src="{initial_glb}" {model_attributes} loading="eager" camera-controls animation-name="{'operate' if 'operate' in clips else (clips[0] if clips else '')}" shadow-intensity="0.6" exposure="1.0" interaction-prompt="none"></model-viewer>
 <aside><h1>{actx.name} <span class="{'pass' if verdict == 'PASS' else 'fail'}">{verdict}</span></h1>
-<p>{actx.contract.intent[:400]}</p>
+<p>{escape(actx.contract.intent[:400])}</p>{chooser}
+<div id="cad-controls"{' hidden' if reference else ''}>
 <label>clip <select id="clip">{options}</select></label><label><input type="checkbox" id="play" checked> play</label>
-{bodies}
+{''.join(bodies)}{volume_hint}{volume_controls}</div>
 <h2>gates</h2><table>{gates}</table><h2>observables</h2><table><tr><td>id</td><td>status</td><td>value &plusmn; u_numerical</td><td>mesh-resolved</td><td>case</td></tr>{obs}</table>
 <p><small>A value its mesh ladder does not resolve is not evidence of performance; report.md gives each prediction's validation basis.</small></p></aside>
 <script>
 const mv = document.getElementById('mv');
 document.getElementById('clip').onchange = e => {{ mv.animationName = e.target.value; mv.play(); }};
 document.getElementById('play').onchange = e => {{ if (e.target.checked) mv.play(); else mv.pause(); }};
-for (const cb of document.querySelectorAll('input[data-body]')) cb.onchange = () => {{
-  for (const m of mv.model.materials) if (m.name === 'body:' + cb.dataset.body) {{ const c = m.pbrMetallicRoughness.baseColorFactor;
-    m.pbrMetallicRoughness.setBaseColorFactor([c[0], c[1], c[2], cb.checked ? 1.0 : 0.0]); m.setAlphaMode(cb.checked ? 'OPAQUE' : 'BLEND'); }} }};
+const bodyControls = document.querySelectorAll('input[data-body], input[data-material]');
+const initialMaterials = new WeakMap();
+function applyBodyVisibility(cb) {{
+  if (cb.closest('[hidden]')) return;
+  for (const material of mv.model?.materials ?? []) {{
+    if (material.name !== (cb.dataset.material ?? 'body:' + cb.dataset.body)) continue;
+    const pbr = material.pbrMetallicRoughness;
+    const [r, g, b, a] = pbr.baseColorFactor;
+    if (!initialMaterials.has(material)) initialMaterials.set(material, {{alpha: a, mode: material.getAlphaMode()}});
+    const original = cb.hasAttribute('data-original-material') ? initialMaterials.get(material) : null;
+    const alpha = cb.checked ? (original?.alpha ?? Number(cb.dataset.opacity)) : 0;
+    material.setAlphaMode(cb.checked && original ? original.mode : (alpha === 1 ? 'OPAQUE' : 'BLEND'));
+    pbr.setBaseColorFactor([r, g, b, alpha]);
+  }}
+}}
+for (const cb of bodyControls) cb.addEventListener('change', () => applyBodyVisibility(cb));
+mv.addEventListener('load', () => bodyControls.forEach(applyBodyVisibility));
+const sceneChoice = document.getElementById('scene-choice');
+if (sceneChoice) {{
+  const cadControls = document.getElementById('cad-controls');
+  const referenceControls = document.getElementById('reference-controls');
+  let firstCadView = true;
+  sceneChoice.addEventListener('change', () => {{
+    const scored = sceneChoice.value === mv.dataset.scoredSrc;
+    cadControls.hidden = !scored;
+    referenceControls.hidden = scored;
+    if (scored && firstCadView) {{
+      const scoredBodies = cadControls.querySelectorAll('input[data-body]');
+      if (scoredBodies.length === 1 && scoredBodies[0].hasAttribute('data-envelope')) scoredBodies[0].checked = true;
+      firstCadView = false;
+    }}
+    mv.autoplay = scored && document.getElementById('play').checked;
+    mv.src = sceneChoice.value;
+  }});
+}}
 </script></body></html>"""
     path.write_text(html, encoding="utf-8")
     return path
@@ -260,5 +324,19 @@ def generate(actx: AsmCtx, out_dir: Path, *, fb: dict[str, Any] | None = None, s
     for path, clips in ((glb, {default: values[default]}), (full, values)):
         path.write_bytes(data)
         rig(path, actx.contract, placements, clips, explode)
-    return {"glb": str(glb), "glb_clips": str(full), "clips": list(values), "default_clip": default,
-            "html": str(write_html(out_dir / "assembly.html", actx, full.name, list(values), fb, sim))}
+    reference, warning = None, ""
+    try:
+        reference = publish_reference(actx.design_dir, out_dir)
+    except workspace.WorkspaceError:
+        raise
+    except (ValueError, OSError) as exc:
+        warning = str(exc)
+        (out_dir / REFERENCE_GLB).unlink(missing_ok=True)
+    info = {"glb": str(glb), "glb_clips": str(full), "clips": list(values), "default_clip": default,
+            "html": str(write_html(out_dir / "assembly.html", actx, full.name, list(values), fb, sim,
+                                   reference=reference, reference_error=warning))}
+    if reference:
+        info["reference_glb"] = str(out_dir / REFERENCE_GLB)
+    if warning:
+        info["reference_error"] = warning
+    return info

@@ -11,6 +11,7 @@ from pathlib import Path
 
 from opencad.bakeoff import CANDIDATES, REFERENCE, next_cell, next_rung, run_argv, status, write_report
 from opencad.paths import REPO_ROOT
+from opencad.workspace import private
 
 
 def rebuild_site(repo: Path | None = None, out: Path | None = None) -> int:
@@ -42,6 +43,9 @@ def child_env() -> dict[str, str]:
 
 
 def main(argv: list[str] | None = None) -> int:
+    if private() or "--private" in (sys.argv[1:] if argv is None else argv):
+        print("The bake-off campaign uses the public workspace.", file=sys.stderr)
+        return 2
     ap = argparse.ArgumentParser(prog="opencad.bakeoff", description=__doc__)
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("status", help="print part x backend gate status")

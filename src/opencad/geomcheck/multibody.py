@@ -45,6 +45,7 @@ def check_solids(shape, solids: list[Any]) -> dict[str, dict[str, Any]]:
 def build_hardware(hardware: list[Any], base_dir: Path | None = None) -> dict[str, Any]:
     """Evaluator-side envelopes: boxes, cylinders, or placed STEP files, with optional excluded cylinders (standoff rings)."""
     from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
+    from opencad.workspace import guard_path
 
     out: dict[str, Any] = {}
     for h in hardware:
@@ -58,7 +59,7 @@ def build_hardware(hardware: list[Any], base_dir: Path | None = None) -> dict[st
             p = Path(h["path"])
             if not p.is_absolute() and base_dir is not None:
                 p = base_dir / p
-            shape = assembly.load_placed(p, translate=h.get("translate"), scale=h.get("scale"))
+            shape = assembly.load_placed(guard_path(p), translate=h.get("translate"), scale=h.get("scale"))
         else:
             raise ValueError(f"hardware {h.get('name')}: unknown kind {kind}")
         for ex in h.get("exclude_cylinders") or []:
