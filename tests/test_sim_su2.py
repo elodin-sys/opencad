@@ -194,17 +194,55 @@ def test_every_default_uses_one_patch_set_and_a_patch_key_refuses_an_unqualified
     assert "3 coarse levels in a V CYCLE" in notes[-1] and "FROZEN_STATE" in notes[-1] and "8.5.0-oc1" in notes[-1]
 
 
-def test_moving_wall_rothalpy_energy_config_option_is_opt_in_and_requires_patchset():
+def test_moving_wall_rothalpy_energy_defaults_on_for_rotating_passages_and_requires_patchset():
     meta, gs = {"markers": ["inlet", "outlet", "blade", "periodic1", "periodic2"], "pitch_mm": 57.5}, su2.gas(_sim())
-    default_cfg = su2.config(_case(), meta, _sim(), gs, warm=False, rotor=None)
-    assert "MOVING_WALL_ROTHALPY_ENERGY" not in default_cfg
-    assert not su2.patched(default_cfg)
+    # Stationary cascades stay free of patch-only keys by default.
+    cascade_default = su2.config(_case(), meta, _sim(), gs, warm=False, rotor=None)
+    assert "MOVING_WALL_ROTHALPY_ENERGY" not in cascade_default
+    assert not su2.patched(cascade_default)
+    cascade_opt_in = su2.config(_case(), meta, _sim(moving_wall_rothalpy_energy=True), gs, warm=False, rotor=None)
+    assert "MOVING_WALL_ROTHALPY_ENERGY= YES" in cascade_opt_in
+    assert su2.patched(cascade_opt_in)
 
-    opt_in_cfg = su2.config(_case(), meta, _sim(moving_wall_rothalpy_energy=True), gs, warm=False, rotor=None)
-    assert "MOVING_WALL_ROTHALPY_ENERGY= YES" in opt_in_cfg
-    assert su2.patched(opt_in_cfg)
+    # Rotating passages (rotor and stage) enable patch 0010 by default, with explicit False opt-out.
+    rotor_meta = {"markers": ["inlet", "outlet", "blade", "hub", "shroud", "periodic1", "periodic2"], "pitch_mm": 57.5}
+    rotor = {"blade_count": 36, "origin": np.zeros(3), "axis": np.array([0.0, 0.0, 1.0])}
+    rotor_default = su2.config(_case(rpm=17188.7), rotor_meta, _sim(passage="rotor"), gs, warm=False, rotor=rotor)
+    assert "MOVING_WALL_ROTHALPY_ENERGY= YES" in rotor_default
+    assert su2.patched(rotor_default)
+    rotor_opt_out = su2.config(_case(rpm=17188.7), rotor_meta, _sim(passage="rotor", moving_wall_rothalpy_energy=False), gs,
+                               warm=False, rotor=rotor)
+    assert "MOVING_WALL_ROTHALPY_ENERGY" not in rotor_opt_out
+    assert not su2.patched(rotor_opt_out)
+    assert su2.solve_key("m", rotor_default) != su2.solve_key("m", rotor_opt_out)
+
+    stage_markers = ["inlet", "blade1", "hub1", "shroud1", "periodic1_1", "periodic2_1", "mixout1",
+                     "mixin2", "blade2", "hub2", "shroud2", "periodic1_2", "periodic2_2", "outlet"]
+    stage_master, stage_zones = su2.stage_config(
+        _case(p_out=None, mdot_passage=0.5, rpm=17188.7), {"markers": stage_markers}, _sim(passage="stage"), gs,
+        warm=False, rows=_rows(),
+    )
+    assert "MOVING_WALL_ROTHALPY_ENERGY= YES" in stage_master
+    assert "MOVING_WALL_ROTHALPY_ENERGY= YES" in stage_zones["zone_1.cfg"]
+    assert "MOVING_WALL_ROTHALPY_ENERGY" not in stage_zones["zone_2.cfg"]
+    stage_off, stage_zones_off = su2.stage_config(
+        _case(p_out=None, mdot_passage=0.5, rpm=17188.7), {"markers": stage_markers},
+        _sim(passage="stage", moving_wall_rothalpy_energy=False), gs, warm=False, rows=_rows(),
+    )
+    assert "MOVING_WALL_ROTHALPY_ENERGY" not in stage_off
+    assert all("MOVING_WALL_ROTHALPY_ENERGY" not in cfg for cfg in stage_zones_off.values())
+
     with pytest.raises(ValueError, match="requires the OpenCAD SU2 patch set"):
-        su2.solver_image({"image": "registry.example/su2:stock"}, True, su2.patched(opt_in_cfg))
+        su2.solver_image({"image": "registry.example/su2:stock"}, True, su2.patched(rotor_default))
+    assert su2.solver_image({"image": "registry.example/su2:stock"}, True, su2.patched(rotor_opt_out)) == "registry.example/su2:stock"
+
+    _, cascade_notes = su2.method_metadata(_sim(), "cascade", su2.IMAGE)
+    _, rotor_notes = su2.method_metadata(_sim(passage="rotor"), "rotor", su2.IMAGE)
+    _, rotor_off_notes = su2.method_metadata(_sim(passage="rotor", moving_wall_rothalpy_energy=False), "rotor", su2.IMAGE)
+    assert not any("MOVING_WALL_ROTHALPY_ENERGY" in note for note in cascade_notes)
+    assert any("MOVING_WALL_ROTHALPY_ENERGY= YES" in note for note in rotor_notes)
+    assert not any("MOVING_WALL_ROTHALPY_ENERGY" in note for note in rotor_off_notes)
+    assert "moving_wall_rothalpy_energy" in su2.DOC
 
     with pytest.raises(TypeError, match="moving_wall_rothalpy_energy must be a boolean"):
         su2.config(_case(), meta, _sim(moving_wall_rothalpy_energy="yes"), gs, warm=False, rotor=None)
@@ -2826,7 +2864,7 @@ def test_a_held_rotor_level_carries_from_a_named_coarser_levels_latest_solution_
 
 def test_named_held_checkpoint_at_current_mesh_key_starts_at_pressure_with_fresh_history(tmp_path, monkeypatch):
     pressure = 137000.0
-    image = "example.invalid/su2@sha256:" + "a" * 64
+    image = "example.invalid/cfd-worker-su2@sha256:" + "a" * 64
     archive = tmp_path / "verified-source"
     remote_settings = {"remote": "azure:eastus:Standard_HB368rs_v5", "image": image}
     monkeypatch.delenv("OPENCAD_REMOTE", raising=False)

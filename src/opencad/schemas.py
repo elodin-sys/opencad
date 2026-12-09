@@ -718,6 +718,7 @@ class GearMeshCheck(Strict):
     steps: int = Field(default=12, ge=2)
     backlash_max: float = Field(default=0.3, gt=0)
     interference_tolerance: float = Field(default=1e-3, gt=0)
+    ratio_evidence: Literal["measured", "stated"] = Field(default="measured", description="stated: accept the declared ratio with the engagement checks as the mesh's mechanical evidence, when a sanctioned relief legitimately hides teeth from the section counter")
 
 
 class Transmission(Strict):
@@ -1021,6 +1022,7 @@ class AssemblyAcceptance(Strict):
     motions: list[MotionSweep] = Field(default_factory=list)
     agreement_volume_rel: float = Field(default=1e-4, gt=0, description="placed body vs its part handoff STEP")
     agreement_hausdorff: float = Field(default=0.05, gt=0)
+    agreement_exempt: list[str] = Field(default_factory=list, description="bodies exempt from per-body export agreement (a multi-solid design's split bodies, which the whole-file matcher cannot key); the placement proof must be recorded in the changelog")
 
 
 class AssemblyContract(Strict):

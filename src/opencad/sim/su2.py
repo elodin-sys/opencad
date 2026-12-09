@@ -211,7 +211,11 @@ edge weighted least squares let the blade's wall nodes by the tip and hub fall t
 a solution diverged), entropy_fix (Roe entropy fix, 0.2 for rotor and stage passages, 0.05 for cascades), limiter
 (VAN_ALBADA_EDGE: the node-based Venkatakrishnan limiter made curved-wall cascades first order and mesh-dependent, while on
 Rotor 37 it cooled leading-edge wall nodes to a few kelvin and diverged. VENKATAKRISHNAN and BARTH_JESPERSEN remain available
-by explicit selection), hub_leakage (a net leak into a rotor
+by explicit selection), moving_wall_rothalpy_energy (boolean; defaults to true on rotor and stage passages, false on
+stationary cascades: writes SU2 8.5.0-oc1 patch 0010's MOVING_WALL_ROTHALPY_ENERGY= YES on rotating adiabatic walls,
+eliminating the discarded u_grid . R_mom wall-work source that caused second-order tip-leading-edge dipoles on Stage 35
+and coupling the implicit moving-wall no-slip row; set false only to reproduce stock SU2 8.5.0 or use an unpatched image),
+hub_leakage (a net leak into a rotor
 passage through the gap between the stationary hub upstream and the rotating one, a JSON object in a string: mass_flow_kgs (the whole annulus), gap_mm,
 swirl (its absolute tangential speed over the disk's, 1.0), density_kgm3 (the case's inlet stagnation density), z_mm (the
 upstream end of the rotating hub), row (a stage's row, 1); it enters as a mass-flow inlet on the stationary hub ending at
@@ -1069,6 +1073,11 @@ def method_metadata(
             f"and meridional injection angle {leak.get('radial_angle_deg', 90.0):.6g} deg from the downstream axis"
             + (", through the nominal strip's area (the gap times the passage's hub circumference) at its speed, placed from the "
                "rotating hub upstream on the stationary hub's whole faces" if kind in ("rotor", "stage") else "")
+        )
+    if moving_wall_rothalpy_energy(settings, rotating=kind in ("rotor", "stage")):
+        assumptions.append(
+            "rotating adiabatic heat-flux walls use the rothalpy energy boundary condition "
+            f"(MOVING_WALL_ROTHALPY_ENERGY= YES, SU2 patch set {PATCHSET['name']})"
         )
     mg = {ln.split("=", 1)[0]: ln.split("=", 1)[1].strip() for ln in multigrid_lines(settings)}
     if mg:
@@ -2015,6 +2024,20 @@ def multigrid_lines(s: dict[str, Any]) -> list[str]:
     return [*lines, f"MG_GILES_COARSE_BC= {coarse}"]
 
 
+def moving_wall_rothalpy_energy(s: dict[str, Any], *, rotating: bool) -> bool:
+    """Whether rotating adiabatic heat-flux walls use SU2 patch 0010's rothalpy energy BC.
+
+    Defaults to True on rotating passages (`rotor`, `stage`) and False on stationary cascades
+    so cascade configurations stay free of patch-only keys unless explicitly opted in.
+    """
+    raw = s.get("moving_wall_rothalpy_energy")
+    if raw is None:
+        return rotating
+    if not isinstance(raw, bool):
+        raise TypeError(f"moving_wall_rothalpy_energy must be a boolean, not {raw!r}")
+    return raw
+
+
 def patched(cfg: str) -> bool:
     """Whether a configuration needs PATCHSET's SU2: it writes a key stock 8.5.0 refuses."""
     return any(re.search(r"^" + key + r"\s*=", cfg, re.MULTILINE) for key in PATCH_KEYS)
@@ -2141,9 +2164,7 @@ def config(case: dict[str, Any], meta: dict[str, Any], sim: Any, gs: dict[str, f
     )
     spatial_fourier = outlet_treatment.kind == "giles-fourier"
     giles_average, giles_fourier = outlet_treatment.average_relaxation, outlet_treatment.fourier_relaxation
-    moving_wall_rothalpy = s.get("moving_wall_rothalpy_energy", False)
-    if not isinstance(moving_wall_rothalpy, bool):
-        raise TypeError(f"moving_wall_rothalpy_energy must be a boolean, not {moving_wall_rothalpy!r}")
+    moving_wall_rothalpy = moving_wall_rothalpy_energy(s, rotating=rotor is not None)
     lines = [
         "SOLVER= RANS", f"KIND_TURB_MODEL= {turb}", "MATH_PROBLEM= DIRECT",
         *([f"SST_OPTIONS= {', '.join(sst_options)}"] if sst_options else []),
@@ -2472,6 +2493,8 @@ def stage_config(case: dict[str, Any], meta: dict[str, Any], sim: Any, gs: dict[
     single = config(case, {**meta, "markers": []}, sim, gs, warm=warm, rotor=rows[0], level=level, outlet_rows=rows)
     drop = r"(MARKER_|GRID_MOVEMENT|MOTION_ORIGIN|ROTATION_RATE|MACH_MOTION|RAMP_MOTION|TURBOMACHINERY_KIND|TURBO_PERF_KIND|ITER=|CONV_FIELD|CONV_CAUCHY|SCREEN_OUTPUT|SCREEN_WRT)"
     lines = [ln for ln in single.splitlines() if not re.match(drop, ln)]
+    if not moving_wall_rothalpy_energy(sim.settings, rotating=any(r.get("rotates") for r in rows)):
+        lines = [ln for ln in lines if not ln.startswith("MOVING_WALL_ROTHALPY_ENERGY=")]
     s, n = sim.settings, len(rows)
     zones = [zone_markers(k + 1, n) for k in range(n)]
     present = set(meta["markers"])
@@ -2533,7 +2556,7 @@ def stage_config(case: dict[str, Any], meta: dict[str, Any], sim: Any, gs: dict[
         if row["rotates"]:
             body = ["GRID_MOVEMENT= ROTATING_FRAME", f"MOTION_ORIGIN= {o[0]:.9g} {o[1]:.9g} {o[2]:.9g}",
                     f"ROTATION_RATE= {w[0]:.9g} {w[1]:.9g} {w[2]:.9g}", "MACH_MOTION= 0.35"]
-            if s.get("moving_wall_rothalpy_energy", False):
+            if moving_wall_rothalpy_energy(s, rotating=True):
                 body.append("MOVING_WALL_ROTHALPY_ENERGY= YES")
             if not warm:
                 body += ["RAMP_MOTION_FRAME= YES", f"RAMP_MOTION_FRAME_COEFF= (0.0, 20.0, {int(s.get('ramp_iterations', 1000))})"]
@@ -5167,9 +5190,11 @@ def run(sim: Any, obs: list[Any], geom: Any, cases: dict[str, Any], *, dry_root:
     rt = "remote" if remote_spec else (None if dry_root else runtime.detect())
     if rt is None and not dry_root:
         return unavailable("no container runtime is running (Apple `container system start`, or Docker)")
-    moving_wall_rothalpy = s.get("moving_wall_rothalpy_energy", False)
-    if not isinstance(moving_wall_rothalpy, bool):
-        return failed(f"moving_wall_rothalpy_energy must be a boolean, not {moving_wall_rothalpy!r}")
+    kind = str(s.get("passage", "cascade"))
+    try:
+        moving_wall_rothalpy = moving_wall_rothalpy_energy(s, rotating=kind in ("rotor", "stage"))
+    except TypeError as e:
+        return failed(str(e))
     try:
         image = solver_image(s, bool(remote_spec), bool(multigrid_lines(s)) or moving_wall_rothalpy)
     except ValueError as e:
@@ -5177,7 +5202,6 @@ def run(sim: Any, obs: list[Any], geom: Any, cases: dict[str, Any], *, dry_root:
     if rt not in (None, "remote") and not runtime.has_image(image, rt):
         build = f"--build-arg SU2_VERSION=v8.5.0 --build-arg SU2_PATCHSET={PATCHSET['name']} " if patchset_of(image) else ""
         return unavailable(f"image {image} is not built (`container build --arch arm64 -t {image} {build}docker/su2`)")
-    kind = str(s.get("passage", "cascade"))
     try:
         outlet_treatment = su2_boundary.from_settings(s)
         if outlet_treatment.kind == "giles-mass-flow" and kind not in ("rotor", "stage"):

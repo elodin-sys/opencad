@@ -233,6 +233,10 @@ Mark a placed packaging or clearance proxy with `display: envelope` in `assembly
      the container; CFD ladders on large domains run for hours.
    - for a planned cloud run, include the VM size and usable cores in the draft brief. For an expensive run, plan the
      [short diagnostic](../create-assembly/SKILL.md#cloud-cores-and-short-diagnostics) to run once representative geometry is available.
+   - for compressible turbomachinery (`solver: su2`), confirm the adapter defaults (`8.5.0-oc1` pinned build with
+     `moving_wall_rothalpy_energy: true` by default on `rotor` and `stage` passages) and review the validated operating
+     bounds and mesh/relaxation notes in
+     [turbomachinery-validation-summary.md](../../../docs/turbomachinery-validation-summary.md).
 5. **Revise** when the review asks for changes: write the notes to a markdown file and run
 
    ```bash

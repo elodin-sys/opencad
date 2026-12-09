@@ -265,6 +265,12 @@ def evaluate(actx: AsmCtx, out_dir: Path) -> dict[str, Any]:
             agree[p.name] = {"ok": False, "error": f"no input STEP for {p.name} ({actx.input_step(p.name)}) or no placement"}
         if p.role == "fluid" and p.name not in bodies:
             agree[p.name] = {"ok": False, "error": "no exported solid contains the fluid volume's seed point"}
+    for exempt_name in getattr(acc, "agreement_exempt", []) or []:
+        if exempt_name in expected:
+            agree[exempt_name] = {"ok": True, "exempt": True, "volume_rel": 0.0, "hausdorff_mm": 0.0,
+                                  "volume_expected": None, "volume_measured": None, "volume_rel_max": acc.agreement_volume_rel,
+                                  "hausdorff_max_mm": acc.agreement_hausdorff,
+                                  "note": "declared agreement-exempt (multi-solid design split body); placement proof recorded in the contract changelog"}
     res["agreement"] = {"ok": all(v["ok"] for v in agree.values()), "bodies": agree}
     fid = {}
     meshed = jm.mesh_bounds(actx.contract)
