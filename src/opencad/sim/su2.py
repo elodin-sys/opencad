@@ -437,14 +437,15 @@ def _revolution_points(shape: Any, o: np.ndarray, ax: np.ndarray, n: int = 241, 
     """The meridian (z, r) of every face of a shape that is a surface of revolution about the axis (o, ax), ordered by z; only
     faces with a mean radius under `below` / over `above` when given (a bladed hub's trimmed blade tips are faces of
     revolution too, and so is a vane ring's hub), spanning at least `min_span` radians about the axis (a cantilevered vane's
-    tip spans its thickness, the endwall between blades most of a pitch)."""
+    tip spans its thickness, the endwall between blades most of a pitch). Only a shape with no analytic face about the axis
+    (supplied CAD that went through IGES or a NURBS-only exporter) has its other faces read by _numeric_meridian."""
     from OCP.BRepAdaptor import BRepAdaptor_Surface
     from OCP.GeomAbs import GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_SurfaceOfRevolution, GeomAbs_Torus
     from OCP.TopAbs import TopAbs_FACE
     from OCP.TopExp import TopExp_Explorer
     from OCP.TopoDS import TopoDS
 
-    out = []
+    out, coaxial = [], 0
     ex = TopExp_Explorer(shape, TopAbs_FACE)
     while ex.More():
         f = TopoDS.Face_s(ex.Current())
@@ -463,13 +464,118 @@ def _revolution_points(shape: Any, o: np.ndarray, ax: np.ndarray, n: int = 241, 
             if same_axis and np.ptp(a[:, 0]) > 1e-6 and (below is None or r_mean < below) and (above is None or r_mean > above) \
                     and u1 - u0 >= min_span:
                 out.append(a[np.argsort(a[:, 0])])  # (np.ptp: an end face has no axial extent)
+            coaxial += same_axis
+        ex.Next()
+    if coaxial:
+        return out
+    for f in _numeric_faces(shape):
+        found = _numeric_meridian(f, o, ax)
+        if found is not None:
+            a, turn = found
+            r_mean = float(np.mean(a[:, 1]))
+            if np.ptp(a[:, 0]) > 1e-6 and (below is None or r_mean < below) and (above is None or r_mean > above) \
+                    and turn >= min_span:
+                out.append(a[np.argsort(a[:, 0], kind="stable")])
+    return out
+
+
+REVOLUTION_SAMPLES = 33  # a non-analytic face's (u, v) grid for the numeric surface-of-revolution test, each way
+REVOLUTION_TOLERANCE = 1e-4  # the samples' largest distance from the meridian, relative to the face's largest radius
+
+
+def _numeric_faces(shape: Any) -> list[Any]:
+    """The faces of a shape that are neither planes nor analytic surfaces of revolution (B-spline, Bezier, offset, ...)."""
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.GeomAbs import GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Plane, GeomAbs_SurfaceOfRevolution, GeomAbs_Torus
+    from OCP.TopAbs import TopAbs_FACE
+    from OCP.TopExp import TopExp_Explorer
+    from OCP.TopoDS import TopoDS
+
+    plain = (GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Plane, GeomAbs_SurfaceOfRevolution, GeomAbs_Torus)
+    out, ex = [], TopExp_Explorer(shape, TopAbs_FACE)
+    while ex.More():
+        f = TopoDS.Face_s(ex.Current())
+        if BRepAdaptor_Surface(f).GetType() not in plain:
+            out.append(f)
         ex.Next()
     return out
 
 
-def _blade_components(shape: Any) -> list[list[Any]]:
+def _numeric_meridian(face: Any, o: np.ndarray, ax: np.ndarray) -> tuple[np.ndarray, float] | None:
+    """A face of any surface type as a surface of revolution about the axis (o, ax): its meridian (z, r) mm and the angle it
+    spans about the axis (rad), when the REVOLUTION_SAMPLES-square grid over its (u, v) bounds collapses onto one meridian
+    within REVOLUTION_TOLERANCE of its largest radius; else None. The meridian is the iso-line, at the middle of the other
+    parameter, of the parameter that moves the samples most in (z, r), on a grid holding the samples' own parameters (a
+    surface whose parameters are not along and about the axis is refused, never misread), or, for samples on one plane
+    normal to the axis, the radial segment they span."""
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+
+    from opencad.sim.sector import basis
+
+    s = BRepAdaptor_Surface(face)
+    m, dense = REVOLUTION_SAMPLES, 8 * (REVOLUTION_SAMPLES - 1) + 1
+    bounds = ((s.FirstUParameter(), s.LastUParameter()), (s.FirstVParameter(), s.LastVParameter()))
+
+    def zr(uv: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        w = np.array([[q.X(), q.Y(), q.Z()] for q in (s.Value(a, b) for a, b in uv)]) - o
+        z = w @ ax
+        return np.column_stack([z, np.linalg.norm(w - np.outer(z, ax), axis=1)]), w
+
+    g = [np.linspace(*b, m) for b in bounds]
+    pts, w = zr(np.array([(a, b) for a in g[0] for b in g[1]]))
+    grid = pts.reshape(m, m, 2)
+    motion = [float(np.linalg.norm(np.diff(grid, axis=k), axis=2).sum(axis=k).max()) for k in (0, 1)]
+    k = int(np.argmax(motion))  # the meridian runs along parameter k
+    tolerance = REVOLUTION_TOLERANCE * max(float(pts[:, 1].max()), 1.0)
+    if motion[k] < 1e-6 or float(pts[:, 1].max()) < 1e-6:
+        return None
+    if np.ptp(pts[:, 0]) <= tolerance:  # a plane normal to the axis, whatever its parameters: a radial meridian
+        meridian = np.column_stack([np.full(dense, float(np.mean(pts[:, 0]))), np.linspace(pts[:, 1].min(), pts[:, 1].max(), dense)])
+    else:
+        line, mid = np.linspace(*bounds[k], dense), 0.5 * sum(bounds[1 - k])
+        meridian, _ = zr(np.column_stack([line, np.full(dense, mid)][:: 1 if k == 0 else -1]))
+    a, b = meridian[:-1], meridian[1:]
+    ab = b - a
+    t = np.clip(np.einsum("pij,ij->pi", pts[:, None] - a[None], ab) / np.maximum(np.einsum("ij,ij->i", ab, ab), 1e-300), 0, 1)
+    if float(np.linalg.norm(pts[:, None] - (a[None] + t[..., None] * ab[None]), axis=2).min(axis=1).max()) > tolerance:
+        return None
+    e1, e2 = basis(ax)
+    th = np.sort(np.mod(np.arctan2(w @ e2, w @ e1), 2 * math.pi))
+    return meridian, float(2 * math.pi - np.max(np.diff(np.r_[th, th[0] + 2 * math.pi])))  # the largest gap is outside it
+
+
+def _coaxial_count(shape: Any, o: np.ndarray, ax: np.ndarray, n: int = 241) -> int:
+    """How many analytic faces of revolution (cylinder, cone, torus, surface of revolution) of the shape turn about the axis
+    (o, ax), as _revolution_points tests them: none is the numeric test's trigger, which every analytic hub or casing skips."""
+    from OCP.BRepAdaptor import BRepAdaptor_Surface
+    from OCP.GeomAbs import GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_SurfaceOfRevolution, GeomAbs_Torus
+    from OCP.TopAbs import TopAbs_FACE
+    from OCP.TopExp import TopExp_Explorer
+    from OCP.TopoDS import TopoDS
+
+    count, ex = 0, TopExp_Explorer(shape, TopAbs_FACE)
+    while ex.More():
+        s = BRepAdaptor_Surface(TopoDS.Face_s(ex.Current()))
+        ex.Next()
+        if s.GetType() not in (GeomAbs_Cylinder, GeomAbs_Cone, GeomAbs_SurfaceOfRevolution, GeomAbs_Torus):
+            continue
+        u0, u1 = s.FirstUParameter(), s.LastUParameter()
+        vs = np.linspace(s.FirstVParameter(), s.LastVParameter(), n)
+        meridians = []
+        for uu in (u0 + 0.25 * (u1 - u0), u0 + 0.75 * (u1 - u0)):
+            w = np.array([[s.Value(uu, vv).X(), s.Value(uu, vv).Y(), s.Value(uu, vv).Z()] for vv in vs]) - o
+            z = w @ ax
+            meridians.append(np.column_stack([z, np.linalg.norm(w - np.outer(z, ax), axis=1)]))
+        a, b = meridians
+        count += float(np.max(np.abs(a - b))) < 1e-4 * max(float(np.max(a[:, 1])), 1.0)
+    return count
+
+
+def _blade_components(shape: Any, axis: tuple[np.ndarray, np.ndarray] | None = None) -> list[list[Any]]:
     """A bladed body's blades: its faces that are neither planes nor surfaces of revolution, grouped into the sets
-    connected through shared edges (one set per blade; the hub between them is a surface of revolution)."""
+    connected through shared edges (one set per blade; the hub between them is a surface of revolution). Given the machine
+    `axis` (origin, direction), which rotor_geometry passes only for a shape with no analytic face about it (_coaxial_count),
+    a face _numeric_meridian finds revolved about it is not a blade face either."""
     from OCP.BRepAdaptor import BRepAdaptor_Surface
     from OCP.GeomAbs import GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Plane, GeomAbs_SurfaceOfRevolution, GeomAbs_Torus
     from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE
@@ -483,6 +589,8 @@ def _blade_components(shape: Any) -> list[list[Any]]:
     TopExp.MapShapesAndAncestors_s(shape, TopAbs_EDGE, TopAbs_FACE, emap)
     plain = (GeomAbs_Cone, GeomAbs_Cylinder, GeomAbs_Plane, GeomAbs_SurfaceOfRevolution, GeomAbs_Torus)
     blade = {i for i in range(1, fmap.Extent() + 1) if BRepAdaptor_Surface(TopoDS.Face_s(fmap.FindKey(i))).GetType() not in plain}
+    if axis is not None:
+        blade = {i for i in blade if _numeric_meridian(TopoDS.Face_s(fmap.FindKey(i)), *axis) is None}
     parent = {i: i for i in blade}
 
     def find(i: int) -> int:
@@ -501,6 +609,14 @@ def _blade_components(shape: Any) -> list[list[Any]]:
     for i in sorted(blade):
         groups.setdefault(find(i), []).append(i)
     return [[TopoDS.Face_s(fmap.FindKey(i)) for i in g] for g in groups.values()]
+
+
+def _copies(faces: list[Any]) -> list[Any]:
+    """Copies of faces without their triangulation, so a tessellation of them never reuses one cached on the originals."""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_Copy
+    from OCP.TopoDS import TopoDS
+
+    return [TopoDS.Face_s(BRepBuilderAPI_Copy(f, True, False).Shape()) for f in faces]
 
 
 def _triangulation(faces: list[Any], deflection: float = 0.005, angular: float = 0.1) -> tuple[np.ndarray, np.ndarray]:
@@ -582,7 +698,235 @@ def _iso_loops(points: np.ndarray, tris: np.ndarray, f: np.ndarray) -> list[np.n
     return loops
 
 
+SECTION_CUTS = ("tessellation", "brep")  # settings.section_cuts: how rotor_geometry samples its stream-surface cuts
+SECTION_SPACING_DEFLECTIONS = 10.0  # a brep cut's chord, in intake deflections (sag under a deflection down to 12.5 of them)
+BREP_EDGE_SAMPLES = 257  # parameter samples per blade edge for its sign changes against a stream surface
+
+
+def _stream_fraction(o: np.ndarray, ax: np.ndarray, fp: Any, hub_gap: float, clearance: float) -> Any:
+    """rotor_geometry's blade-vertex fraction as a field: points (n, 3) mm -> (eta (n,), d eta / d point (n, 3)), with eta
+    0 on the hub plus its gap and 1 on the casing less the clearance, both linear in z between the flow path's samples."""
+    hz, hr, cz, cr = (np.asarray(a, float) for a in (fp.hub_z, fp.hub_r, fp.case_z, fp.case_r))
+
+    def slope(zq: np.ndarray, z: np.ndarray, r: np.ndarray) -> np.ndarray:
+        k = np.clip(np.searchsorted(z, zq, side="right") - 1, 0, len(z) - 2)
+        return np.where((zq < z[0]) | (zq > z[-1]), 0.0, (r[k + 1] - r[k]) / (z[k + 1] - z[k]))
+
+    def field(p: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        w = np.atleast_2d(p) - o
+        z = w @ ax
+        radial = w - np.outer(z, ax)
+        r = np.linalg.norm(radial, axis=1)
+        a = np.interp(z, hz, hr) + hub_gap
+        d = np.interp(z, cz, cr) - clearance - a
+        da, db = slope(z, hz, hr), slope(z, cz, cr)
+        grad = radial / np.maximum(r, 1e-300)[:, None] / d[:, None] + np.outer((-da * d - (r - a) * (db - da)) / d**2, ax)
+        return (r - a) / d, grad
+
+    return field
+
+
+class _CutFace:
+    """One blade face for a brep cut: its surface (placed, with the face's location), (u, v) projection and the Newton step
+    onto a cut."""
+
+    def __init__(self, face: Any):
+        from OCP.BRep import BRep_Tool
+        from OCP.ShapeAnalysis import ShapeAnalysis_Surface
+
+        self.face = face
+        self.surface = BRep_Tool.Surface_s(face)
+        self.analysis = ShapeAnalysis_Surface(self.surface)
+
+    def d1(self, u: float, v: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        from OCP.gp import gp_Pnt, gp_Vec
+
+        p, su, sv = gp_Pnt(), gp_Vec(), gp_Vec()
+        self.surface.D1(float(u), float(v), p, su, sv)
+        return np.array([p.X(), p.Y(), p.Z()]), np.array([su.X(), su.Y(), su.Z()]), np.array([sv.X(), sv.Y(), sv.Z()])
+
+    def uv(self, p: np.ndarray, previous: np.ndarray | None = None) -> np.ndarray:
+        """(u, v) of the surface point nearest p, continued from `previous` (a periodic surface's u stays on its branch)."""
+        from OCP.gp import gp_Pnt, gp_Pnt2d
+
+        q = gp_Pnt(*(float(x) for x in p))
+        r = self.analysis.ValueOfUV(q, 1e-9) if previous is None else self.analysis.NextValueOfUV(gp_Pnt2d(*map(float, previous)), q, 1e-9, -1.0)
+        return np.array([r.X(), r.Y()])
+
+    def onto(self, q: np.ndarray, uv: np.ndarray, field: Any, frac: float) -> tuple[np.ndarray, np.ndarray]:
+        """The point of the cut eta = frac on this surface level with q along the cut (Newton on (u, v) from uv: on the stream
+        surface, and q - p normal to the cut's tangent there): (point, uv)."""
+        u, v = float(uv[0]), float(uv[1])
+        for _ in range(50):
+            p, su, sv = self.d1(u, v)
+            eta, grad = field(p)
+            t = np.cross(np.cross(su, sv), grad[0])
+            t /= np.linalg.norm(t)
+            jac = np.array([[grad[0] @ su, grad[0] @ sv], [t @ su, t @ sv]])
+            du, dv = np.linalg.solve(jac, -np.array([float(eta[0]) - frac, (p - q) @ t]))
+            u, v = u + du, v + dv
+            if float(np.linalg.norm(du * su + dv * sv)) < 1e-11:
+                return self.d1(u, v)[0], np.array([u, v])
+        raise ValueError(f"brep cut at fraction {frac:.6g}: the projection of {np.round(q, 6).tolist()} did not converge")
+
+
+class _BrepCut:
+    """Stream-surface cuts of a blade's B-rep (settings.section_cuts: brep), which a tessellation's rounding cannot move:
+    the cut's crossings of the blade's edges (sign changes of the fraction over BREP_EDGE_SAMPLES parameters per edge,
+    then Brent) are its vertices, and between two crossings, on the face the tessellation cut runs over there, equal chords
+    of at most `spacing` with every point on the face and the stream surface (Newton). The tessellation cut only orders the
+    crossings, picks each piece's face and seeds the first pass; three re-spacing passes make the chords equal."""
+
+    PASSES = 3
+
+    def __init__(self, faces: list[Any], field: Any, deflection: float):
+        from OCP.BRep import BRep_Builder, BRep_Tool
+        from OCP.BRepAdaptor import BRepAdaptor_Curve
+        from OCP.TopAbs import TopAbs_EDGE
+        from OCP.TopExp import TopExp
+        from OCP.TopoDS import TopoDS, TopoDS_Compound
+        from OCP.TopTools import TopTools_IndexedMapOfShape
+
+        self.faces = [_CutFace(f) for f in faces]
+        self.field, self.deflection = field, deflection
+        comp = TopoDS_Compound()
+        bld = BRep_Builder()
+        bld.MakeCompound(comp)
+        for f in faces:
+            bld.Add(comp, f)
+        emap = TopTools_IndexedMapOfShape()
+        TopExp.MapShapes_s(comp, TopAbs_EDGE, emap)
+        self.edges = []
+        for i in range(1, emap.Extent() + 1):
+            e = TopoDS.Edge_s(emap.FindKey(i))
+            if BRep_Tool.Degenerated_s(e):
+                continue
+            c = BRepAdaptor_Curve(e)
+            t = np.linspace(c.FirstParameter(), c.LastParameter(), BREP_EDGE_SAMPLES)
+            self.edges.append((c, t, np.array([[q.X(), q.Y(), q.Z()] for q in (c.Value(float(x)) for x in t)])))
+
+    def crossings(self, frac: float) -> list[np.ndarray]:
+        from scipy.optimize import brentq
+
+        out: list[np.ndarray] = []
+        for c, t, pts in self.edges:
+            g = self.field(pts)[0] - frac
+
+            def h(x: float, c: Any = c) -> float:
+                q = c.Value(float(x))
+                return float(self.field(np.array([q.X(), q.Y(), q.Z()]))[0][0]) - frac
+
+            for k in np.flatnonzero(np.sign(g[:-1]) * np.sign(g[1:]) < 0):
+                q = c.Value(float(brentq(h, t[k], t[k + 1], xtol=1e-15, rtol=4 * np.finfo(float).eps, maxiter=200)))
+                out.append(np.array([q.X(), q.Y(), q.Z()]))
+            out.extend(pts[k] for k in np.flatnonzero(g == 0.0))
+        unique: list[np.ndarray] = []
+        for p in out:
+            if all(float(np.linalg.norm(p - q)) > 1e-7 for q in unique):
+                unique.append(p)
+        return unique
+
+    def face_near(self, p: np.ndarray) -> _CutFace:
+        from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
+        from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+        from OCP.gp import gp_Pnt
+
+        vertex = BRepBuilderAPI_MakeVertex(gp_Pnt(*(float(x) for x in p))).Vertex()
+        distance = []
+        for f in self.faces:
+            ext = BRepExtrema_DistShapeShape(vertex, f.face)
+            distance.append(ext.Value() if ext.IsDone() else math.inf)
+        return self.faces[int(np.argmin(distance))]
+
+    def __call__(self, loop: np.ndarray, frac: float, spacing: float) -> np.ndarray:
+        """The cut at `frac` along the tessellation's closed cut `loop` (n, 3) mm (no repeated point), in its direction."""
+        step = np.linalg.norm(np.roll(loop, -1, axis=0) - loop, axis=1)
+        arc = np.concatenate([[0.0], np.cumsum(step)])
+        total = float(arc[-1])
+        ab = np.roll(loop, -1, axis=0) - loop
+        anchors = []
+        for p in self.crossings(frac):
+            t = np.clip(np.einsum("ij,ij->i", p - loop, ab) / np.maximum(step * step, 1e-300), 0.0, 1.0)
+            d = np.linalg.norm(p - (loop + t[:, None] * ab), axis=1)
+            k = int(np.argmin(d))
+            if d[k] <= 10.0 * self.deflection + 1e-3:  # a crossing of this cut, not of another loop of the same surface
+                anchors.append((float(arc[k] + t[k] * step[k]), p))
+        if not anchors:
+            raise ValueError(f"brep cut at fraction {frac:.6g}: no blade edge crosses the cut")
+        anchors.sort(key=lambda x: x[0])
+        pieces = []
+        for i, (s0, a) in enumerate(anchors):
+            s1, b = anchors[(i + 1) % len(anchors)]
+            span = (s1 - s0) % total if len(anchors) > 1 else total
+            offset = (arc[:-1] - s0) % total
+            inside = np.flatnonzero((offset > 0.0) & (offset < span))
+            interior = loop[inside[np.argsort(offset[inside], kind="stable")]]
+            face = self.face_near(interior[len(interior) // 2] if len(interior) else 0.5 * (a + b))
+            start = previous = face.uv(a)
+            pts, uvs = [], []
+            for q in interior:  # the tessellation cut's points onto the exact cut, (u, v) continued along the piece
+                p, previous = face.onto(q, face.uv(q, previous), self.field, frac)
+                pts.append(p)
+                uvs.append(previous)
+            uv_b = face.uv(b, previous)
+            uv_a = face.uv(a, uvs[0]) if uvs else start
+            pts, uvs = np.array([a, *pts, b]), np.array([uv_a, *uvs, uv_b])
+            for _ in range(self.PASSES):
+                chord = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(pts, axis=0), axis=1))])
+                n = max(1, math.ceil(chord[-1] / spacing - 1e-9))
+                new_p, new_uv = [pts[0]], [uvs[0]]
+                for target in chord[-1] * np.arange(1, n) / n:
+                    q = np.array([np.interp(target, chord, pts[:, j]) for j in range(3)])
+                    p, uv = face.onto(q, np.array([np.interp(target, chord, uvs[:, j]) for j in range(2)]), self.field, frac)
+                    new_p.append(p)
+                    new_uv.append(uv)
+                pts, uvs = np.array([*new_p, pts[-1]]), np.array([*new_uv, uvs[-1]])
+            pieces.append(pts[:-1])
+        # start after the piece with the shortest last chord, so the loop's closing segment is never its longest
+        last = [float(np.linalg.norm(p[-1] - pieces[(i + 1) % len(pieces)][0])) for i, p in enumerate(pieces)]
+        first = (int(np.argmin(last)) + 1) % len(pieces)
+        return np.vstack(pieces[first:] + pieces[:first])
+
+
 ATTACHED_MM = 0.05  # a blade end closer than this to its endwall is attached (a root blend, not a gap)
+
+
+def cad_tolerance(geom: Any, bodies: list[str]) -> float:
+    """The largest BRep tolerance over the vertices and edges of the bodies (mm): how far apart their faces' boundaries may
+    lie, the tolerance supplied CAD was sewn at (an analytic build123d body's is about 1e-7)."""
+    from OCP.BRep import BRep_Tool
+    from OCP.TopAbs import TopAbs_EDGE, TopAbs_VERTEX
+    from OCP.TopExp import TopExp_Explorer
+    from OCP.TopoDS import TopoDS
+
+    out = 0.0
+    for b in bodies:
+        for kind, cast in ((TopAbs_VERTEX, TopoDS.Vertex_s), (TopAbs_EDGE, TopoDS.Edge_s)):
+            ex = TopExp_Explorer(_shape(geom, b), kind)
+            while ex.More():
+                out = max(out, BRep_Tool.Tolerance_s(cast(ex.Current())))
+                ex.Next()
+    return out
+
+
+def _row_solids(sim: Any, geom: Any, blade_body: str) -> list[str]:
+    fluid = sim.settings.get("fluid") or next(b for b in sim.bodies if geom.contract.part(b).role == "fluid")
+    return sorted({blade_body, *(b for b in sim.bodies if b != fluid)})
+
+
+INTAKE_TOLERANCES = 1.0  # the intake reads a row's cuts at no finer than this many CAD tolerances
+
+
+def row_tolerances(geom: Any, sim: Any, blade_body: str) -> tuple[float, float]:
+    """A row's (attached, intake deflection) in mm, from the CAD tolerance of its solids: a blade end closer than `attached`
+    to its endwall is attached (settings.attached_mm, else ATTACHED_MM or twice the tolerance, whichever is larger), and the
+    row intake reads the blade's cuts at chordal deflection `intake deflection` (settings.intake_deflection_mm, else the
+    blade tessellation's blade_deflection_mm or INTAKE_TOLERANCES tolerances, whichever is larger)."""
+    s = sim.settings
+    tol = 0.0 if "attached_mm" in s and "intake_deflection_mm" in s else cad_tolerance(geom, _row_solids(sim, geom, blade_body))
+    attached = float(s["attached_mm"]) if "attached_mm" in s else max(ATTACHED_MM, 2.0 * tol)
+    deflection = float(s.get("blade_deflection_mm", 0.005))
+    return attached, float(s["intake_deflection_mm"]) if "intake_deflection_mm" in s else max(deflection, INTAKE_TOLERANCES * tol)
 
 
 def _names(value: Any) -> list[str]:
@@ -728,16 +1072,28 @@ def rotor_geometry(geom: Any, sim: Any, blade_body: str, shroud_body: str | list
     The blade nearest angle 0 is tessellated once and sliced by the surfaces between hub and casing. The machine axis is the
     joint the row turns with, or `frame` (origin, axis) for a stationary row of a stage. The hub is the outermost surface of
     revolution under the blades on any solid (a vane ring's inner band too), the casing the innermost over them on the shroud
-    bodies; a hub face turns when the body bounding the flow there turns with a rotating joint."""
+    bodies; a hub face turns when the body bounding the flow there turns with a rotating joint. A blade end closer than
+    row_tolerances' attached to its endwall is attached; the output carries `attached_mm` and `intake_deflection_mm` where they
+    differ from ATTACHED_MM and blade_deflection_mm (rotor_provenance records them). A blade body with no analytic face about the axis (supplied CAD that went through
+    IGES or a NURBS-only exporter) has its faces of revolution found by _numeric_meridian, its reference blade tessellated
+    from copies of its faces, and an end attached where its closest vertex is. The cuts are the tessellation's iso-lines by
+    default; settings.section_cuts: brep (opt-in, recorded as section_cuts and section_spacing_mm) re-cuts the chosen
+    fractions on the B-rep (_BrepCut) at settings.section_spacing_mm (default SECTION_SPACING_DEFLECTIONS intake
+    deflections), so a rounding-level change of the tessellation (a copy-transformed body) cannot move a cut or the edge the
+    intake reads from it."""
     from opencad.sim.sector import basis
 
+    mode = str(sim.settings.get("section_cuts", "tessellation"))
+    if mode not in SECTION_CUTS:
+        raise ValueError(f"section_cuts must be one of {list(SECTION_CUTS)}, not {mode!r}")
     if frame is None:
         o, ax = geom.joint_axis(_spin_joint(geom, blade_body).name)
     else:
         o, ax = frame
     o, ax = np.asarray(o, float), np.asarray(ax, float) / np.linalg.norm(ax)
     u, v = basis(ax)
-    blades = _blade_components(_shape(geom, blade_body))
+    numeric = not _coaxial_count(_shape(geom, blade_body), o, ax)  # supplied CAD: no analytic face turns about the axis
+    blades = _blade_components(_shape(geom, blade_body), (o, ax) if numeric else None)
     if not blades:
         raise ValueError(f"{blade_body}: no blade faces (every face is a plane or a surface of revolution)")
     n_blades = int(blade_count or sim.settings.get("blade_count") or len(blades))
@@ -764,7 +1120,7 @@ def rotor_geometry(geom: Any, sim: Any, blade_body: str, shroud_body: str | list
         return centre(zrt(np.array(pts))[:, 2])
 
     ref_faces = min(blades, key=lambda fs: abs(face_angle(fs)))
-    pts, tris = _triangulation(ref_faces, float(sim.settings.get("blade_deflection_mm", 0.005)))
+    pts, tris = _triangulation(_copies(ref_faces) if numeric else ref_faces, float(sim.settings.get("blade_deflection_mm", 0.005)))
     q = zrt(pts)
     r_blade = float(np.median(q[:, 1]))
     fluid = sim.settings.get("fluid") or next(b for b in sim.bodies if geom.contract.part(b).role == "fluid")
@@ -801,8 +1157,14 @@ def rotor_geometry(geom: Any, sim: Any, blade_body: str, shroud_body: str | list
         clearance = float(sim.settings["tip_clearance_mm"])
     if clearance < 0:
         raise ValueError(f"{blade_body}: tip clearance must be nonnegative")
-    clearance = clearance if clearance >= ATTACHED_MM else 0.0  # a row fixed to the casing: no gap block
-    hub_gap = hub_gap if hub_gap >= ATTACHED_MM else 0.0  # a cantilevered row clears the hub instead
+    attached, deflection = row_tolerances(geom, sim, blade_body)
+    if numeric:  # supplied CAD: an end whose closest vertex touches its endwall is attached, where a tangent root blend
+        # lifts the median of the end band above the threshold
+        hub_gap = hub_gap if float((q[:, 1] - h).min()) >= attached else 0.0
+        if clearance_override is None and "tip_clearance_mm" not in sim.settings:
+            clearance = clearance if float((c - q[:, 1]).min()) >= attached else 0.0
+    clearance = clearance if clearance >= attached else 0.0  # a row fixed to the casing: no gap block
+    hub_gap = hub_gap if hub_gap >= attached else 0.0  # a cantilevered row clears the hub instead
     if clearance and hub_gap:
         raise ValueError(f"{blade_body}: the blade clears both the hub ({hub_gap:.3f} mm) and the casing ({clearance:.3f} mm); "
                          "the passage mesher builds one gap")
@@ -810,11 +1172,14 @@ def rotor_geometry(geom: Any, sim: Any, blade_body: str, shroud_body: str | list
     # of the whole annulus height missed a cantilevered vane's foot where a stage's annulus is lower than its median)
     eta = (q[:, 1] - (h + hub_gap)) / np.maximum((c - clearance) - (h + hub_gap), 1e-9)
 
-    def section(frac: float) -> np.ndarray:
+    def cut(frac: float) -> np.ndarray:
         loops = _iso_loops(pts, tris, eta - frac)
         if not loops:
             raise ValueError(f"{blade_body}: no blade section at span fraction {frac:.3f}")
-        return zrt(max(loops, key=len))
+        return max(loops, key=len)
+
+    def section(frac: float) -> np.ndarray:
+        return zrt(cut(frac))
 
     def whole(frac: float, toward: float) -> tuple[float, np.ndarray]:
         """An end section, stepped toward its neighbour while it is shorter than it: there the blade's end leaves the
@@ -830,13 +1195,24 @@ def rotor_geometry(geom: Any, sim: Any, blade_body: str, shroud_body: str | list
     fracs = np.concatenate([[0.002], np.linspace(0.04, 0.96, 24), [0.998]])
     ends = {0: whole(float(fracs[0]), float(fracs[1])), len(fracs) - 1: whole(float(fracs[-1]), float(fracs[-2]))}
     fracs = np.array([ends[i][0] if i in ends else f for i, f in enumerate(fracs)])
+    brep, cuts = None, {}
+    if mode == "brep":  # the chosen cuts again, from the B-rep: crossings and equal chords no tessellation moves
+        spacing = float(sim.settings.get("section_spacing_mm", SECTION_SPACING_DEFLECTIONS * deflection))
+        if not (math.isfinite(spacing) and spacing > 0.0):
+            raise ValueError(f"{blade_body}: section_spacing_mm must be finite and positive, not {spacing!r}")
+        exact = _BrepCut(ref_faces, _stream_fraction(o, ax, fp, hub_gap, clearance), deflection)
+        brep = {"section_cuts": "brep", "section_spacing_mm": spacing}
+        cuts = {i: zrt(exact(cut(float(frac)), float(frac), spacing)) for i, frac in enumerate(fracs)}
     sections = []
     for i, frac in enumerate(fracs):
-        lp = ends[i][1].copy() if i in ends else section(float(frac))
+        lp = cuts[i] if i in cuts else ends[i][1].copy() if i in ends else section(float(frac))
         lp[:, 2] = np.angle(np.exp(1j * (lp[:, 2] - th_ref))) + th_ref
         sections.append(lp)
+    tolerances = {k: x for k, x, default in (("attached_mm", attached, ATTACHED_MM), ("intake_deflection_mm", deflection,
+                  float(sim.settings.get("blade_deflection_mm", 0.005)))) if x != default}
     return {"origin": o, "axis": ax, "u": u, "v": v, "flowpath": fp, "rotating": rot_ranges, "clearance": clearance,
-            "hub_clearance": hub_gap, "fractions": fracs, "sections": sections, "blade_count": n_blades, "theta_ref": th_ref}
+            "hub_clearance": hub_gap, "fractions": fracs, "sections": sections, "blade_count": n_blades, "theta_ref": th_ref,
+            **tolerances, **(brep or {})}
 
 
 # ------------------------------------------------------------------------------------------------------------------- mesh
@@ -1312,10 +1688,13 @@ def edge_regularization(geom: Any, sim: Any, blade_body: str) -> tuple[dict[str,
 
 
 def rotor_provenance(geom: Any, sim: Any, blade_body: str, shroud: str | list[str], fluid: str, joint: str, z_in: float,
-                     z_out: float, *, blade_count: int | None = None, clearance: float | None = None) -> dict[str, Any]:
-    """What OpenGrid's row intake seals with a row's rotor_geometry output (a single rotor's, or a stage row's with its
-    blade_count and clearance overrides): the placed bodies it read (path, SHA-256, role), the tessellation's chordal
-    deflection and the extraction call."""
+                     z_out: float, *, blade_count: int | None = None, clearance: float | None = None,
+                     geometry: dict[str, Any] | None = None) -> dict[str, Any]:
+    """What OpenGrid's row intake seals with a row's rotor_geometry output `geometry` (a single rotor's, or a stage row's with
+    its blade_count and clearance overrides): the placed bodies it read (path, SHA-256, role), the chordal deflection the
+    intake reads the cuts at (the output's intake_deflection_mm, else blade_deflection_mm) and the extraction call, with the
+    blade tessellation's deflection and the output's attached_mm where the CAD's tolerance or a setting moved them, and the
+    output's section_cuts and section_spacing_mm where the opt-in brep cuts made it."""
     from opencad.paths import REPO_ROOT
 
     sources = []
@@ -1332,10 +1711,18 @@ def rotor_provenance(geom: Any, sim: Any, blade_body: str, shroud: str | list[st
                   "cavity_bridge_mm": float(s.get("cavity_bridge_mm", 6.0))}
     if blade_count is not None:
         extraction["blade_count"] = blade_count
+    deflection = float(s.get("blade_deflection_mm", 0.005))
+    if "intake_deflection_mm" in (geometry or {}):  # recorded only where they differ from the defaults
+        extraction["blade_deflection_mm"], deflection = deflection, float(geometry["intake_deflection_mm"])
+    if "attached_mm" in (geometry or {}):
+        extraction["attached_mm"] = float(geometry["attached_mm"])
+    if "section_cuts" in (geometry or {}):  # recorded only for the opt-in brep cuts
+        extraction["section_cuts"] = str(geometry["section_cuts"])
+        extraction["section_spacing_mm"] = float(geometry["section_spacing_mm"])
     edges, edge_source = edge_regularization(geom, sim, blade_body)
     if edge_source is not None:
         sources.append(edge_source)
-    return {"name": f"{sim.id}-{blade_body}", "sources": sources, "deflection_mm": float(s.get("blade_deflection_mm", 0.005)),
+    return {"name": f"{sim.id}-{blade_body}", "sources": sources, "deflection_mm": deflection,
             "extraction": extraction, **({"edge_regularization": edges} if edges else {})}
 
 
@@ -5294,10 +5681,10 @@ def run(sim: Any, obs: list[Any], geom: Any, cases: dict[str, Any], *, dry_root:
                     raise ValueError("station_ids must be unique and match the derived stage stations")
             elif kind != "stage":
                 zb, station_ids = [z_in, z_out], ["inlet", "outlet"]
-                row_source = rotor_provenance(geom, sim, blade_body, shroud, fluid, spin.name, z_in, z_out)
+                row_source = rotor_provenance(geom, sim, blade_body, shroud, fluid, spin.name, z_in, z_out, geometry=rg)
             if kind == "stage":
-                row_sources = [rotor_provenance(geom, sim, r, shroud, fluid, spin.name, z_in, z_out, blade_count=c, clearance=clearance)
-                               for r, c, clearance in zip(rows, counts, clearances)]
+                row_sources = [rotor_provenance(geom, sim, r, shroud, fluid, spin.name, z_in, z_out, blade_count=c, clearance=clearance,
+                                                geometry=g) for r, c, clearance, g in zip(rows, counts, clearances, rgs)]
             geo_inputs = [_file_hash(geom.step(b)) for b in sorted(sim.bodies) if b != fluid]
             axis_vec, origin = ax, o
         else:

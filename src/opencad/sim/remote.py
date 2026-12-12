@@ -3,7 +3,9 @@
 Bootstrap a regional network, upload the case, and supervise a detached Docker job
 through atomic start/done markers. Retrieve selected outputs and provenance before
 deleting the VM, including on failure or cancellation (OPENCAD_REMOTE_KEEP=1 keeps it).
-`python -m opencad.sim.remote` also provides `status` and `image build`.
+A managed job that fails without explanation keeps its serial console tail and an
+incremental OS-disk snapshot, tagged with a delete-after date, instead of its VM.
+`python -m opencad.sim.remote` also provides `status`, `image build` and `prune-snapshots`.
 """
 
 from __future__ import annotations
@@ -25,6 +27,7 @@ import urllib.request
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from functools import cache
 from pathlib import Path
 from typing import Any
@@ -64,6 +67,8 @@ GALLERY_IMAGE = "opencad-solver"
 USER = "azureuser"
 POLL_SECONDS = float(os.environ.get("OPENCAD_REMOTE_POLL_S", "15"))
 FINALIZE_SECONDS = 360  # kill, inspect, log collection and ownership repair on the VM
+SERIAL_TAIL_BYTES = 1024**2  # the console's last MiB: a kernel panic and the boot after it
+FAILURE_SNAPSHOT_DAYS = 14  # how long an unexplained managed failure keeps its OS disk (OPENCAD_REMOTE_SNAPSHOT_DAYS, 0 = none)
 DEFAULT_PULL = ("log.*", "*.json", "*.csv", "*.dat", "postProcessing/***", "constant/polyMesh/***")
 DEFAULT_EXCLUDE = ("processor*",)
 _SETUP_LOCK = threading.RLock()
@@ -336,6 +341,90 @@ def _delete_vm(group: str, vm: str, *, force: bool = False) -> None:
         raise RuntimeError("remote cleanup failed: " + "; ".join(errors))
 
 
+def _enable_boot_diagnostics(group: str, vm: str) -> dict[str, Any]:
+    """Send the VM's serial console to Azure-managed storage, so a crash or a restart leaves a console log to read before the
+    teardown. `vm create` takes only a storage account for it, so the new VM is updated. Best effort: a job runs without it."""
+    try:
+        _az("vm", "boot-diagnostics", "enable", "-g", group, "-n", vm)
+    except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
+        return {"enabled": False, "error": str(exc)[-300:]}
+    return {"enabled": True, "storage": "managed"}
+
+
+def _download_tail(url: str, *, limit: int = SERIAL_TAIL_BYTES, read_limit: int = 64 * 1024**2, timeout: float = 60) -> bytes:
+    """The last `limit` bytes of a blob without its NUL padding (the console log is a page blob), reading at most `read_limit`."""
+    if not url.startswith("https://"):
+        raise ValueError("the boot diagnostics log URI is not https")
+    tail, read = bytearray(), 0
+    with urllib.request.urlopen(url, timeout=timeout) as response:  # an https SAS URI that Azure returned
+        while read < read_limit:
+            chunk = response.read(min(1024**2, read_limit - read))
+            if not chunk:
+                break
+            read += len(chunk)
+            tail += chunk.replace(b"\0", b"")
+            del tail[:-limit]
+    return bytes(tail)
+
+
+def _snapshot_days() -> int:
+    try:
+        return max(0, int(os.environ.get("OPENCAD_REMOTE_SNAPSHOT_DAYS", FAILURE_SNAPSHOT_DAYS)))
+    except ValueError:
+        return FAILURE_SNAPSHOT_DAYS
+
+
+def _unexplained(result: dict[str, Any], status: dict[str, Any]) -> str | None:
+    """Why a submitted managed job failed without explaining itself: the watchdog stopped it (a stall, a lost container, a VM
+    restart) or it ended without the runner's remote-done.json. None for a success, a cancellation, or a solver that exited and
+    reported its code (its logs come back in the handback)."""
+    if result.get("watchdog"):
+        return str(result["watchdog"].get("reason") or "watchdog abort")
+    if result.get("code") in (0, 130) or (status or {}).get("done"):
+        return None
+    return str(result.get("error") or f"remote job ended with code {result.get('code')} without remote-done.json")
+
+
+def _failure_evidence(case: Path, group: str, vm: str, reason: str) -> dict[str, Any]:
+    """Keep what deleting the VM would destroy when a managed job failed without explanation (`_unexplained`): the tail of its
+    serial console (diagnostics/serial-<time>.log) and an incremental snapshot of its OS disk, tagged with the request, the VM,
+    the reason and a delete-after date (`python -m opencad.sim.remote prune-snapshots` deletes expired ones). The VM itself is
+    still deleted. Each part is best effort and reports its own error; neither may stop the teardown."""
+    out: dict[str, Any] = {"reason": reason[:300]}
+    try:
+        uris = _az("vm", "boot-diagnostics", "get-boot-log-uris", "-g", group, "-n", vm)
+        url = uris.get("serialConsoleLogBlobUri") if isinstance(uris, dict) else None
+        if url:
+            root = case / "diagnostics"
+            root.mkdir(parents=True, exist_ok=True)
+            path = root / f"serial-{int(time.time())}.log"
+            path.write_bytes(_download_tail(url))
+            out["serial_log"] = str(path)
+        else:
+            out["serial_error"] = "the VM has no boot diagnostics log"
+    except Exception as exc:  # noqa: BLE001 -- evidence is best effort; the VM must still be deleted
+        out["serial_error"] = str(exc)[-300:] or type(exc).__name__
+    days = _snapshot_days()
+    if not days:
+        return out
+    name = f"{vm}-os-failure"
+    request = case.name.removeprefix("request-")
+    delete_after = (datetime.now(UTC) + timedelta(days=days)).strftime("%Y-%m-%d")
+    snapshot: dict[str, Any] = {"name": name, "group": group, "source_disk": f"{vm}-os", "request": request,
+                                "delete_after": delete_after,
+                                "cleanup": shlex.join(["az", "snapshot", "delete", "-g", group, "-n", name])}
+    tags = ["opencad=failure-snapshot", f"request={request}", f"vm={vm}", f"delete-after={delete_after}",
+            "reason=" + re.sub(r"[^\w .:,;()+=-]", " ", reason)[:200]]
+    try:
+        created = _az("snapshot", "create", "-g", group, "-n", name, "--source", f"{vm}-os", "--incremental", "true",
+                      "--tags", *tags)
+        snapshot["id"] = created.get("id") if isinstance(created, dict) else None
+    except Exception as exc:  # noqa: BLE001 -- evidence is best effort; the VM must still be deleted
+        snapshot["error"] = str(exc)[-300:] or type(exc).__name__
+    out["snapshot"] = snapshot
+    return out
+
+
 class _Cancelled(Exception):
     pass
 
@@ -539,7 +628,8 @@ if (d / "remote-start.json").exists():
         try:
             value = json.loads(raw)
             state = {"status": value.get("Status"), "running": value.get("Running"), "pid": value.get("Pid"),
-                     "oom_killed": value.get("OOMKilled"), "started_at": value.get("StartedAt")}
+                     "oom_killed": value.get("OOMKilled"), "started_at": value.get("StartedAt"),
+                     "finished_at": value.get("FinishedAt"), "exit_code": value.get("ExitCode"), "error": value.get("Error")}
         except json.JSONDecodeError:
             pass
     raw = command(["sudo", "docker", "stats", "--no-stream", "--format", "{{json .}}", container_name])
@@ -557,16 +647,35 @@ log_text = tail(logs[-1]) if logs else ""
 if not phase and (iteration is not None or "Begin Solver" in log_text or any("simpleFoam" in p.name for p in logs[-2:])):
     phase = "solver"
 elif not phase and logs:
-    phase = "mesh" if any(x in logs[-1].name for x in ("blockMesh", "snappyHexMesh", "checkMesh")) else "preprocess"
+    phase = "mesh" if any(x in logs[-1].name for x in ("surfaceFeatureEdges", "cartesianMesh", "checkMesh")) else "preprocess"
 files = {"log": info(logs[-1] if logs else None), "history": info(hist), "restart": info(restart),
          "progress": info(progress_file if progress_file.is_file() else None)}
+# host facts: the boot time tells a VM restart from a container exit (a crash leaves the case files unflushed), and the free
+# disk and memory tell an exhausted host from a failed solver
+host = {}
+try:
+    host["boot_time"] = next(float(row.split()[1]) for row in open("/proc/stat") if row.startswith("btime "))
+except (OSError, StopIteration, ValueError, IndexError):
+    pass
+try:
+    import os
+    fs = os.statvfs(d)
+    host["disk_free_gb"] = round(fs.f_bavail * fs.f_frsize / 2**30, 2)
+    host["disk_total_gb"] = round(fs.f_blocks * fs.f_frsize / 2**30, 2)
+except OSError:
+    pass
+try:
+    host["mem_available_gb"] = round(next(int(row.split()[1]) for row in open("/proc/meminfo")
+                                          if row.startswith("MemAvailable:")) / 2**20, 2)
+except (OSError, StopIteration, ValueError, IndexError):
+    pass
 print(json.dumps({"done": json.loads(marker.read_text()) if marker.exists() else None,
                   "progress": line, "latest": max(times)[1] if times else None, "phase": phase,
                   "case": progress_data.get("case"), "config": progress_data.get("config"),
                   "attempt": progress_data.get("attempt"), "iteration": iteration, "history_rows": history_rows,
                   "total_iterations": progress_data.get("total_iterations"), "metrics": metrics,
                   "search": search, "files": files, "checkpoints": [p.relative_to(d).as_posix() for p in restarts[-8:]],
-                  "container": state, "ranks": ranks, "observed_at": time.time()}))
+                  "container": state, "host": host, "ranks": ranks, "observed_at": time.time()}))
 '''
 
 
@@ -605,6 +714,35 @@ def _diagnostics(host: str, directory: str, container: str, unit: str, snapshot:
             out[name] = _ssh(host, shlex.join(argv), timeout=30)[-100_000:]
         except (RuntimeError, OSError, subprocess.SubprocessError) as exc:
             out[name] = {"error": str(exc)[-1000:]}
+    return out
+
+
+_COMPACT_DIAGNOSTICS = r"""
+echo "== uptime -s"; uptime -s
+echo "== boots"; journalctl --list-boots --no-pager 2>&1 | tail -4
+echo "== kernel log, previous boot (tail)"; sudo journalctl -k -b -1 --no-pager 2>&1 | tail -120
+echo "== kernel log, this boot (tail)"; sudo journalctl -k -b 0 --no-pager 2>&1 | tail -40
+echo "== last reboot"; last -x reboot shutdown 2>&1 | head -6
+echo "== df"; df -h / DIRECTORY 2>&1
+echo "== du"; sudo du -sh DIRECTORY 2>&1
+echo "== free"; free -g
+echo "== container"; sudo docker inspect --format '{{json .State}}' CONTAINER 2>&1
+echo "== unit"; sudo systemctl status UNIT --no-pager 2>&1 | tail -20
+"""
+
+
+def _diagnostics_compact(host: str, directory: str, container: str, unit: str, snapshot: dict[str, Any]) -> dict[str, Any]:
+    """Bounded text facts from a managed (compact) VM before it is deleted: boots, the kernel log of the previous boot, free disk
+    and memory, the container's state. A few kilobytes, never case files; a VM that does not answer gives an error entry."""
+    script = (_COMPACT_DIAGNOSTICS.replace("DIRECTORY", shlex.quote(directory)).replace("CONTAINER", shlex.quote(container))
+              .replace("UNIT", shlex.quote(unit)))
+    out: dict[str, Any] = {"snapshot": snapshot, "captured_at": time.time()}
+    try:
+        out["facts"] = remote_artifacts.bounded_command(
+            [*_ssh_args(), f"{USER}@{host}", "bash -s"], payload=script.encode(), timeout=90, limit=256 * 1024,
+        ).decode(errors="replace")
+    except (RuntimeError, OSError, subprocess.SubprocessError, TimeoutError, ValueError) as exc:
+        out["error"] = str(exc)[-1000:]
     return out
 
 
@@ -695,6 +833,7 @@ def _run_job(job: dict, spec: HostSpec, cancel: threading.Event) -> dict:
             try:
                 created = _create_vm(spec, vm, host_info["image"], network)
                 host = str(ipaddress.ip_address(created["publicIpAddress"]))
+                host_info["boot_diagnostics"] = _enable_boot_diagnostics(network["group"], vm)
                 monitor.event("boot", progress=f"{vm} at {host}")
                 _ready(host, cancel)
                 break
@@ -790,6 +929,9 @@ def _run_job(job: dict, spec: HostSpec, cancel: threading.Event) -> dict:
                     watchdog_reason = f"watchdog: {decision.reason}"
                     # set before any SSH: a rebooted VM has no container to kill and never writes remote-done.json
                     deadline = min(deadline, time.monotonic() + FINALIZE_SECONDS)
+                    if compact is not None:
+                        result["diagnostics"] = str(_save_diagnostics(
+                            case, _diagnostics_compact(host, directory, _name(case.name), vm, status)))
                     if compact is None:
                         diagnostic = _diagnostics(host, directory, _name(case.name), vm, status)
                         path = _save_diagnostics(case, diagnostic)
@@ -872,6 +1014,11 @@ def _run_job(job: dict, spec: HostSpec, cancel: threading.Event) -> dict:
                     remote_artifacts.publish_manifest(case, handback)
                 except OSError:
                     pass  # remote.json carries the unavailable result when it can be written
+            reason = _unexplained(result, status) if compact is not None and submitted and vm and network else None
+            if reason:
+                print(f"remote {case.name} [{vm}]: unexplained failure; keeping its serial console and an OS-disk snapshot",
+                      flush=True)
+                result["failure_evidence"] = _failure_evidence(case, network["group"], vm, reason)
             if monitor is not None:
                 monitor.close(status or {"phase": "complete", "done": {"code": result["code"]}, "progress": result.get("error") or "finished"})
         finally:
@@ -895,8 +1042,9 @@ def _run_job(job: dict, spec: HostSpec, cancel: threading.Event) -> dict:
                 metadata = {"spec": str(spec), "size": spec.size, "region": spec.region, "vm": host_info["vm"],
                             "image": image, "digest": result["digest"], "provision_s": host_info["provision_s"],
                             "wall_s": host_info["wall_s"], "code": result["code"],
-                            **{k: host_info[k] for k in ("cores", "container_cores") if k in host_info}}
-                for key in ("error", "cleanup_error", "diagnostics", "diagnostic_error", "watchdog", "compact_handback"):
+                            **{k: host_info[k] for k in ("cores", "container_cores", "boot_diagnostics") if k in host_info}}
+                for key in ("error", "cleanup_error", "diagnostics", "diagnostic_error", "watchdog", "failure_evidence",
+                            "compact_handback"):
                     if key in result:
                         metadata[key] = result[key]
                 (case / "remote.json").write_text(json.dumps(metadata, indent=2) + "\n", encoding="utf-8")
@@ -1042,11 +1190,27 @@ def build_image() -> dict:
         _delete_vm(network["group"], vm)
 
 
+_SNAPSHOT_QUERY = ("[?tags.opencad=='failure-snapshot'].{name:name,id:id,group:resourceGroup,request:tags.request,vm:tags.vm,"
+                   "deleteAfter:tags.\"delete-after\",reason:tags.reason,created:timeCreated}")
+
+
 def status() -> dict:
-    """List shared regions, gallery versions, and live tagged VMs without creating resources."""
+    """List shared regions, gallery versions, live tagged VMs and kept failure snapshots without creating resources."""
     return {"regions": _json(_az("group", "list", "--query", "[?starts_with(name, 'rg-opencad-')].{name:name,region:location}")),
             "gallery_versions": _versions(),
-            "vms": _json(_az("vm", "list", "--show-details", "--query", "[?tags.opencad=='job']"))}
+            "vms": _json(_az("vm", "list", "--show-details", "--query", "[?tags.opencad=='job']")),
+            "failure_snapshots": _json(_az("snapshot", "list", "--query", _SNAPSHOT_QUERY))}
+
+
+def prune_snapshots(*, dry_run: bool = False, today: str | None = None) -> dict:
+    """Delete the failure snapshots (`_failure_evidence`) whose delete-after date has passed; a snapshot without one is kept."""
+    today = today or datetime.now(UTC).strftime("%Y-%m-%d")
+    snapshots = _json(_az("snapshot", "list", "--query", _SNAPSHOT_QUERY)) or []
+    expired = [s for s in snapshots if s.get("deleteAfter") and str(s["deleteAfter"]) < today]
+    for snapshot in expired if not dry_run else ():
+        _az("snapshot", "delete", "--ids", snapshot["id"])
+    return {"today": today, "dry_run": dry_run, "expired": [s["name"] for s in expired],
+            "kept": [s["name"] for s in snapshots if s not in expired]}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1054,8 +1218,13 @@ def main(argv: list[str] | None = None) -> int:
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("status")
     commands.add_parser("image").add_subparsers(dest="action", required=True).add_parser("build")
+    commands.add_parser("prune-snapshots", help="delete failure snapshots past their delete-after date").add_argument(
+        "--dry-run", action="store_true")
     args = parser.parse_args(argv)
     try:
+        if args.command == "prune-snapshots":
+            print(json.dumps(prune_snapshots(dry_run=args.dry_run), indent=2))
+            return 0
         print(json.dumps(status() if args.command == "status" else build_image(), indent=2))
         return 0
     except KeyboardInterrupt:

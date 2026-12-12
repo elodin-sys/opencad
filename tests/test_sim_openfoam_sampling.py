@@ -181,14 +181,14 @@ def test_an_opengrid_ring_outside_the_annulus_is_named_before_any_solve():
 # --- y+ on a wall-resolved mesh -------------------------------------------------------------------------------------
 
 
-def test_a_native_case_writes_y_plus_after_the_solve_and_a_snappy_case_does_not():
-    native, snappy = openfoam.script(4, native=True), openfoam.script(4)
+def test_a_native_case_writes_y_plus_after_the_solve_and_a_cfmesh_case_does_not():
+    native, cfmesh = openfoam.script(4, native=True), openfoam.script(4)
     run = "mpirun -np 4 simpleFoam -parallel -postProcess -dict system/yPlusDict -latestTime > log.yPlus 2>&1 || true"
     solve = native.index("simpleFoam -parallel >>")
     assert solve < native.index(run) < native.index("reconstructPar -latestTime > log", solve)
     serial = openfoam.script(1, native=True)
     assert serial.index("simpleFoam >> log.simpleFoam") < serial.index("simpleFoam -postProcess -dict system/yPlusDict")
-    assert "yPlus" not in snappy and "yPlus" not in openfoam.script(1)
+    assert "yPlus" not in cfmesh and "yPlus" not in openfoam.script(1)
     assert "yPlusArea_blade1" in openfoam.yplus_dict(["blade1", "hub1"]) and "type yPlus;" in openfoam.yplus_dict([])
 
 
@@ -432,8 +432,10 @@ def test_a_wall_resolved_level_is_held_to_the_y_plus_limits_from_its_post_solve_
     monkeypatch.delenv("OPENCAD_REMOTE", raising=False)
     monkeypatch.setattr(openfoam.runtime, "detect", lambda: "mock")
     monkeypatch.setattr(openfoam.runtime, "has_image", lambda *a: True)
-    snappy = openfoam._snappy_case
-    monkeypatch.setattr(openfoam, "_snappy_case", lambda *a, **kw: {**snappy(*a, **kw), "wall_resolved": True})
+    from opencad.sim import openfoam_cfmesh
+
+    cfmesh = openfoam_cfmesh.case
+    monkeypatch.setattr(openfoam_cfmesh, "case", lambda *a, **kw: {**cfmesh(*a, **kw), "wall_resolved": True})
     area = {"value": 1.7}
 
     def execute(image, argv, **kw):

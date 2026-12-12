@@ -127,14 +127,25 @@ simulations:
     inputs:
       fluidDensity: {value: 998.2, unit: kg/m3, provenance: stated, source: sources/mixer-01-spec.md Fluid}
       fluidViscosity: {value: 1.002e-3, unit: Pa s, provenance: stated, source: sources/mixer-01-spec.md Fluid}
-    settings: {flow_key: flowLMin, speed_key: impellerRpm, turbulence_key: inletTurbulencePct, inlet_diameter_mm: 12.0, cell_mm: 1.5, surface_level: 1, iterations: 1500, processes: 4, timeout_s: 1200}
-    refinement: [1.0, 0.75, 0.5625, 0.421875]
+    settings:
+      flow_key: flowLMin
+      speed_key: impellerRpm
+      turbulence_key: inletTurbulencePct
+      inlet_diameter_mm: 12.0
+      mesher: cfmesh
+      cell_mm: 1.5
+      surface_level: 1
+      iterations: 1500
+      min_iterations: 1500
+      processes: 4
+      timeout_s: 3600
+    refinement: [1.0, 0.7, 0.5]
     outputs: [pressureRiseCfd, impellerTorque]
     description: >-
-      Steady MRF (simpleFoam, k-omega SST) of the water region with the impeller rotating at the case speed; 1.5 mm
-      interior cells with walls one level finer at level 1.0, then three levels each refining everywhere at a constant
-      factor ratio 4/3; the grid-convergence index is taken over the finest three, and the finest level (about 498k
-      cells) is sized to solve within the spec's 20 minutes on 4 cores.
+      Steady MRF (simpleFoam, k-omega SST) of the water region at the case impeller speed. cfMesh cartesianMesh reads
+      the labelled water.stl patches. The [1.0, 0.7, 0.5] ladder scales the 1.5 mm base cell size, with walls one level
+      finer. Each level must pass native checkMesh (Mesh OK.) and runs 1500 iterations. The evaluator resolved the
+      pressure rise (3837 Pa on the finest grid, GCI 4.2%); the three levels did not resolve the impeller torque.
   - id: euler
     physics: reduced
     solver: reduced:pump_euler
@@ -164,7 +175,27 @@ open_questions:
   - "The pin, the floor and the lid are stationary walls even where they lie inside the rotating (MRF) zone around the impeller; the zone's extent is the CFD adapter's choice."
   - "The magnetic coupling and the motor's internals are not modelled; the motor is a stationary D30 x 40 cylinder whose material and mass the spec does not give, so the contract sets no assembly mass or centre of mass."
   - "No fillets, chamfers, draft or tube-to-wall blends are stated; both parts are drafted with sharp edges. The blade tips are trimmed to radius 20.0 (a flat tip would reach 20.03 at its corners)."
-  - "The mesh ladder (cell 1.5 mm, walls one level finer, factor ratio 4/3) is [1.0, 0.75, 0.5625, 0.421875]; the 1200 s timeout enforces the spec's 20 minutes per level on 4 cores. If the finest three still do not converge (GCI above 0.05), a fifth 4/3 level (about 926k cells, about 1850 s) breaks that budget, so the next lever is the wall treatment or the ladder's shape rather than another level."
   - "ECR 1, waterVolume: quantity `volume` -> `fluid_volume`. Evidence: for an observable without a simulation the evaluator measures `fluid_volume`, not `volume`, so the prediction came back unavailable and the assembly lint rejected the contract; the domains stage measured the sealed water region at 52,425 mm3 (domains.json fluids.water.volume), the centre of the analytic band."
-  - "ECR 1, cfd ladder: [1.0, 0.75, 0.5625] -> [1.0, 0.75, 0.5625, 0.421875], a finer fourth level at the same 4/3 factor ratio; the 1500 iterations and every setting are unchanged so the three run levels are reused. Evidence: 76,908, 143,786 and 267,558 cells (1.86x per level, cell-count ratio 1.23) in 670, 726 and 533 s on 4 processes; the pressure rise 3739, 3878, 4079 Pa diverges (+139, +201 Pa; GCI 0.288 at Fs 3, u_discretisation 1176 Pa) and the torque oscillates (4.793e-3, 4.650e-3, 4.738e-3 N m; GCI 0.178). At the finest level's 1.99 ms per cell the new level is about 498k cells and 990 s, inside the 1200 s timeout; starting finer at the same ratio needs a 0.3164 level (about 926k cells, 1850 s), over the spec's 20 minutes, and a smaller ratio would push the cell-count ratio further below 1.3. The GCI is now taken over [0.75, 0.5625, 0.421875] and the prediction is the 0.421875 level. The first two levels ran 2.5 to 4.4 times slower per cell beside an 8-process run of another machine, so the new level needs the cores to itself to stay inside the timeout."
+  - "ECR 1, cfd ladder (historical snappyHexMesh decision, superseded below): [1.0, 0.75, 0.5625] -> [1.0, 0.75, 0.5625, 0.421875], a finer fourth level at the same 4/3 factor ratio; the 1500 iterations and every setting are unchanged so the three run levels are reused. Evidence: 76,908, 143,786 and 267,558 cells (1.86x per level, cell-count ratio 1.23) in 670, 726 and 533 s on 4 processes; the pressure rise 3739, 3878, 4079 Pa diverges (+139, +201 Pa; GCI 0.288 at Fs 3, u_discretisation 1176 Pa) and the torque oscillates (4.793e-3, 4.650e-3, 4.738e-3 N m; GCI 0.178). At the finest level's 1.99 ms per cell the new level is about 498k cells and 990 s, inside the 1200 s timeout; starting finer at the same ratio needs a 0.3164 level (about 926k cells, 1850 s), over the spec's 20 minutes, and a smaller ratio would push the cell-count ratio further below 1.3. That study used [0.75, 0.5625, 0.421875] for GCI and the 0.421875 level for its prediction. The first two levels ran 2.5 to 4.4 times slower per cell beside an 8-process run of another machine, so the new level needs the cores to itself to stay inside the timeout."
   - "The spec gives no outlet back-pressure or inlet turbulence length scale; the CFD adapter's defaults apply (static-pressure outlet, length scale from the 12.0 inlet diameter)."
+  - >-
+    CFD mesher (December 2026 Azure HB368rs_v5 evaluator): cfMesh cartesianMesh replaces the retiring snappyHexMesh
+    route for this water domain. The labelled water.stl patches, 1.5 mm base cell size and surface_level 1 are unchanged.
+    Every selected level reported native checkMesh "Mesh OK."; require_mesh_ok stays enabled.
+  - >-
+    CFD refinement: replace [1.0, 0.75, 0.5625, 0.421875] with [1.0, 0.7, 0.5]. Local refinement in the 1 mm hub/pin
+    and hub/floor gaps left the old ladder's finest levels only 1.14 to 1.24 apart in cell size; its pressure and torque
+    oscillated (GCI 7.6% and 28%). At 1500 iterations the new levels had 162k, 287k and 539k cells and gave pressure
+    rises of 3670, 3769 and 3837 Pa. Pressure converged monotonically (observed order 2.39, fine-grid GCI 4.2%);
+    all three levels exceeded the stated 500 Pa minimum.
+  - >-
+    CFD stop control: set min_iterations to the existing limit of 1500. The observable stop on the noisy paddle flow
+    had fired after 300 to 660 iterations, leaving only 60 to 130 tail samples. All three levels now run the full count.
+  - >-
+    CFD timeout: raise 1200 s to 3600 s per level. At 539k cells and 1500 iterations the finest level exceeded the
+    spec's 20-minute target on four cores; the evaluator reports under three minutes on the managed 368-core worker.
+    The larger timeout allows the run to finish; it does not establish compliance with the four-core target.
+  - >-
+    Torque remains unresolved on the finest three levels: 4.69, 4.57 and 4.41 mN m at 1500 iterations. The values
+    decrease, but the successive differences grow, so the torque ladder is divergent. The steady MRF paddle flow has
+    2 to 6% iteration spread; the previous mesher also failed to resolve torque (GCI 17.8%).

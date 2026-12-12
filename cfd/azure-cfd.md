@@ -9,6 +9,14 @@ Set `OPENCAD_REMOTE` to the approved 368-core Azure runner or pass `--hosts`. Se
 by immutable registry digest using `azure_worker_image` or `OPENCAD_AZURE_SU2_WORKER_IMAGE`,
 `OPENCAD_AZURE_OPENFOAM_WORKER_IMAGE`, or `OPENCAD_AZURE_OPENFOAM_SLIDING_WORKER_IMAGE`. Set
 `azure_run_seconds` to the run's time limit in seconds.
+OpenFOAM routes mesh with OpenGrid (`blade_rows`) or cfMesh, so the OpenFOAM worker must carry cfMesh: build it with
+`docker/cfd-worker/cfmesh.Dockerfile` (which also strips `snappyHexMesh` and `snappyRefineMesh`), then overlay the current `src/opencad` with `docker/cfd-worker/stage-overlay.sh`
+and `overlay.Dockerfile` (the worker refuses a packet whose source revision differs from the image's). The image built
+from the current tree (12 Dec 2026, src `0af1e369fe`, with `snappyHexMesh` removed and opt-in B-rep blade section cuts) is
+`opencadhpc65eca3.azurecr.io/cfd-worker-openfoam@sha256:372b5ccd96d70a5cd938c2eb2b27551c2f7bdd68d7c9caca220cfde5181fb084`.
+The SU2 worker overlaid the same way, on the 10 Dec 2026 SU2 worker `cfd-worker-su2@sha256:fc9cbda4b1cc8fafb879f9e42bbd2f1715303d528f13b8b2b9bb937a2b08796c`, is
+`opencadhpc65eca3.azurecr.io/cfd-worker-su2@sha256:8c2cb7fd1f8ed106a2526f0fc77b177f0daa304fa0e833b324d7f22cc15c83a0`.
+Any later source change needs a new overlay of both.
 `--dry-run` lists the planned levels without generating a mesh or allocating a VM.
 `OPENCAD_LOCAL_CFD=1` instead runs the adapter's own local container path on this host or a Prism machine (approved for
 diagnostics and small validation ladders); unset, nothing changes.

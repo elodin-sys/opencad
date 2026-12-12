@@ -228,6 +228,8 @@ def test_managed_job_returns_exact_receipt_without_any_pull(monkeypatch, tmp_pat
     assert not any("docker logs" in c["command"] for c in cloud.ssh_calls)
     assert (job["case_dir"] / "compact-handback" / "receipt.json").read_bytes() == payload
     assert any(c[:2] == ("vm", "delete") for c in cloud.az_calls)
+    # a solver that exited and reported its code explains itself: no console capture, no disk snapshot
+    assert "failure_evidence" not in result and not any(c[:2] == ("snapshot", "create") for c in cloud.az_calls)
 
 
 def test_managed_cancel_stops_writer_then_collects_and_deletes(monkeypatch, tmp_path, cloud_setup):
@@ -257,6 +259,7 @@ def test_managed_cancel_stops_writer_then_collects_and_deletes(monkeypatch, tmp_
     assert result["code"] == 130 and result["compact_handback"]["outcome"] == "cancelled"
     assert result["compact_handback"]["status"] == "incomplete" and result["compact_handback"]["native_exit"] is None
     assert not any(t["pull"] for t in cloud.transfers) and any(c[:2] == ("vm", "delete") for c in cloud.az_calls)
+    assert "failure_evidence" not in result and not any(c[:2] == ("snapshot", "create") for c in cloud.az_calls)
 
 
 def test_managed_restore_is_before_launch_and_a_failure_still_deletes(monkeypatch, tmp_path, cloud_setup):
@@ -720,6 +723,9 @@ def test_status_cli_only_reads_regions_gallery_and_vms(monkeypatch, capsys):
             return json.dumps([{"name": "1.0.1"}])
         if args[:2] == ("vm", "list"):
             return json.dumps([{"name": "opencad-job"}])
+        if args[:2] == ("snapshot", "list"):
+            assert "failure-snapshot" in args[args.index("--query") + 1]
+            return json.dumps([{"name": "opencad-request-x-os-failure", "deleteAfter": "2026-12-25"}])
         pytest.fail(f"unexpected mutating Azure status command: {args!r}")
 
     monkeypatch.setattr(remote, "_az", az)
@@ -727,7 +733,8 @@ def test_status_cli_only_reads_regions_gallery_and_vms(monkeypatch, capsys):
     status = json.loads(capsys.readouterr().out)
     assert status["regions"][0]["region"] == "eastus"
     assert status["gallery_versions"][0]["name"] == "1.0.1" and status["vms"][0]["name"] == "opencad-job"
-    assert len(calls) == 3
+    assert status["failure_snapshots"][0]["deleteAfter"] == "2026-12-25"
+    assert len(calls) == 4
 
 
 def test_provisioning_failure_retries_once_reports_error_and_deletes_vms(monkeypatch, tmp_path, cloud_setup):
@@ -962,3 +969,214 @@ def test_cpu_probe_requires_one_current_complete_guard_record(monkeypatch, tmp_p
     result = remote.run_many([job], f"azure:eastus:{remote.AZURE_SIZE}")[0]
     assert result["code"] == 2 and "did not confirm" in result["error"]
     assert not cloud.transfers and _monitor_phases(job) == ["provision", "boot", "image"]
+
+
+def test_remote_poll_reports_host_disk_and_container_finish(tmp_path):
+    (tmp_path / "log.solver").write_text("iteration 1\n")
+    output = io.StringIO()
+    with redirect_stdout(output):
+        exec(compile(remote._POLL.replace("DIRECTORY", repr(str(tmp_path))), "<remote-poll>", "exec"), {})  # noqa: S102 -- trusted module script
+    host = json.loads(output.getvalue())["host"]
+    assert host["disk_total_gb"] > 0 and 0 <= host["disk_free_gb"] <= host["disk_total_gb"]
+    if Path("/proc/stat").exists():
+        assert host["boot_time"] > 0
+
+
+def test_a_vm_that_restarted_under_the_container_aborts_at_once_with_the_reason():
+    from opencad.sim import monitor
+
+    started = "2026-12-11T20:23:16.939837598Z"
+    snapshot = {"done": None, "phase": "solver", "container": {"status": "exited", "started_at": started},
+                "host": {"boot_time": 1797029700.0}}  # 22:55:00Z, after the container started
+    assert "VM restarted at 2026-12-11T22:55:00Z" in monitor._rebooted(snapshot)
+    assert monitor._rebooted({**snapshot, "host": {"boot_time": 1797020000.0}}) is None  # booted before the start
+    assert monitor._rebooted({**snapshot, "host": {}}) is None
+
+
+def test_compact_watchdog_abort_saves_bounded_host_facts_before_teardown(monkeypatch, tmp_path, cloud_setup):
+    cloud = FakeCloud(monkeypatch)
+    elapsed = [0.0]
+    monkeypatch.setattr(remote.time, "monotonic", lambda: elapsed[0])
+    monkeypatch.setattr(remote, "_pause", lambda cancel, seconds: elapsed.__setitem__(0, elapsed[0] + seconds))
+    job = _job(tmp_path)
+    job.update(compact_handback={"receipts": ["receipt.json"]}, work_mount="/opencad-job")
+    asked = []
+
+    def facts(argv, *, payload=b"", timeout=120, limit=0):
+        asked.append(payload.decode())
+        assert not any(c[:2] == ("vm", "delete") for c in cloud.az_calls)
+        return b"== boots\n-1 ... \n == kernel log, previous boot (tail)\nkernel BUG at ...\n"
+
+    monkeypatch.setattr(remote.remote_artifacts, "bounded_command", facts)
+    monkeypatch.setattr(remote, "_poll_compact", lambda host, directory: {
+        "done": None, "phase": "solver", "progress": "", "container": {"status": "exited", "started_at": "2026-12-11T20:23:16Z"},
+        "host": {"boot_time": 1797029700.0, "disk_free_gb": 120.0, "disk_total_gb": 248.0}, "files": {}, "checkpoints": []})
+    monkeypatch.setattr(remote, "_artifact_transport", lambda host, request, **limits: {"files": {}})
+    result = remote.run_many([job], "azure:eastus:Standard_HB368rs_v5")[0]
+    assert result["code"] == 124 and "VM restarted at" in result["error"]
+    saved = json.loads(Path(result["diagnostics"]).read_text())
+    assert "kernel BUG" in saved["facts"] and "journalctl -k -b -1" in asked[0] and "/data/case-one" in asked[0]
+    assert any(c[:2] == ("vm", "delete") for c in cloud.az_calls)
+
+
+def test_job_vms_send_their_serial_console_to_managed_boot_diagnostics(monkeypatch, tmp_path, cloud_setup):
+    cloud = FakeCloud(monkeypatch)
+    job = _job(tmp_path)
+    result = remote.run_many([job], "azure:eastus:Standard_HB368rs_v5")[0]
+    assert result["code"] == 0
+    vm = result["host"]["vm"]
+    create = next(i for i, c in enumerate(cloud.az_calls) if c[:2] == ("vm", "create"))
+    # no --storage: Azure-managed storage, nothing to create or clean up
+    assert cloud.az_calls.index(("vm", "boot-diagnostics", "enable", "-g", "rg-opencad-eastus", "-n", vm)) > create
+    metadata = json.loads((job["case_dir"] / "remote.json").read_text())
+    assert metadata["boot_diagnostics"] == {"enabled": True, "storage": "managed"}
+    assert "failure_evidence" not in result and not any(c[:2] == ("snapshot", "create") for c in cloud.az_calls)
+
+    def no_boot_diagnostics(*args):
+        if args[:3] == ("vm", "boot-diagnostics", "enable"):
+            raise RuntimeError("OperationNotAllowed: boot diagnostics")
+        return cloud.az(*args)
+
+    monkeypatch.setattr(remote, "_az", no_boot_diagnostics)
+    (tmp_path / "again").mkdir()
+    job = _job(tmp_path / "again")
+    result = remote.run_many([job], "azure:eastus:Standard_HB368rs_v5")[0]
+    assert result["code"] == 0 and result["host"]["boot_diagnostics"]["enabled"] is False
+    assert "OperationNotAllowed" in result["host"]["boot_diagnostics"]["error"]
+
+
+def _managed_request(tmp_path, name="request-nq6m71r2", **kwargs):
+    job = _job(tmp_path, **kwargs)
+    case = job["case_dir"].rename(tmp_path / name)
+    job.update(case_dir=case, log=case / "container.log", compact_handback={"receipts": ["receipt.json"]},
+               work_mount="/opencad-job")
+    return job
+
+
+def test_unexplained_managed_failure_keeps_serial_console_and_os_disk_snapshot_then_deletes_the_vm(
+        monkeypatch, tmp_path, cloud_setup):
+    from datetime import UTC, date, datetime
+
+    cloud = FakeCloud(monkeypatch)
+    elapsed = [0.0]
+    monkeypatch.setattr(remote.time, "monotonic", lambda: elapsed[0])
+    monkeypatch.setattr(remote, "_pause", lambda cancel, seconds: elapsed.__setitem__(0, elapsed[0] + seconds))
+    job = _managed_request(tmp_path)
+    console = "https://md-abc.blob.storage.azure.net/x/vm.serialconsole.log?sv=1&sig=secret"
+
+    def az(*args):
+        if args[:3] == ("vm", "boot-diagnostics", "get-boot-log-uris"):
+            cloud.az_calls.append(args)
+            return {"serialConsoleLogBlobUri": console, "consoleScreenshotBlobUri": "https://md-abc/x.bmp"}
+        if args[:2] == ("snapshot", "create"):
+            assert not any(c[:2] == ("vm", "delete") for c in cloud.az_calls)
+            cloud.az_calls.append(args)
+            return {"id": "/subscriptions/test/snapshots/" + args[args.index("-n") + 1]}
+        return cloud.az(*args)
+
+    monkeypatch.setattr(remote, "_az", az)
+    monkeypatch.setattr(remote, "_download_tail", lambda url: (url == console) * b"[ 9876.5] Kernel panic - not syncing\n")
+    monkeypatch.setattr(remote.remote_artifacts, "bounded_command", lambda argv, **limits: b"== boots\n")
+    monkeypatch.setattr(remote, "_poll_compact", lambda host, directory: {
+        "done": None, "phase": "solver", "progress": "", "container": {"status": "exited", "started_at": "2026-12-11T20:23:16Z"},
+        "host": {"boot_time": 1797029700.0}, "files": {}, "checkpoints": []})
+    monkeypatch.setattr(remote, "_artifact_transport", lambda host, request, **limits: {"files": {}})
+    result = remote.run_many([job], "azure:eastus:Standard_HB368rs_v5")[0]
+    assert result["code"] == 124 and "VM restarted at" in result["error"]
+    vm, evidence = result["host"]["vm"], result["failure_evidence"]
+    assert "VM restarted at" in evidence["reason"]
+    assert Path(evidence["serial_log"]).read_bytes() == b"[ 9876.5] Kernel panic - not syncing\n"
+    assert Path(evidence["serial_log"]).parent == job["case_dir"] / "diagnostics"
+    create = next(c for c in cloud.az_calls if c[:2] == ("snapshot", "create"))
+    assert create[create.index("-g") + 1] == "rg-opencad-eastus" and create[create.index("-n") + 1] == f"{vm}-os-failure"
+    assert create[create.index("--source") + 1] == f"{vm}-os" and create[create.index("--incremental") + 1] == "true"
+    tags = create[create.index("--tags") + 1:]
+    assert {"opencad=failure-snapshot", "request=nq6m71r2", f"vm={vm}"} <= set(tags)
+    assert next(t for t in tags if t.startswith("reason=")).startswith("reason=watchdog: VM restarted at 2026-12-11T22:55:00Z")
+    after = next(t.removeprefix("delete-after=") for t in tags if t.startswith("delete-after="))
+    assert (date.fromisoformat(after) - datetime.now(UTC).date()).days in (13, 14)
+    snapshot = evidence["snapshot"]
+    assert snapshot["id"].endswith(f"{vm}-os-failure") and snapshot["delete_after"] == after
+    assert snapshot["cleanup"] == f"az snapshot delete -g rg-opencad-eastus -n {vm}-os-failure"
+    calls = [c[:2] for c in cloud.az_calls]
+    assert calls.index(("snapshot", "create")) < calls.index(("vm", "delete"))
+    metadata = json.loads((job["case_dir"] / "remote.json").read_text())
+    assert metadata["failure_evidence"]["snapshot"]["name"] == f"{vm}-os-failure"
+
+
+def test_evidence_failures_never_stop_the_teardown_and_days_zero_takes_no_snapshot(monkeypatch, tmp_path, cloud_setup):
+    cloud = FakeCloud(monkeypatch)
+    elapsed = [0.0]
+    monkeypatch.setattr(remote.time, "monotonic", lambda: elapsed[0])
+    monkeypatch.setattr(remote, "_pause", lambda cancel, seconds: elapsed.__setitem__(0, elapsed[0] + seconds))
+
+    def az(*args):
+        if args[:3] == ("vm", "boot-diagnostics", "get-boot-log-uris") or args[:2] == ("snapshot", "create"):
+            cloud.az_calls.append(args)
+            raise RuntimeError("AuthorizationFailed: no snapshot rights")
+        return cloud.az(*args)
+
+    def unreachable(host, directory):
+        raise RuntimeError("ssh: connect to host 192.0.2.9 port 22: Connection timed out")
+
+    monkeypatch.setattr(remote, "_az", az)
+    monkeypatch.setattr(remote, "_poll_compact", unreachable)
+    monkeypatch.setattr(remote, "_artifact_transport", lambda host, request, **limits: {"files": {}})
+    job = _managed_request(tmp_path, timeout=60)
+    result = remote.run_many([job], "azure:eastus:Standard_HB368rs_v5")[0]
+    # the VM never answered again: the launcher's deadline, no remote-done.json, no watchdog verdict
+    assert result["code"] == 124 and "without remote-done.json" in result["failure_evidence"]["reason"]
+    assert "AuthorizationFailed" in result["failure_evidence"]["serial_error"]
+    assert "AuthorizationFailed" in result["failure_evidence"]["snapshot"]["error"]
+    assert any(c[:2] == ("vm", "delete") for c in cloud.az_calls) and "cleanup_error" not in result
+
+    monkeypatch.setenv("OPENCAD_REMOTE_SNAPSHOT_DAYS", "0")
+    cloud.az_calls.clear()
+    elapsed[0] = 0.0
+    (tmp_path / "off").mkdir()
+    job = _managed_request(tmp_path / "off", timeout=60)
+    result = remote.run_many([job], "azure:eastus:Standard_HB368rs_v5")[0]
+    assert result["code"] == 124 and "snapshot" not in result["failure_evidence"]
+    assert not any(c[:2] == ("snapshot", "create") for c in cloud.az_calls)
+    assert any(c[:2] == ("vm", "delete") for c in cloud.az_calls)
+
+
+def test_console_tail_drops_page_blob_padding_and_keeps_the_last_bytes(monkeypatch):
+    class Response(io.BytesIO):
+        def __exit__(self, *exc):
+            return False
+
+    body = b"boot 1\n" + b"\0" * 5000 + b"panic\n" + b"\0" * 3000
+    opened = []
+    monkeypatch.setattr(urllib.request, "urlopen", lambda url, timeout: opened.append(url) or Response(body))
+    url = "https://md-abc.blob.storage.azure.net/x/vm.serialconsole.log?sig=s"
+    assert remote._download_tail(url, limit=10) == b"t 1\npanic\n"
+    assert remote._download_tail(url, limit=100, read_limit=7) == b"boot 1\n"
+    assert opened == [url, url]
+    with pytest.raises(ValueError, match="https"):
+        remote._download_tail("http://md-abc.blob.storage.azure.net/x.log")
+
+
+def test_prune_deletes_only_failure_snapshots_past_their_date(monkeypatch, capsys):
+    calls = []
+    rows = [{"name": "old", "id": "/s/old", "deleteAfter": "2026-12-01"},
+            {"name": "new", "id": "/s/new", "deleteAfter": "2026-12-30"},
+            {"name": "undated", "id": "/s/undated", "deleteAfter": None}]
+
+    def az(*args):
+        calls.append(args)
+        if args[:2] == ("snapshot", "list"):
+            assert "failure-snapshot" in args[args.index("--query") + 1]
+            return json.dumps(rows)
+        if args[:2] == ("snapshot", "delete"):
+            return ""
+        pytest.fail(f"unexpected Azure command: {args!r}")
+
+    monkeypatch.setattr(remote, "_az", az)
+    plan = remote.prune_snapshots(dry_run=True, today="2026-12-11")
+    assert plan["expired"] == ["old"] and plan["kept"] == ["new", "undated"] and len(calls) == 1
+    done = remote.prune_snapshots(today="2026-12-11")
+    assert done["expired"] == ["old"] and calls[-1] == ("snapshot", "delete", "--ids", "/s/old")
+    assert not any(c[:2] == ("snapshot", "delete") and "/s/new" in c for c in calls)
+    assert remote.main(["prune-snapshots", "--dry-run"]) == 0
+    assert json.loads(capsys.readouterr().out)["dry_run"] is True

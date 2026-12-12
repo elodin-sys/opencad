@@ -211,7 +211,7 @@ prints the smallest first layer and the smallest tangential interval count that 
 
 | Id | Interface |
 |---|---|
-| IF-1 | `opencad.sim.su2` meshes 2-D cascades (`opengrid.mesh_cascade`), single rotors and stage rows (`opengrid.intake` and `opengrid.mesh_row`, stages as SU2 multizone through `write_su2_zones`) with OpenGrid only. `opencad.sim.openfoam` meshes every fluid domain that declares `blade_rows` with OpenGrid (`opengrid.mesh_machine`) and refuses a `mesher` setting; other domains use snappyHexMesh. Scorer evidence `independent_native_mesh` follows D59. |
+| IF-1 | `opencad.sim.su2` meshes 2-D cascades (`opengrid.mesh_cascade`), single rotors and stage rows (`opengrid.intake` and `opengrid.mesh_row`, stages as SU2 multizone through `write_su2_zones`) with OpenGrid only. `opencad.sim.openfoam` meshes every fluid domain that declares `blade_rows` with OpenGrid (`opengrid.mesh_machine`) and refuses a `mesher` setting; other domains use the general mesher, cfMesh (`opencad.sim.openfoam_cfmesh`; snappyHexMesh is retired). Scorer evidence `independent_native_mesh` follows D59. |
 | IF-2 | Every OpenGrid mesh writes a `MeshProvenance` with the manifest's semantic hash, per-file hashes and the manifest's `perf`. |
 | IF-3 | Geometry extraction: `opengrid.intake` seals a `BladeRowSpec` from opencad's extracted row geometry (§7.1); `opengrid.cad` regenerates the development cases from their CAD or tables and builds `plate/1` rows. |
 | IF-4 | Ladders map one to one: an opencad level factor \(f\) multiplies every spacing, so it is OpenGrid refinement factor \(1/f\) (opencad's `[1.0, 0.8, 0.64]` are OpenGrid factors 1, 1.25, 1.5625; D47). |
@@ -1012,6 +1012,26 @@ options. Renders are review aids, never acceptance evidence (NFR-6).
 - The moving-wall short-edge limit (§5.3) rests on one pair of Stage 35 meshes whose ratios differ
   by 18 %: the footprint scales with the first layer, so no measure tried separated them more widely.
 - Fillet surfaces, cavities and splitters are not meshed (FR-13).
+- Uncovered rows are not supported. A row is uncovered where its passage coverage κ =
+  solidity / sin(stagger) = c² / (τ |Δt|) falls below 1 at any control span. Such rows include
+  low-solidity, high-stagger fans: opencad's fan-01 rotor has κ below 1 from about 20 % span and
+  0.32 at the tip. Every qualified row has κ ≥ 1.43 (LSRR S1 1.43, Rotor 37 1.50, Stage 35 rotor
+  1.48).
+  - **Why they fail.** In an uncovered passage the facing rule's channel feet collapse, so a side
+    keeps only the floor arc while carrying the opposite side's node count. The `openfoam` sliver
+    test then refuses the row (`d32_sliver`).
+  - **What the prototype reached** (order of 2026-12-11, not merged). It gated three rules on κ < 1:
+    a channel-arc floor of 0.3, the side count taken from the uncovered probes only, and station
+    slopes fitted smoothly across span. With them, fan-01 meshed at factor 1 with no span cap
+    (479 k cells per passage). A synthetic NACA row (κ 0.31, tip stagger 66°) also meshed.
+  - **Where the prototype stopped.** QT-6 chordal still failed at the round leading edge
+    (radius about 0.5 mm): 0.19 mm on fan-01 and 0.46 mm on the synthetic row, against a limit of
+    about 0.06 mm. Fan-01 also kept a few negative face tetrahedra, and at factor 1.5625 it was
+    refused on 1,528 sliver cells at the tip LE. Any LE spacing fine enough for QT-6 folds the 2-D
+    probe at the upper LE hole corner, which sits downstream of the LE on the suction side, where
+    the hole edge runs parallel to the inlet block's grid lines. A fix needs a different
+    hole-corner hand-off.
+  - **What such rows use instead.** opencad meshes them with its general OpenFOAM mesher.
 - Native checks of the largest meshes need more memory than a local container provides (§6.9);
   BabyJet-T1's full annulus at factor 1.5625 (about 38 M cells) is checked on remote hosts.
 - OpenGrid meshes are a prerequisite for CFD evidence, not evidence of prediction accuracy; opencad

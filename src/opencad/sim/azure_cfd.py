@@ -66,6 +66,14 @@ def packet(root: Path, sim: Any, obs: list, geometry: Any, cases: dict, image: s
         path = actual.results_dir / filename
         if path.is_file():
             transfer_file(path, root / "assembly" / filename)
+    if sim.solver == "openfoam" and not sim.settings.get("blade_rows"):
+        for fv in getattr(geometry.contract, "fluid_volumes", None) or ():
+            body = getattr(fv, "body", None)
+            if not body:
+                continue
+            path = actual.results_dir / "boundaries" / f"{body}.stl"
+            if path.is_file():
+                transfer_file(path, root / "assembly" / "boundaries" / f"{body}.stl")
     if operator := sim.settings.get("operator_path"):
         source = (actual.design_dir / operator).resolve(strict=True)
         if not source.is_relative_to(actual.design_dir.resolve()):
@@ -166,7 +174,16 @@ def keep_receipts(root, destination, request_sha):
             start = max(0, monitor.stat().st_size - limit)
             stream.seek(start)
             data = stream.read(limit)
-        (stored / "monitor-tail.jsonl").write_bytes(data.split(b"\n", 1)[-1] if start else data)
+        tail = data.split(b"\n", 1)[-1] if start else data
+        (stored / "monitor-tail.jsonl").write_bytes(tail)
+        available -= len(tail)
+    # the launcher's failure evidence (watchdog host facts, the serial console tail), while it fits the durable limit
+    diagnostics = root / "diagnostics"
+    for source in sorted(diagnostics.iterdir()) if diagnostics.is_dir() else ():
+        if source.is_file() and source.stat().st_size <= available:
+            available -= source.stat().st_size
+            (stored / "diagnostics").mkdir(exist_ok=True)
+            source.rename(stored / "diagnostics" / source.name)
     return stored
 
 
@@ -196,15 +213,18 @@ def _abort_on_failure(settings: dict[str, Any]) -> bool:
 
 
 def _parallel_units(sim: Any, obs: list, cases: dict, *, restore: list, retain: list) -> tuple[str, list[tuple[str, Any, list, dict]]] | None:
-    """Split an independent multi-level or multi-case SU2 study into parallel Azure VM jobs."""
+    """Split an independent multi-level or multi-case SU2 study into parallel Azure VM jobs; a single-level OpenFOAM study over
+    several operating cases into one job per case (a multi-level OpenFOAM ladder stays one job)."""
     settings = sim.settings
     mode = _parallel_mode(settings)
-    if sim.solver != "su2" or mode == "off":
+    if sim.solver not in ("su2", "openfoam") or mode == "off":
         return None
     if restore or retain or any(settings.get(k) for k in ("restart_case", "restart_from", "warm_start", "held", "adaptive_terminal_case")):
         return None
     if not hasattr(sim, "model_copy") or not hasattr(sim, "refinement"):
         return None
+    if sim.solver == "openfoam":
+        return _openfoam_case_units(sim, obs, cases) if mode in ("auto", "cases") else None
     levels = sim.levels()
     raw_levels = list(getattr(sim, "refinement", None) or [1.0])
     if len(raw_levels) != len(levels):
@@ -231,6 +251,70 @@ def _parallel_units(sim: Any, obs: list, cases: dict, *, restore: list, retain: 
             units.append((f"L{lv.label}", sub_sim, obs, cases))
         return "levels", units
     return None
+
+
+def _openfoam_case_units(sim: Any, obs: list, cases: dict) -> tuple[str, list[tuple[str, Any, list, dict]]] | None:
+    """One Azure job per operating case of a single-level OpenFOAM simulation (each runs its own smoke and level)."""
+    if not hasattr(sim, "model_copy") or len(sim.levels()) != 1:
+        return None
+    case_ids = [c for c in sim.cases if c in cases]
+    if len(case_ids) < 2:
+        return None
+    units = []
+    for cid in case_ids:
+        sub_obs = [o for o in obs if o.case in (cid, None)]
+        sub_sim = sim.model_copy(update={"cases": [cid], "outputs": [o.id for o in sub_obs]})
+        units.append((f"case-{cid}", sub_sim, sub_obs, {cid: cases[cid]}))
+    return "cases", units
+
+
+def merge_openfoam_cases(sim: Any, obs: list, sub_entries: list[dict[str, Any]], *, mode: str,
+                         aborted_reason: str | None = None) -> dict[str, Any]:
+    """Combine one-case OpenFOAM Azure receipts into the single-job result shape: observables and runs of every case, the worst
+    mass balance, no ladder (one level)."""
+    runs: list[dict[str, Any]] = []
+    errors: list[str] = []
+    observables: dict[str, Any] = {}
+    balances: list[dict[str, Any]] = []
+    template: dict[str, Any] | None = None
+    for entry in sub_entries:
+        res = entry.get("result")
+        if not isinstance(res, dict):
+            errors.append(f"{entry['tag']}: {entry.get('error') or 'no receipt'}")
+            continue
+        runs.extend(res.get("runs") or [])
+        if res.get("status") != "ok":
+            errors.append(f"{entry['tag']}: {res.get('error') or res.get('reason') or res.get('status')}")
+            continue
+        template = template or res
+        errors.extend(res.get("errors") or [])
+        observables.update({k: v for k, v in (res.get("observables") or {}).items() if k not in observables or v.get("status") == "ok"})
+        if (mb := (res.get("conservation") or {}).get("mass_balance")) and mb.get("value") is not None:
+            balances.append(mb)
+    azure_summary = {"parallel": mode, "aborted": bool(aborted_reason), **({"abort_reason": aborted_reason} if aborted_reason else {}),
+                     "jobs": [entry["azure"] for entry in sub_entries]}
+    if template is None:
+        return failed(aborted_reason or "; ".join(errors) or "no parallel Azure OpenFOAM sub-job succeeded", runs=runs,
+                      azure=azure_summary)
+    for o in obs:
+        observables.setdefault(o.id, {"status": "unavailable", "unit": o.unit, "case": o.case})
+    conservation = {}
+    if balances:
+        worst = max(balances, key=lambda mb: mb["value"])
+        conservation["mass_balance"] = {**worst, "ok": all(mb.get("ok") for mb in balances) and len(balances) == len(sub_entries)}
+    return {
+        "status": "failed" if aborted_reason else "ok",
+        **({"error": f"Azure parallel sweep aborted: {aborted_reason}"} if aborted_reason else {}),
+        "solver": template.get("solver"),
+        "model": template.get("model"),
+        "observables": observables,
+        "runs": runs,
+        "errors": errors,
+        "conservation": conservation,
+        "refinement": None,
+        "assumptions": template.get("assumptions"),
+        "azure": azure_summary,
+    }
 
 
 def _subjob_abort_reason(tag: str, root: Path, request_sha: str, outcome: dict[str, Any]) -> str | None:
@@ -490,6 +574,8 @@ def dispatch(sim: Any, obs: list, geometry: Any, cases: dict, *, dry_run: bool =
                     if why:
                         aborted_reason = why
                 entries.append({"tag": tag, "azure": evidence, "result": sub_res, "error": sub_res.get("error")})
+            if sim.solver == "openfoam":
+                return merge_openfoam_cases(sim, obs, entries, mode=mode, aborted_reason=aborted_reason)
             return merge_su2_results(sim, obs, entries, mode=mode, aborted_reason=aborted_reason)
         except (OSError, ValueError, RuntimeError) as exc:
             return failed(str(exc))

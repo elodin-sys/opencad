@@ -157,18 +157,20 @@ simulations:
     inputs:
       fluidDensity: {value: 1.204, unit: kg/m3, provenance: inferred, rationale: "air at 20 degC, 101.325 kPa; the packet's tip Mach 0.113 at 38.9 m/s gives a = 344 m/s (about 20 degC); air properties are not stated", uncertainty: 0.03}
       fluidViscosity: {value: 1.813e-5, unit: Pa s, provenance: inferred, rationale: "air at 20 degC; the packet's tip Reynolds 1.50e5 at 38.9 m/s and 58 mm chord gives nu = 1.50e-5 m2/s", uncertainty: 3.0e-7}
-    settings: {flow_key: flowLMin, speed_key: speedRpm, inlet_turbulence_pct: 5.0, inlet_diameter_mm: 1354.1, cell_mm: 28.0, surface_level: 3, layers: 0, background_cells_max: 400000, iterations: 1500, processes: 8, timeout_s: 36000}
+    settings: {flow_key: flowLMin, speed_key: speedRpm, inlet_turbulence_pct: 5.0, inlet_diameter_mm: 1354.1, cell_mm: 28.0, surface_level: 3, layers: 0, mesher: cfmesh, level_ductWall: 5, level_chamberWallFaces: 4, level_hubDiscWall: 4, level_shaftWall: 4, level_rotorWall: 4, smoke_factor: 1.0, iterations: 3000, min_iterations: 3000, processes: 8, timeout_s: 129600}
     outputs: [dpts_q1403, torque_q1403]
     regions:
       - {name: tip, shape: rotor_tip, inside_mm: 2.0, outside_mm: 3.0, axial_margin_mm: 5.0}
-    refinement: [1.0, {factor: 1.0, regions: {tip: 1}, iterations: 3000}, {factor: 1.0, regions: {tip: 2}, iterations: 1500}]
+      - {name: hubBore, shape: cylinder, point1: [-400.0, -152.0, 1515.0], point2: [-400.0, -130.0, 1515.0], radius: 26.0, surface_level: 6, description: "the 2 mm gap between the shaft collar (r 19) and the hub-disc bore (r 21), y -145..-138, and the hub-disc recess around it"}
+    refinement: [{factor: 1.0, regions: {tip: 1, hubBore: 1}}, {factor: 0.8, regions: {tip: 1, hubBore: 1}}, {factor: 0.64, regions: {tip: 1, hubBore: 1}}]
     description: >-
-      steady MRF simpleFoam k-omega SST at the design flow with a tip-gap mesh ladder: level 1.0 (walls 3.5 mm, rotating
-      walls 1.75 mm), then level 1.0 with the tip annulus refined one level (0.875 mm cells, 3000 iterations) and two
-      levels (0.4375 mm cells, 1500 iterations). The annulus runs from 2 mm inside to 3 mm outside the rotor's tip radius
-      (r 245.5..250.5 about the rotor axis) over the blade tips' axial reach plus 5 mm on each side, the rest of the mesh
-      as at level 1.0, so the ladder is a sensitivity study of the tip gap. inlet_diameter_mm is the equal-area diameter
-      of the 1200 x 1200 inlet cap
+      steady MRF simpleFoam k-omega SST at the design flow, meshed by cfMesh (cartesianMesh) on the rig domain, with a
+      three-level ladder that refines the whole mesh at every step (factors 1.0, 0.8, 0.64). At factor 1.0: interior 28 mm,
+      walls 3.5 mm, the duct 0.875 mm, the chamber wall 1.75 mm, the rotor, shaft and hub disc 0.875 mm (rotating walls one
+      level finer), the tip annulus (r 245.5..250.5 over the blade tips' axial reach plus 5 mm each side) and the hubBore
+      cylinder 0.4375 mm (5.7 cells across the 2.5 mm tip gap; 7.1 and 8.9 at factors 0.8 and 0.64); 3000 iterations at every
+      level (min_iterations = iterations, so no level stops early); the smoke case uses the level-1.0 sizes without regions.
+      inlet_diameter_mm is the equal-area diameter of the 1200 x 1200 inlet cap
   - id: mrfOffDesign
     physics: cfd_steady
     solver: openfoam
@@ -177,10 +179,13 @@ simulations:
     inputs:
       fluidDensity: {value: 1.204, unit: kg/m3, provenance: inferred, rationale: "air at 20 degC, 101.325 kPa (as mrfDesign); not stated", uncertainty: 0.03}
       fluidViscosity: {value: 1.813e-5, unit: Pa s, provenance: inferred, rationale: "air at 20 degC (as mrfDesign); not stated", uncertainty: 3.0e-7}
-    settings: {flow_key: flowLMin, speed_key: speedRpm, inlet_turbulence_pct: 5.0, inlet_diameter_mm: 1354.1, cell_mm: 28.0, surface_level: 3, layers: 0, background_cells_max: 400000, iterations: 1500, processes: 8, timeout_s: 6000}
+    settings: {flow_key: flowLMin, speed_key: speedRpm, inlet_turbulence_pct: 5.0, inlet_diameter_mm: 1354.1, cell_mm: 28.0, surface_level: 3, layers: 0, mesher: cfmesh, level_ductWall: 5, level_chamberWallFaces: 4, level_hubDiscWall: 4, level_shaftWall: 4, level_rotorWall: 4, smoke_factor: 1.0, iterations: 3000, min_iterations: 3000, processes: 8, timeout_s: 129600}
     outputs: [dpts_q1804, dpts_q0994]
-    refinement: [1.0]
-    description: the same MRF analysis at the two off-design flows, level 1.0 mesh only
+    regions:
+      - {name: tip, shape: rotor_tip, inside_mm: 2.0, outside_mm: 3.0, axial_margin_mm: 5.0}
+      - {name: hubBore, shape: cylinder, point1: [-400.0, -152.0, 1515.0], point2: [-400.0, -130.0, 1515.0], radius: 26.0, surface_level: 6, description: "the 2 mm gap between the shaft collar (r 19) and the hub-disc bore (r 21), y -145..-138, and the hub-disc recess around it"}
+    refinement: [{factor: 1.0, regions: {tip: 1, hubBore: 1}}, {factor: 0.8, regions: {tip: 1, hubBore: 1}}, {factor: 0.64, regions: {tip: 1, hubBore: 1}}]
+    description: the same cfMesh MRF analysis and three-level ladder as mrfDesign at the two off-design flows
 acceptance:
   clearances:
     - {name: rotorTipGap, a: rotor, b: duct, min_gap: 2.0, description: "2.5 mm tip clearance to the r 250 bore"}
@@ -215,3 +220,11 @@ open_questions:
   - "ECR 3 (timeout): mrfDesign timeout_s 20000 to 36000. Evidence: the tip: 2 level (about 7.6 M cells) needs about 16,000 s in the container (snappyHexMesh about 2,400 s, then 1500 iterations at about 9 s on 8 processes), near the former 20000. 36000 is 2.25 times that and keeps ECR 1's over-50 % margin after a memory retry that reruns the meshing (about 18,400 s). The level-1.0 run (5,995 s measured) and the tip: 1 run (4.18 M cells, 3000 iterations; its time is not in the evidence) share the value. Supersedes the ECR 2 timeout note."
   - "ECR 3 (global pair evidence): re-parsed as each run's mean over its last fifth of iterations, dpts_q1403 is 142.2 Pa at level 1.0 (3,775,749 cells; iteration spread 4.1, tail drift 1.0 %) and 92.6 Pa at level 0.7 (7.18 M cells), and torque_q1403 2.472 and 1.983 N m (pair GCI 3.0 for the pressure rise and 1.38 for the torque). The level-0.7 run meshed 7.18 M cells (ECR 1 estimated about 7.9 M). The tip-gap ladder refines only the annulus and leaves the rest of the mesh as at level 1.0: it is a sensitivity study of the tip gap and does not assess the discretisation of the rest of the mesh, so mrfDesign's predictions stay unresolved."
   - "ECR 3 (scope): mrfDesign.description now states the ladder (level 1.0, then the tip annulus refined one and two levels). Nothing else changes: mrfOffDesign keeps refinement [1.0] and timeout_s 6000, and the geometry, joints, boundaries, observables and every other mrfDesign setting (cell_mm, surface_level, layers, background_cells_max, iterations, processes, inlet values) stay as published."
+  - "ECR 4 (mesher): mrfDesign and mrfOffDesign move from snappyHexMesh to cfMesh (`mesher: cfmesh`) on the unchanged rig domain. OpenGrid, the mesher for bladed rows, cannot mesh this rotor: it is uncovered (solidity / sin(stagger) < 1 from 20 % span, 0.32 at the tip). The fluid geometry, boundaries, operating cases and observables are unchanged. `background_cells_max` (snappyHexMesh only) is removed; the case files are byte-identical without it."
+  - "ECR 4 (wall sizes and regions): cfMesh left one to seven faces with skewness 4.1-17, or inverted cells, at isolated sharp rig features in eight trial setups. Those features are the nozzle lip flange rim (r 325, y -505), the flange grooves (r 274.5-285.5, y -455..-442), the chamber-wall/diffuser junction (r 273, y -159), the hub-disc bolt holes and recesses (r 20-73, y -143..-186) and the 2 mm shaft-collar/hub-bore gap (r 19-21, y -145..-138). The factor-2 smoke had inverted cells in every trial. With level_ductWall 5, level_chamberWallFaces 4, level_hubDiscWall 4, level_shaftWall 4, the hubBore region (surface_level 6) and smoke_factor 1.0, every mesh is native checkMesh `Mesh OK.` (nothing relaxed). Prism, attempt-1 sizes: smoke 14.41 M, 1.0 37.36 M, 0.8 67.02 M, 0.64 119.48 M cells. Azure, final setup: smoke 15.27 M, 1.0 38.31 M, 0.8 68.86 M, 0.64 122.42 M cells."
+  - "ECR 4 (ladder, attempt 1, without level_rotorWall): development case q1403 on Azure, 3000 forced iterations. dpts_q1403 134.53 / 132.01 / 130.43 Pa at 37.36 / 67.02 / 119.48 M cells: monotone, order 2.32, GCI 3.2 %, resolved (Richardson 127.05 Pa). torque_q1403 2.3014 / 2.3224 / 2.3582 N m: divergent (steps +0.021, +0.036), GCI 9.7 % (Fs 3), unresolved. Tail drifts are at most 0.65 %, so the mesh dependence is discretisation, not iteration."
+  - "ECR 4 (ladder, attempt 2, the stated setup): only the torque failed in attempt 1, and the rotor walls were the coarsest torque-carrying surface (1.75 mm at factor 1). The one further attempt the retirement plan allows therefore refines them one level (level_rotorWall 4). q1403 on Azure, 3000 forced iterations, every level `Mesh OK.`, smoke assertions pass. dpts_q1403 139.09 / 138.04 / 135.13 Pa at 38.31 / 68.86 / 122.42 M cells: divergent (steps -1.05 and -2.91 Pa, both inside the iteration spread of 4.85 / 5.88 / 1.65 Pa), GCI 13.8 % (Fs 3), unresolved. torque_q1403 2.3562 / 2.3857 / 2.4084 N m: monotone, order 1.26, GCI 4.3 %, resolved (Richardson 2.492 N m)."
+  - "ECR 4 (status): no ladder has resolved both q1403 predictions. Under the plan's stop rule the held-out flows (q1804, q0994) were not run with this setup, and no prediction from it has been scored. The scored record remains the snappyHexMesh scorecard of 4 Dec 2026. Every choice above is logged in truth/calibration-log.yaml (fan-01 attempts 5-7) and was made from the development case only."
+  - "ECR 4 (snappyHexMesh comparison, no new snappyHexMesh run): at q1403 the recorded snappyHexMesh meshes gave 94.7 Pa / 1.983 N m (level 1.0 with the tip annulus at 0.4375 mm, 6.69 M cells, not `Mesh OK.`: two faces of skewness 4.56) and 92.6 Pa / 1.983 N m (global level 0.7, 7.18 M cells). The cfMesh finest levels give 130.4 Pa / 2.358 N m (attempt 1) and 135.1 Pa / 2.408 N m (attempt 2). The difference is +36 to +40 Pa (+38 to +43 %) in pressure rise and +0.38 to +0.43 N m (+19 to +21 %) in torque. The two meshers differ at the same tip-gap size: in wall sizes (snappyHexMesh 3.5 mm walls and 1.75 mm rotating walls), in cell type, and in mesh validity."
+  - "ECR 4 (cost): Azure HB368rs_v5 at 368 ranks. Attempt-2 single-level jobs: 1.0 with the smoke 6,176 s; 0.8 7,985 s; 0.64 13,709 s wall. Attempt 1 ran smoke plus three levels in one job in 26,277 s. cartesianMesh runs on 16 threads and is several times slower on Azure than on a Prism CPU machine. A multi-level OpenFOAM ladder is one sequential Azure job, and Azure CFD results are not cached, so a drive re-runs every level."
+  - "ECR 4 (timeout): timeout_s 129600 per run (36 h), above the measured 13,709 s for the finest level with margin for a sequential job. azure_run_seconds is supplied at run time (OPENCAD_AZURE_RUN_SECONDS)."

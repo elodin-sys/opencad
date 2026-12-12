@@ -407,15 +407,21 @@ def _touches(row: dict[str, Any], surfaces: list[dict[str, Any]], tol: float) ->
         area_error = abs(row["area"] - candidate["area"])
         if centroid_error <= tol and bbox_error <= tol and area_error <= 1e-6 * max(1.0, row["area"]):
             return True
+    points: list[np.ndarray] | None = None
     if row["type"] == "plane":
         normal = np.asarray(row["normal"], float)
-        for candidate in candidates:
-            other_normal = np.asarray(candidate["normal"], float)
-            if abs(float(np.dot(normal, other_normal))) < math.cos(math.radians(ANGLE_TOL_DEG)):
-                continue
-            if abs(float(np.dot(np.subtract(row["centroid"], candidate["centroid"]), other_normal))) <= tol:
+        coplanar = [
+            candidate
+            for candidate in candidates
+            if abs(float(np.dot(normal, np.asarray(candidate["normal"], float)))) >= math.cos(math.radians(ANGLE_TOL_DEG))
+            and abs(float(np.dot(np.subtract(row["centroid"], candidate["centroid"]), np.asarray(candidate["normal"], float)))) <= tol
+        ]
+        if coplanar:
+            points = _face_points(row["face"])
+            if points and _on_faces(points, coplanar, tol):
                 return True
     if row["type"] == "cylinder":
+        coaxial = []
         for candidate in candidates:
             offset, angle = brep.axis_distance(
                 row["axis_point"],
@@ -424,12 +430,17 @@ def _touches(row: dict[str, Any], surfaces: list[dict[str, Any]], tol: float) ->
                 candidate["axis_dir"],
             )
             if angle <= ANGLE_TOL_DEG and offset <= tol and abs(row["radius"] - candidate["radius"]) <= tol:
+                coaxial.append(candidate)
+        if coaxial:
+            points = _face_points(row["face"])
+            if points and _on_faces(points, coaxial, tol):
                 return True
     # a plane or a cylinder was decided against its own type above; it can still lie on a free-form face of the body
     rest = [candidate for candidate in nearby if row["type"] == "other" or candidate["type"] == "other"]
     if not rest:
         return False
-    points = _face_points(row["face"])
+    if points is None:
+        points = _face_points(row["face"])
     return bool(points) and _on_faces(points, rest, tol)
 
 
@@ -540,25 +551,48 @@ def boundaries(actx: AsmCtx, shapes: dict[str, Any]) -> dict[str, Any]:
                         labels[b.name]["ok"] = False
         unassigned = [r["id"] for r in rows if r["id"] not in claims]
         conflicts = {i: names for i, names in claims.items() if len(names) > 1}
+        surface = write_patches(actx.results_dir / "boundaries" / f"{body}.stl", rows, claims, shape=shape)
         out[body] = {"faces": [{k: v for k, v in r.items() if k != "face"} | {"label": (claims.get(r["id"]) or [None])[0]} for r in rows],
                      "labels": labels, "unassigned": unassigned, "conflicts": conflicts,
                      "resolved_same_role_conflicts": resolved_same_role,
                      "stationary_on_rotating": stationary_on_rotating,
-                     "ok": not unassigned and not conflicts and all(v["ok"] for v in labels.values())}
-        write_patches(actx.results_dir / "boundaries" / f"{body}.stl", rows, claims)
+                     "surface": surface,
+                     "ok": not unassigned and not conflicts and all(v["ok"] for v in labels.values()) and surface["closed"]}
+        if not surface["closed"]:
+            out[body]["error"] = (
+                f"the boundary surface of {body} is not closed: {surface['open_edges']} open and {surface['nonmanifold_edges']} "
+                f"non-manifold edges remain after indexing its triangulation by topology and closing cracks narrower than "
+                f"{CRACK_MM:g} mm (near {surface.get('defects_at')}); a mesher cannot tell inside from outside there, so the CAD "
+                "body has to be repaired (sliver faces, gaps between faces)"
+            )
     return out
 
 
-def write_patches(path: Path, rows: list[dict[str, Any]], claims: dict[int, list[str]]) -> Path:
-    """One ASCII STL with a `solid <label>` block per boundary (snappyHexMesh regions); triangles follow each face's orientation."""
+CRACK_MM = 0.5  # an open loop of the indexed surface no wider than this is a crack left by a failed face triangulation
+T_JUNCTION_MM = 0.06  # a boundary vertex this close to an open edge (past BRepMesh's 0.05 mm chordal deflection) lies on it
+MERGE_MM = 1e-4  # mesh edges and B-rep edges shorter than this collapse to a point
+
+
+def write_patches(path: Path, rows: list[dict[str, Any]], claims: dict[int, list[str]], *, shape: Any = None) -> dict[str, Any]:
+    """One ASCII STL with a `solid <label>` block per boundary (the mesher's patch regions); triangles follow each face's
+    orientation. Returns the surface record: triangles, open and non-manifold edges as a reader sees them (equal written
+    coordinates are one point), `closed`, and `repair` when the face-by-face surface was not closed.
+
+    Each face is written from its own triangulation; where those meet exactly (every surface so far but a few) the file is
+    that, byte for byte. Where they do not (sub-micrometre CAD edges, a sliver face whose triangulation misses part of its
+    boundary, two faces whose shared-edge nodes differ within the edge tolerance), the same triangulations are re-indexed by
+    topology (`_indexed_surface`) and the cracks closed (`_close_cracks`); a distance weld is never used, since it merges the
+    two sides of a knife edge such as a pump cutwater into non-manifold edges. A surface still open is written, reported, and
+    fails the boundary check."""
     from OCP.BRep import BRep_Tool
     from OCP.BRepMesh import BRepMesh_IncrementalMesh
     from OCP.TopAbs import TopAbs_REVERSED
     from OCP.TopLoc import TopLoc_Location
 
+    labels = [(claims.get(row["id"]) or ["unassigned"])[0] for row in rows]
     groups: dict[str, list[str]] = {}
-    for row in rows:
-        label = (claims.get(row["id"]) or ["unassigned"])[0]
+    written: list[tuple[str, str, str]] = []
+    for row, label in zip(rows, labels):
         f = row["face"]
         BRepMesh_IncrementalMesh(f, 0.05, False, 0.3, True)
         loc = TopLoc_Location()
@@ -573,13 +607,336 @@ def write_patches(path: Path, rows: list[dict[str, Any]], claims: dict[int, list
             if rev:
                 b, c = c, b
             p = [np.array([q.X(), q.Y(), q.Z()]) for q in (tri.Node(x).Transformed(trsf) for x in (a, b, c))]
-            n = np.cross(p[1] - p[0], p[2] - p[0])
-            n = n / (np.linalg.norm(n) or 1.0)
-            lines.append(f"  facet normal {n[0]:.6e} {n[1]:.6e} {n[2]:.6e}\n    outer loop\n" + "".join(f"      vertex {v[0]:.6e} {v[1]:.6e} {v[2]:.6e}\n" for v in p)
-                         + "    endloop\n  endfacet\n")
+            lines.append(_facet(p))
+            written.append(tuple(_vertex(v) for v in p))
+    record = _edge_counts(written)
+    if not (record["open_edges"] or record["nonmanifold_edges"]) or shape is None:
+        record["closed"] = not (record["open_edges"] or record["nonmanifold_edges"])
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("".join(f"solid {label}\n{''.join(tris)}endsolid {label}\n" for label, tris in groups.items()), encoding="utf-8")
+        return record
+    points, per_face, repair = _indexed_surface(shape, [row["face"] for row in rows])
+    points, per_face, cracks = _close_cracks(points, per_face)
+    repair.update(cracks)
+    if cracks["holes_left"]:
+        per_face, split = _split_t_junctions(points, per_face)
+        repair.update(split)
+    groups = {}
+    written = []
+    for t, label in zip(per_face, labels):
+        if t is None:
+            continue
+        lines = groups.setdefault(label, [])
+        for tri_ids in t:
+            p = points[tri_ids]
+            verts = tuple(_vertex(v) for v in p)
+            if len(set(verts)) < 3:
+                repair["dropped_when_written"] = repair.get("dropped_when_written", 0) + 1
+                continue
+            lines.append(_facet(p))
+            written.append(verts)
+    fixed = _edge_counts(written)
+    out = fixed | {"closed": not (fixed["open_edges"] or fixed["nonmanifold_edges"]),
+                   "repair": repair | {"face_by_face": record}}
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("".join(f"solid {label}\n{''.join(tris)}endsolid {label}\n" for label, tris in groups.items()), encoding="utf-8")
-    return path
+    return out
+
+
+def _vertex(v: np.ndarray) -> str:
+    return f"{v[0]:.6e} {v[1]:.6e} {v[2]:.6e}"
+
+
+def _facet(p: list[np.ndarray] | np.ndarray) -> str:
+    n = np.cross(p[1] - p[0], p[2] - p[0])
+    n = n / (np.linalg.norm(n) or 1.0)
+    return (f"  facet normal {n[0]:.6e} {n[1]:.6e} {n[2]:.6e}\n    outer loop\n" + "".join(f"      vertex {_vertex(v)}\n" for v in p)
+            + "    endloop\n  endfacet\n")
+
+
+def _edge_counts(written: list[tuple[str, str, str]]) -> dict[str, Any]:
+    """Triangles, open and non-manifold edges of written facets, equal vertex text being one point (as a reader merges them);
+    facets whose vertices coincide as written are left out of the edge count."""
+    ids: dict[str, int] = {}
+    tris = [[ids.setdefault(v, len(ids)) for v in t] for t in written]
+    tri = np.asarray([t for t in tris if len(set(t)) == 3], int).reshape(-1, 3)
+    out: dict[str, Any] = {"triangles": len(written), "degenerate": len(written) - len(tri), "open_edges": 0, "nonmanifold_edges": 0}
+    if len(tri):
+        e = np.sort(np.concatenate([tri[:, [0, 1]], tri[:, [1, 2]], tri[:, [2, 0]]]), axis=1)
+        edges, uses = np.unique(e, axis=0, return_counts=True)
+        out.update(open_edges=int((uses == 1).sum()), nonmanifold_edges=int((uses > 2).sum()))
+        if out["open_edges"] or out["nonmanifold_edges"]:
+            text = {i: v for v, i in ids.items()}
+            out["defects_at"] = [text[int(edges[k][0])] for k in np.flatnonzero(uses != 2)[:5]]
+    return out
+
+
+def _indexed_surface(shape: Any, faces: list[Any]) -> tuple[np.ndarray, list[np.ndarray | None], dict[str, Any]]:
+    """The faces' existing triangulations indexed by topology instead of by coordinates: a node on an edge is (edge,
+    parameter), an edge end is its vertex, every node of a degenerated edge (a pole) is its vertex, interior nodes belong to
+    their face; one triangulation node carrying two keys joins them, B-rep edges and mesh edges shorter than MERGE_MM
+    collapse, and triangles that collapse are dropped. Faces sharing an edge then share its points exactly."""
+    from OCP.BRep import BRep_Tool
+    from OCP.BRepGProp import BRepGProp
+    from OCP.GProp import GProp_GProps
+    from OCP.TopAbs import TopAbs_EDGE, TopAbs_REVERSED, TopAbs_VERTEX
+    from OCP.TopExp import TopExp, TopExp_Explorer
+    from OCP.TopLoc import TopLoc_Location
+    from OCP.TopoDS import TopoDS
+    from OCP.TopTools import TopTools_IndexedMapOfShape
+
+    vmap, emap = TopTools_IndexedMapOfShape(), TopTools_IndexedMapOfShape()
+    TopExp.MapShapes_s(shape, TopAbs_VERTEX, vmap)
+    TopExp.MapShapes_s(shape, TopAbs_EDGE, emap)
+    keys: dict[tuple, int] = {}
+    coords: list[tuple[float, float, float]] = []
+    parent: list[int] = []
+
+    def find(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    def union(a: int, b: int) -> None:
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            parent[max(ra, rb)] = min(ra, rb)
+
+    def gid(key: tuple, xyz: tuple[float, float, float]) -> int:
+        index = keys.get(key)
+        if index is None:
+            index = keys[key] = len(coords)
+            coords.append(xyz)
+            parent.append(index)
+        return index
+
+    def vertex(v: Any) -> int:
+        p = BRep_Tool.Pnt_s(v)
+        return gid(("v", vmap.FindIndex(v)), (p.X(), p.Y(), p.Z()))
+
+    def ends_of(edge: Any) -> list[tuple[float, Any]]:
+        ends = []
+        exp = TopExp_Explorer(edge, TopAbs_VERTEX)
+        while exp.More():
+            v = TopoDS.Vertex_s(exp.Current())
+            exp.Next()
+            ends.append((BRep_Tool.Parameter_s(v, edge), v))
+        return ends
+
+    joined = conflicts = missing = 0
+    for i in range(1, emap.Extent() + 1):
+        edge = TopoDS.Edge_s(emap.FindKey(i))
+        props = GProp_GProps()
+        BRepGProp.LinearProperties_s(edge, props)
+        ends = ends_of(edge)
+        if len(ends) == 2 and (BRep_Tool.Degenerated_s(edge) or props.Mass() < MERGE_MM):
+            a, b = vertex(ends[0][1]), vertex(ends[1][1])
+            if find(a) != find(b):
+                union(a, b)
+                joined += 1
+    per_face: list[np.ndarray | None] = []
+    for fi, face in enumerate(faces):
+        loc = TopLoc_Location()
+        tri = BRep_Tool.Triangulation_s(face, loc)
+        if tri is None:
+            per_face.append(None)
+            missing += 1
+            continue
+        trsf = loc.Transformation()
+        nodes = [(q.X(), q.Y(), q.Z()) for q in (tri.Node(i).Transformed(trsf) for i in range(1, tri.NbNodes() + 1))]
+        local = [-1] * len(nodes)
+
+        def assign(local: list[int], node: int, g: int) -> None:
+            nonlocal conflicts
+            if local[node] >= 0 and find(local[node]) != find(g):
+                union(local[node], g)
+                conflicts += 1
+            local[node] = g
+
+        exp = TopExp_Explorer(face, TopAbs_EDGE)
+        while exp.More():
+            edge = TopoDS.Edge_s(exp.Current())
+            exp.Next()
+            poly = BRep_Tool.PolygonOnTriangulation_s(edge, tri, loc)
+            if poly is None:
+                continue
+            idx, n = poly.Nodes(), poly.NbNodes()
+            if BRep_Tool.Degenerated_s(edge):
+                g = vertex(TopExp.FirstVertex_s(edge))
+                for k in range(1, n + 1):
+                    assign(local, idx.Value(k) - 1, g)
+                continue
+            ei = emap.FindIndex(edge)
+            params = poly.Parameters() if poly.HasParameters() else None
+            ends = ends_of(edge)
+            for k in range(1, n + 1):
+                node = idx.Value(k) - 1
+                if k in (1, n) and ends:
+                    if params is not None:
+                        t = params.Value(k)
+                        v = min(ends, key=lambda end: abs(end[0] - t))[1]
+                    else:
+                        v = ends[0][1] if k == 1 else ends[-1][1]
+                    assign(local, node, vertex(v))
+                else:
+                    key = ("e", ei, round(params.Value(k), 12)) if params is not None else ("e", ei, k)
+                    assign(local, node, gid(key, nodes[node]))
+        for i, g in enumerate(local):
+            if g < 0:
+                local[i] = gid(("f", fi, i), nodes[i])
+        t = np.asarray([tri.Triangle(k).Get() for k in range(1, tri.NbTriangles() + 1)], int).reshape(-1, 3) - 1
+        t = np.asarray(local)[t]
+        if face.Orientation() == TopAbs_REVERSED:
+            t = t[:, [0, 2, 1]]
+        per_face.append(t)
+    points = np.asarray(coords, float)
+    live = [t for t in per_face if t is not None]
+    short = 0
+    if live:
+        allt = np.concatenate(live)
+        e = np.unique(np.sort(np.concatenate([allt[:, [0, 1]], allt[:, [1, 2]], allt[:, [2, 0]]]), axis=1), axis=0)
+        for a, b in e[np.linalg.norm(points[e[:, 0]] - points[e[:, 1]], axis=1) < MERGE_MM]:
+            union(int(a), int(b))
+            short += 1
+    root = np.asarray([find(i) for i in range(len(points))], int)
+    dropped = 0
+    out: list[np.ndarray | None] = []
+    for t in per_face:
+        if t is None:
+            out.append(None)
+            continue
+        t = root[t]
+        keep = (t[:, 0] != t[:, 1]) & (t[:, 1] != t[:, 2]) & (t[:, 0] != t[:, 2])
+        dropped += int((~keep).sum())
+        out.append(t[keep])
+    return points, out, {"merge_mm": MERGE_MM, "faces_without_triangulation": missing, "joined_short_brep_edges": joined,
+                         "node_conflicts": conflicts, "collapsed_mesh_edges": short, "dropped_triangles": dropped}
+
+
+def _split_t_junctions(points: np.ndarray, per_face: list[np.ndarray | None]) -> tuple[list[np.ndarray | None], dict[str, Any]]:
+    """Close T-junctions: where two faces meet along an edge the B-rep does not share (one side's edge split at a vertex the
+    other side's edge does not have), an open edge has open-boundary vertices of the other side lying on it, within
+    T_JUNCTION_MM of the segment. The triangle that owns the edge is split at those vertices, in order along it, so both sides
+    use the same points; only vertices on open edges are considered, so a closed region is never touched. Repeated until no
+    edge splits."""
+    from scipy.spatial import cKDTree
+
+    splits = 0
+    per_face = [None if t is None else t.copy() for t in per_face]
+    for _ in range(8):
+        owners: dict[tuple[int, int], tuple[int, int, int]] = {}  # half-edge -> (face, triangle row, third vertex)
+        for f, t in enumerate(per_face):
+            if t is None:
+                continue
+            for r, (a, b, c) in enumerate(t.tolist()):
+                owners[(a, b)] = (f, r, c)
+                owners[(b, c)] = (f, r, a)
+                owners[(c, a)] = (f, r, b)
+        open_half = [(a, b) for (a, b) in owners if (b, a) not in owners]
+        if not open_half:
+            break
+        ends = sorted({v for edge in open_half for v in edge})
+        tree = cKDTree(points[ends])
+        replace: dict[tuple[int, int], list[tuple[int, int, int]]] = {}
+        for a, b in open_half:
+            f, r, w = owners[(a, b)]
+            if (f, r) in replace:
+                continue
+            pa, pb = points[a], points[b]
+            d = pb - pa
+            length = float(np.linalg.norm(d))
+            if length == 0.0:
+                continue
+            on = []
+            for k in tree.query_ball_point((pa + pb) / 2, length / 2 + T_JUNCTION_MM):
+                v = ends[k]
+                if v in (a, b):
+                    continue
+                s = float(np.dot(points[v] - pa, d)) / length**2
+                if 0.0 < s < 1.0 and float(np.linalg.norm(pa + s * d - points[v])) <= T_JUNCTION_MM:
+                    on.append((s, v))
+            if on:
+                chain = [a, *(v for _, v in sorted(on)), b]
+                replace[(f, r)] = [(chain[i], chain[i + 1], w) for i in range(len(chain) - 1)]
+        if not replace:
+            break
+        for f in {f for f, _ in replace}:
+            rows = [r for g, r in replace if g == f]
+            keep = np.ones(len(per_face[f]), bool)
+            keep[rows] = False
+            added = np.asarray([tri for r in rows for tri in replace[(f, r)]], int)
+            per_face[f] = np.concatenate([per_face[f][keep], added])
+        splits += len(replace)
+    return per_face, {"t_junction_mm": T_JUNCTION_MM, "split_triangles": splits}
+
+
+def _close_cracks(points: np.ndarray, per_face: list[np.ndarray | None]) -> tuple[np.ndarray, list[np.ndarray | None], dict[str, Any]]:
+    """Close the cracks a failed face triangulation leaves (BRepMesh does not always recover the boundary of a micrometre-wide
+    sliver face): the half-edges without a twin are chained into loops, a loop is split where it meets itself, and each loop
+    no wider than CRACK_MM is fanned from a new point at its centroid (a three-edge loop is one triangle). A fill triangle joins
+    the face of the half-edge it closes and runs against it, so the orientation stays consistent."""
+    live = [(i, t) for i, t in enumerate(per_face) if t is not None]
+    record: dict[str, Any] = {"crack_mm": CRACK_MM, "open_half_edges": 0, "cracks_closed": 0, "fill_triangles": 0, "holes_left": 0}
+    if not live:
+        return points, per_face, record
+    have: set[tuple[int, int]] = set()
+    halves: list[tuple[int, int, int]] = []
+    for i, t in live:
+        for a, b in np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]):
+            have.add((int(a), int(b)))
+            halves.append((int(a), int(b), i))
+    open_half = [(a, b, f) for a, b, f in halves if (b, a) not in have]
+    record["open_half_edges"] = len(open_half)
+    if not open_half:
+        return points, per_face, record
+    nxt: dict[int, list[tuple[int, int]]] = {}
+    for a, b, f in open_half:
+        nxt.setdefault(b, []).append((a, f))
+    loops: list[list[tuple[int, int, int]]] = []
+    while nxt:
+        start = next(iter(nxt))
+        loop, cur = [], start
+        while cur in nxt:
+            a, f = nxt[cur].pop()
+            if not nxt[cur]:
+                del nxt[cur]
+            loop.append((cur, a, f))
+            cur = a
+            if cur == start:
+                break
+        loops.append(loop)
+    new_points = [tuple(p) for p in points]
+    extra: dict[int, list[tuple[int, int, int]]] = {}
+    for loop in loops:
+        stack: list[tuple[int, int, int]] = []
+        simple: list[list[tuple[int, int, int]]] = []
+        for seg in loop:
+            stack.append(seg)
+            starts = [s[0] for s in stack]
+            if seg[1] in starts:
+                k = starts.index(seg[1])
+                simple.append(stack[k:])
+                stack = stack[:k]
+        if stack:
+            simple.append(stack)
+        for s in simple:
+            ids = [seg[0] for seg in s]
+            if s[-1][1] != s[0][0] or float(np.ptp(points[ids], axis=0).max()) > CRACK_MM:
+                record["holes_left"] += 1
+                continue
+            record["cracks_closed"] += 1
+            if len(s) == 3:
+                extra.setdefault(s[0][2], []).append((s[0][0], s[1][0], s[2][0]))
+                record["fill_triangles"] += 1
+                continue
+            c = len(new_points)
+            new_points.append(tuple(points[ids].mean(axis=0)))
+            for b, a, f in s:
+                extra.setdefault(f, []).append((b, a, c))
+                record["fill_triangles"] += 1
+    out = [None if t is None else (np.concatenate([t, np.asarray(extra[i], int)]) if i in extra else t) for i, t in enumerate(per_face)]
+    return np.asarray(new_points, float), out, record
 
 
 def run(actx: AsmCtx) -> dict[str, Any]:

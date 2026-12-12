@@ -1,6 +1,6 @@
-"""OpenFOAM adapter: case writing on a box duct (no container), and on a synthetic mixer with an inlet and an outlet, snappyHexMesh
-from the labelled fluid STL, MRF rotor zone, patch pressures, mass balance and rotor torque (needs a running container runtime with
-the OpenFOAM image; about 3 minutes)."""
+"""OpenFOAM adapter: case writing on a box duct (no container), and on a synthetic mixer with an inlet and an outlet, cfMesh from
+the labelled fluid STL, MRF rotor zone, patch pressures, mass balance and rotor torque (needs a running container runtime with an
+OpenFOAM image that carries cfMesh; about 3 minutes)."""
 
 import copy
 import math
@@ -92,40 +92,14 @@ def _case(tmp_path, sim, geom, cell_mm=1.0, **kw):
     )
 
 
-def test_background_is_coarsened_under_its_cap_and_the_fluid_refined_back(tmp_path):
-    sim, geom = _duct(tmp_path)
-    info = _case(tmp_path, sim, geom)
-    snappy = (tmp_path / "case" / "system" / "snappyHexMeshDict").read_text()
-    assert (
-        info["inside_level"] == 1
-        and info["cell_background_mm"] == 2.0
-        and np.prod(info["cells_background"]) <= openfoam.BACKGROUND_CELLS_MAX
-    )
-    assert (
-        "fluid { mode inside; levels ((1e15 1)); }" in snappy
-        and "walls { level (2 2);" in snappy
-        and "addLayers false" in snappy
-    )
-    assert (
-        info["wall_cell_mm"] == 0.5 and info["cells_estimate"] > 1e7
-    )  # the fluid at 1 mm is 1e7 cells whatever the box
-    sim, geom = _duct(tmp_path / "b", background_cells_max=1e9)
-    info = _case(tmp_path / "b", sim, geom)
-    assert (
-        info["inside_level"] == 0
-        and info["cell_background_mm"] == 1.0
-        and "mode inside" not in (tmp_path / "b" / "case" / "system" / "snappyHexMeshDict").read_text()
-    )
-
-
 def test_steady_mesher_ignores_external_mesh_patches(tmp_path):
     sim, geom = _duct(tmp_path)
     geom.contract.boundaries.append(
         SimpleNamespace(name="amiR", role="interface", body="air", select="mesh_patch")
     )
     _case(tmp_path, sim, geom)
-    snappy = (tmp_path / "case" / "system" / "snappyHexMeshDict").read_text()
-    assert "amiR" not in snappy
+    mesh_dict = (tmp_path / "case" / "system" / "meshDict").read_text()
+    assert "amiR" not in mesh_dict
 
 
 def test_a_rotating_wall_spins_with_the_rotor_outside_its_zone(tmp_path, monkeypatch):
@@ -159,14 +133,14 @@ def test_a_rotating_wall_spins_with_the_rotor_outside_its_zone(tmp_path, monkeyp
 
 
 def test_prism_layers_and_the_inlet_turbulence_are_written(tmp_path):
-    sim, geom = _duct(tmp_path, size=(100.0, 50.0, 50.0), layers=3, final_layer_thickness=0.4)
+    sim, geom = _duct(tmp_path, size=(100.0, 50.0, 50.0), layers=3)
     info = _case(tmp_path, sim, geom, turbulence_pct=7.0)
-    snappy = (tmp_path / "case" / "system" / "snappyHexMeshDict").read_text()
+    mesh_dict = (tmp_path / "case" / "system" / "meshDict").read_text()
     assert (
-        "addLayers true" in snappy
-        and "walls { nSurfaceLayers 3; }" in snappy
-        and "inlet { nSurfaceLayers" not in snappy
-        and "finalLayerThickness 0.4" in snappy
+        "boundaryLayers" in mesh_dict
+        and "walls { nLayers 3;" in mesh_dict
+        and "inlet { nLayers" not in mesh_dict
+        and info["layers"] == 3
     )
     k = float((tmp_path / "case" / "0" / "k").read_text().split("internalField uniform ")[1].split(";")[0])
     assert info["inlet_turbulence_pct"] == 7.0 and k == pytest.approx(1.5 * (0.07 * info["u_inlet"]) ** 2)
@@ -206,7 +180,7 @@ def test_a_run_killed_for_memory_is_retried_once_at_twice_the_memory(tmp_path, m
 
 
 def test_a_changed_case_starts_clean(tmp_path):
-    """A later time directory would make snappyHexMesh (startFrom latestTime) write its mesh there, leaving constant/polyMesh the box."""
+    """A case whose inputs changed keeps no earlier time, processor, postProcessing or mesh directory to be read as its own."""
     for d in (
         "0",
         "1500/polyMesh",
@@ -261,52 +235,6 @@ def test_a_run_finished_elsewhere_is_adopted_by_its_start_marker(tmp_path):
     assert old.exists()
     openfoam.adopt(case, old, "abc", 3000, 8)
     assert (case / "3000").is_dir() and not old.exists()
-
-
-@CONTAINER
-def test_snappy_refines_only_inside_a_tip_annulus(tmp_path, monkeypatch):
-    sim, geom = _duct(tmp_path, size=(100.0, 50.0, 50.0))
-    sim.regions = [
-        SimpleNamespace(name="tip", shape="rotor_tip", body=None, inside_mm=2.0, outside_mm=2.0, axial_margin_mm=0.0)
-    ]
-    monkeypatch.setattr(
-        openfoam, "tip_band", lambda *a: (np.array([0.0, 25.0, 25.0]), np.array([1.0, 0.0, 0.0]), 15.0, 20.0, 80.0)
-    )
-    cells = {}
-    for name, regions in (("plain", None), ("tip", {"tip": 1})):
-        case = tmp_path / name
-        openfoam.write_case(
-            case / "case",
-            sim=sim,
-            geom=geom,
-            fluid="air",
-            rotor=None,
-            cell_mm=5.0,
-            flow_m3s=0.01,
-            omega=0.0,
-            probes=[],
-            iterations=10,
-            procs=1,
-            regions=regions,
-        )
-        (case / "case" / "Allrun").write_text(
-            f"source {openfoam.BASHRC}\nset -e\ncd /case\nblockMesh > log.blockMesh 2>&1\n"
-            "snappyHexMesh -overwrite > log.snappyHexMesh 2>&1\ncheckMesh > log.checkMesh 2>&1 || true\n"
-        )
-        r = runtime.run(
-            openfoam.IMAGE,
-            ["bash", "/case/Allrun"],
-            mounts={case / "case": "/case"},
-            workdir="/case",
-            rt=RT,
-            cpus=2,
-            memory="4G",
-            timeout=600,
-        )
-        assert r["code"] == 0, (case / "case" / "log.snappyHexMesh").read_text()[-2000:]
-        cells[name] = openfoam.parse_results(case / "case", 1.2, 0.0)["cells"]
-    annulus = math.pi * (17.0**2 - 13.0**2) * 60.0 / 1.25**3  # cells of 1.25 mm filling the annulus
-    assert cells["plain"] + 0.5 * annulus < cells["tip"] < cells["plain"] + 3 * annulus, cells
 
 
 def test_a_blade_row_on_a_spinning_drum_gets_its_own_mrf_band(tmp_path):
@@ -453,11 +381,10 @@ def test_patch_levels_override_each_surface_and_keep_the_rotating_increment(tmp_
     sim, geom = _duct(tmp_path, surface_level=1, level_inlet=0, level_walls=3)
     geom.contract.boundaries[2].role = "rotating_wall"
     info = _case(tmp_path, sim, geom)
-    snappy = (tmp_path / "case" / "system" / "snappyHexMeshDict").read_text()
-    assert info["inside_level"] == 1
-    assert "inlet { level (1 1);" in snappy
-    assert "outlet { level (2 2);" in snappy
-    assert "walls { level (4 5);" in snappy
+    mesh_dict = (tmp_path / "case" / "system" / "meshDict").read_text()
+    assert info["patch_cell_mm"] == {"inlet": 1.0, "outlet": 0.5, "walls": 0.0625}  # 1 mm interior; walls 3 + 1 rotating
+    assert "inlet { cellSize 0.001; }" in mesh_dict and "walls { cellSize 6.25e-05; }" in mesh_dict
+    assert "outlet { cellSize" not in mesh_dict and "boundaryCellSize 0.0005;" in mesh_dict
 
 
 @pytest.mark.parametrize(
@@ -473,13 +400,12 @@ def test_absolute_regions_use_interior_level_and_preserve_relative_default(tmp_p
     sim, geom = _duct(tmp_path, surface_level=1, level_walls=4)
     sim.regions = [RefinementRegion(name="bladeRow", shape=shape, surface_level=3, **geometry)]
     info = _case(tmp_path, sim, geom, regions={"bladeRow": 2})
-    snappy = (tmp_path / "case" / "system" / "snappyHexMeshDict").read_text()
-    assert info["inside_level"] == 1
-    assert "bladeRow { mode inside; levels ((1e15 4)); }" in snappy
-    assert info["refinement_regions"]["bladeRow"]["cell_mm"] == pytest.approx(0.125)
+    mesh_dict = (tmp_path / "case" / "system" / "meshDict").read_text()
+    assert "bladeRow { type " in mesh_dict and "cellSize 0.000125;" in mesh_dict
+    assert info["refinement_regions"]["bladeRow"]["cell_mm"] == pytest.approx(0.125)  # absolute: 1 mm / 2^3
     sim.regions[0].surface_level = None
     info = _case(tmp_path, sim, geom, regions={"bladeRow": 2})
-    assert info["refinement_regions"]["bladeRow"]["level"] == 7  # finest patch 5 plus two relative levels
+    # relative: two halvings past the finest wall size (walls level 4: 1/16 mm)
     assert info["refinement_regions"]["bladeRow"]["cell_mm"] == pytest.approx(0.015625)
 
 
@@ -599,12 +525,12 @@ def test_split_keys_exclude_execution_controls_and_track_their_inputs(tmp_path):
     assert keys() == original
     (case / "0" / "cellToRegion").write_text("written by the mesh stage after the key is recorded\n")
     assert keys() == original
-    snappy = case / "system" / "snappyHexMeshDict"
-    old_snappy = snappy.read_text()
-    snappy.write_text(old_snappy.replace("nCellsBetweenLevels 2;", "nCellsBetweenLevels 3;"))
+    mesh_dict = case / "system" / "meshDict"
+    old_mesh_dict = mesh_dict.read_text()
+    mesh_dict.write_text(old_mesh_dict.replace("maxCellSize", "maxCellSize 0.002; // was"))
     mesh_changed = keys()
     assert mesh_changed[0] != original[0] and mesh_changed[1] != original[1]
-    snappy.write_text(old_snappy)
+    mesh_dict.write_text(old_mesh_dict)
     schemes = case / "system" / "fvSchemes"
     schemes.write_text(schemes.read_text().replace("Gauss linearUpwind limited", "Gauss upwind"))
     solve_changed = keys()
@@ -625,7 +551,7 @@ def test_matching_mesh_survives_changed_solve_inputs(tmp_path):
     for prefix in ("", "processor0/"):
         (tmp_path / prefix / "constant/polyMesh/boundary").write_text("mesh unchanged")
     (tmp_path / "mesh.key").write_text("mesh")
-    (tmp_path / "log.snappyHexMesh").write_text("old meshing log")
+    (tmp_path / "log.cartesianMesh").write_text("old meshing log")
     (tmp_path / "log.simpleFoam").write_text("old solver log")
     dump_json(tmp_path / "started.json", {"mesh_key": "mesh", "solve_key": "old", "processes": 1})
     openfoam.fresh(tmp_path, "mesh", "new")
@@ -633,7 +559,7 @@ def test_matching_mesh_survives_changed_solve_inputs(tmp_path):
     assert (tmp_path / "constant/polyMesh/boundary").read_text() == "mesh unchanged"
     assert (tmp_path / "processor0/constant/polyMesh/boundary").read_text() == "mesh unchanged"
     assert (tmp_path / ".solve-reset").exists()
-    assert (tmp_path / "log.snappyHexMesh").read_text() == "old meshing log"
+    assert (tmp_path / "log.cartesianMesh").read_text() == "old meshing log"
     assert not any(
         (tmp_path / name).exists()
         for name in ("250", "processor0/250", "postProcessing", "log.simpleFoam", "started.json")
@@ -1027,9 +953,11 @@ def latest(directory):
 
 if name == "mpirun":
     sys.exit(subprocess.run(sys.argv[3:], check=False).returncode)
-elif name == "blockMesh":
+elif name == "cartesianMesh":
     (root / "constant/polyMesh").mkdir(parents=True, exist_ok=True)
-    (root / "constant/polyMesh/boundary").write_text("background")
+    (root / "constant/polyMesh/boundary").write_text("fluid mesh")
+elif name == "checkMesh":
+    print("Mesh OK.")
 elif name == "decomposePar":
     path = sys.argv[sys.argv.index("-decomposeParDict") + 1] if "-decomposeParDict" in sys.argv else "system/decomposeParDict"
     ranks = int(re.search(r"numberOfSubdomains (\\d+)", (root / path).read_text())[1])
@@ -1037,9 +965,6 @@ elif name == "decomposePar":
         processor = root / f"processor{i}"
         shutil.copytree(root / "constant", processor / "constant", dirs_exist_ok=True)
         shutil.copytree(root / str(latest(root)), processor / str(latest(root)), dirs_exist_ok=True)
-elif name == "snappyHexMesh":
-    for processor in root.glob("processor[0-9]*"):
-        (processor / "constant/polyMesh/boundary").write_text("fluid mesh")
 elif name == "reconstructParMesh":
     shutil.copytree(root / "processor0/constant", root / "constant", dirs_exist_ok=True)
 elif name == "reconstructPar":
@@ -1060,10 +985,10 @@ print("End")
     )
     command.chmod(0o755)
     for name in (
-        "blockMesh",
+        "surfaceFeatureEdges",
+        "cartesianMesh",
         "decomposePar",
         "mpirun",
-        "snappyHexMesh",
         "topoSet",
         "checkMesh",
         "redistributePar",
@@ -1076,9 +1001,9 @@ print("End")
     bashrc = tmp_path / "bashrc"
     bashrc.write_text(f"export PATH={shlex.quote(str(binaries))}:$PATH\n")
 
-    def execute(ranks, mesh=None, *, mesh_only=False):
+    def execute(ranks, *, mesh_only=False):
         (case / "system/decomposeParDict").write_text(f"numberOfSubdomains {ranks}; method scotch;")
-        script = openfoam.script(ranks, mesh, bashrc=shlex.quote(str(bashrc)), mesh_only=mesh_only).replace(
+        script = openfoam.script(ranks, bashrc=shlex.quote(str(bashrc)), mesh_only=mesh_only).replace(
             "/case", str(case)
         )
         completed = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=False)
@@ -1089,19 +1014,17 @@ print("End")
 
     initial = execute(2)
     assert [row[0] for row in initial] == [
-        "blockMesh",
-        "decomposePar",
-        "snappyHexMesh",
-        "topoSet",
+        "surfaceFeatureEdges",
+        "cartesianMesh",
         "checkMesh",
-        "redistributePar",
+        "topoSet",
+        "decomposePar",
         "simpleFoam",
         "reconstructParMesh",
         "reconstructPar",
     ]
-    assert ["snappyHexMesh", "-parallel", "-overwrite"] in initial
+    assert ["cartesianMesh"] in initial and ["simpleFoam", "-parallel"] in initial
     assert ["decomposePar", "-force", "-copyZero"] in initial
-    assert ["redistributePar", "-parallel", "-overwrite"] in initial
     assert (case / "constant/polyMesh/boundary").read_text() == "fluid mesh"
     assert (case / "10/U").read_text() == "solved velocity"
 
@@ -1137,38 +1060,16 @@ print("End")
     assert (case / "260/U").read_text() == "solved velocity"
     assert len(list(case.glob("processor[0-9]*"))) == 3
 
-    for processor in case.glob("processor[0-9]*"):  # a fresh mesh at its own rank count, the solve at another
-        shutil.rmtree(processor)
-    (case / "mesh.key").unlink()
-    (case / "system/decomposeParDict.mesh").write_text("numberOfSubdomains 4; method scotch;")
-    meshed = execute(2, mesh=4)
-    assert [row[0] for row in meshed] == [
-        "blockMesh",
-        "decomposePar",
-        "snappyHexMesh",
-        "topoSet",
-        "checkMesh",
-        "reconstructParMesh",
-        "decomposePar",
-        "simpleFoam",
-        "reconstructParMesh",
-        "reconstructPar",
-    ]
-    assert ["decomposePar", "-force", "-copyZero", "-decomposeParDict", "system/decomposeParDict.mesh"] in meshed
-    assert ["snappyHexMesh", "-parallel", "-overwrite", "-decomposeParDict", "system/decomposeParDict.mesh"] in meshed
-    assert len(list(case.glob("processor[0-9]*"))) == 2
-
     for processor in case.glob("processor[0-9]*"):
         shutil.rmtree(processor)
     (case / "mesh.key").unlink()
     mesh_only = execute(2, mesh_only=True)
     assert [row[0] for row in mesh_only] == [
-        "blockMesh",
-        "decomposePar",
-        "snappyHexMesh",
-        "topoSet",
+        "surfaceFeatureEdges",
+        "cartesianMesh",
         "checkMesh",
-        "redistributePar",
+        "topoSet",
+        "decomposePar",
     ]
     assert not any(row[0] == "simpleFoam" for row in mesh_only)
 

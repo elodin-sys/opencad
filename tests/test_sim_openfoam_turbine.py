@@ -97,6 +97,40 @@ def test_reservoir_static_inlet_is_an_explicit_diagnostic_mode(tmp_path):
     assert info["pressure_inlet_mode"] == "static"
 
 
+def _reservoir_case(tmp_path, pressure_drop_pa, **settings):
+    sim, geom = _duct(tmp_path, size=(100.0, 50.0, 50.0), boundary_mode="reservoir_backpressure", **settings)
+    info = openfoam.write_case(
+        tmp_path / "case", sim=sim, geom=geom, fluid="air", rotor=None, cell_mm=5.0, flow_m3s=0.0, omega=0.0, probes=[],
+        iterations=10, procs=1, pressure_drop_pa=pressure_drop_pa,
+    )
+    return info, (tmp_path / "case" / "0" / "p").read_text()
+
+
+def test_reservoir_outlet_is_static_by_default_and_a_reservoir_on_request(tmp_path):
+    info, pressure = _reservoir_case(tmp_path / "static", 12.0)
+    assert "outlet { type fixedValue; value uniform 0; }" in pressure and "pressure_outlet_mode" not in info
+    info, pressure = _reservoir_case(tmp_path / "total", 12.0, pressure_outlet_mode="total")
+    assert "outlet { type totalPressure; p0 uniform 0; value uniform 0; }" in pressure
+    assert "inlet { type totalPressure; p0 uniform 10; value uniform 10; }" in pressure
+    assert info["pressure_outlet_mode"] == "total"
+    with pytest.raises(ValueError, match="pressure_outlet_mode"):
+        _reservoir_case(tmp_path / "bad", 12.0, pressure_outlet_mode="mixed")
+
+
+def test_the_interior_starts_from_the_downstream_reservoir_in_either_direction(tmp_path):
+    """initial_pressure_fraction counts from the downstream reservoir: the outlet for a positive drop (unchanged), the inlet port
+    for a negative one, so a reversed fixture starts as the mirror of the forward one."""
+    for name, drop, fraction, interior in (
+        ("forward0", 12.0, 0.0, "uniform 0;"),
+        ("forward5", 12.0, 0.5, "uniform 5;"),
+        ("reverse0", -12.0, 0.0, "uniform -10;"),
+        ("reverse5", -12.0, 0.5, "uniform -5;"),
+        ("reverse1", -12.0, 1.0, "uniform -0;"),
+    ):
+        _, pressure = _reservoir_case(tmp_path / name, drop, initial_pressure_fraction=fraction, pressure_outlet_mode="total")
+        assert f"internalField {interior}" in pressure, (name, pressure)
+
+
 def test_contract_checks_reservoir_pressure_and_rotating_ancestor():
     contract = copy.deepcopy(CONTRACT)
     contract["operating_cases"][0]["values"]["pressureDropPa"] = 200.0
@@ -146,7 +180,6 @@ def test_physical_first_layer_and_yplus_are_explicit(tmp_path):
         size=(100.0, 50.0, 50.0),
         layers=8,
         first_layer_mm=0.1,
-        minimum_layer_mm=0.02,
         layer_expansion=1.18,
     )
     info = openfoam.write_case(
@@ -162,12 +195,9 @@ def test_physical_first_layer_and_yplus_are_explicit(tmp_path):
         iterations=10,
         procs=1,
     )
-    snappy = (tmp_path / "case" / "system" / "snappyHexMeshDict").read_text()
+    mesh_dict = (tmp_path / "case" / "system" / "meshDict").read_text()
     control = (tmp_path / "case" / "system" / "controlDict").read_text()
-    assert "relativeSizes false" in snappy
-    assert "firstLayerThickness 0.0001" in snappy
-    assert "minThickness 2e-05" in snappy
-    assert "expansionRatio 1.18" in snappy
+    assert "walls { nLayers 8; thicknessRatio 1.18; maxFirstLayerThickness 0.0001; allowDiscontinuity 0; }" in mesh_dict
     assert "yPlusField { type yPlus" in control
     assert info["layer_sizing"] == "physical" and info["first_layer_mm"] == 0.1
 
@@ -185,14 +215,6 @@ def test_robust_pressure_driven_startup_controls_are_explicit(tmp_path):
         potential_initialise=True,
         initial_axial_velocity_m_s=8.0,
         initial_pressure_fraction=0.5,
-        mesh_transition_cells=4,
-        snap_smooth_patch=6,
-        snap_tolerance=1.5,
-        snap_solve_iterations=80,
-        snap_relax_iterations=10,
-        snap_feature_iterations=20,
-        quality_smooth_scale=8,
-        quality_error_reduction=0.5,
     )
     info = openfoam.write_case(
         tmp_path / "case",
@@ -210,7 +232,6 @@ def test_robust_pressure_driven_startup_controls_are_explicit(tmp_path):
     )
     schemes = (tmp_path / "case" / "system" / "fvSchemes").read_text()
     solution = (tmp_path / "case" / "system" / "fvSolution").read_text()
-    snappy = (tmp_path / "case" / "system" / "snappyHexMeshDict").read_text()
     velocity = (tmp_path / "case" / "0" / "U").read_text()
     pressure = (tmp_path / "case" / "0" / "p").read_text()
     allrun = openfoam.script(2, potential_initialise=True)
@@ -222,9 +243,6 @@ def test_robust_pressure_driven_startup_controls_are_explicit(tmp_path):
     assert "mpirun -np 2 potentialFoam -parallel -initialiseUBCs" in allrun
     assert "internalField uniform (0 0 8)" in velocity
     assert "internalField uniform 83.3333333" in pressure
-    assert "nCellsBetweenLevels 4" in snappy
-    assert "nSmoothPatch 6; tolerance 1.5; nSolveIter 80; nRelaxIter 10; nFeatureSnapIter 20" in snappy
-    assert "nSmoothScale 8; errorReduction 0.5" in snappy
     assert info["momentum_scheme"] == "upwind" and info["potential_initialise"] is True
 
 
@@ -514,10 +532,13 @@ def test_run_rejects_failed_checkmesh_unless_exploratory_override_is_explicit(tm
 @CONTAINER
 @pytest.mark.parametrize(("pressure_drop_pa", "direction"), [(10.0, 1.0), (-10.0, -1.0)])
 def test_reservoir_fixture_drives_both_flow_directions(tmp_path, pressure_drop_pa, direction):
+    """A reservoir on each side (total pressure on both ports), so the reversed flow enters from a reservoir as the forward flow
+    does; with a fixed static outlet pressure the reversed case is ill-posed and settles on a spurious high-flow state."""
     sim, geom = _duct(
         tmp_path,
         size=(100.0, 50.0, 50.0),
         boundary_mode="reservoir_backpressure",
+        pressure_outlet_mode="total",
         machine_mode="turbine",
         min_iterations=50,
         inlet_turbulence_pct=1.0,

@@ -88,3 +88,33 @@ def test_stationary_label_assertion_uses_boundary_touching_tolerance(tmp_path, t
     result = domains.boundaries(ctx, shapes)["fluid"]
     assert len(result["stationary_on_rotating"]) == violations
     assert result["ok"] == (violations == 0)
+
+
+def test_coplanar_edge_adjacent_wall_does_not_claim_fluid_side_walls(tmp_path):
+    """A chamber wall spanning the fluid box width shares edges with coplanar box side walls but must not claim them."""
+    frame = {"origin": [0, 0, 0], "ref": [1, 0, 0]}
+    contract = SimpleNamespace(
+        parts=[
+            SimpleNamespace(name="wall", role="solid", kind="derived"),
+            SimpleNamespace(name="fluid", role="fluid", kind="derived"),
+        ],
+        joints=[Joint(name="fixed", kind="rigid", parent="wall", child="fluid", parent_frame=frame, child_frame=frame)],
+        boundaries=[
+            Boundary(name="wallFaces", role="wall", body="fluid", select="touching", touching="wall"),
+            Boundary(name="sideWalls", role="wall", body="fluid", select="rest"),
+        ],
+        fluid_volumes=[SimpleNamespace(name="flow", body="fluid")],
+        simulations=[],
+        designs=list,
+    )
+    # Wall spans x=0..10, y=4..6, z=0..10; fluid spans y=0..4 with the same x/z box planes.
+    shapes = {
+        "wall": BRepPrimAPI_MakeBox(gp_Pnt(0, 4, 0), gp_Pnt(10, 6, 10)).Shape(),
+        "fluid": BRepPrimAPI_MakeBox(gp_Pnt(0, 0, 0), gp_Pnt(10, 4, 10)).Shape(),
+    }
+    ctx = AsmCtx("coplanar-test", tmp_path, contract, tmp_path / "results", tmp_path / "parts", "build123d")
+    result = domains.boundaries(ctx, shapes)["fluid"]
+    assert result["ok"]
+    assert len(result["labels"]["wallFaces"]["faces"]) == 1
+    assert len(result["labels"]["sideWalls"]["faces"]) == 5
+

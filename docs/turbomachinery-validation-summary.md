@@ -19,8 +19,8 @@ The validation campaign spanned seven rotating and cascade turbomachinery benchm
 | **VKI LS-89** | High-pressure transonic turbine nozzle cascade (`MUR43/47/129/235`) | SU2 `8.5.0-oc1` (+ Ventus cross-check) | **2/2 geometry PASS**; `VAN_ALBADA_EDGE` 3-level heat ladder resolves (`GCI = 1.49%`); bit-for-bit patch `0010` parity; Ventus matches to `0.0006` Mach | [Scorecard](../truth/cases/ls-89/scorecards/supplied-cad@build123d-latest.json) |
 | **VKI SPLEEN C1** | Low-Re high-speed LPT cascade (`Re = 70k–120k`, `M = 0.70–0.95`) | SU2 `8.5.0-oc1` | **2/2 geometry PASS; 3/4 total pressure ratio PASS** (`z = 0.98–1.75`); subsonic exit angle PASS (`z = 0.06`); LE datum offset (`+0.66 mm`) & AVDR bias isolated | [Scorecard](../truth/cases/spleen-c1/scorecards/supplied-cad@build123d-latest.json) |
 | **BabyJet-T1** | Cold-air axial turbine stage (CAD + motion + sealed air volume + CFD) | OpenFOAM + OpenGrid | **14/14 assembly gates PASS**; torque, power, and mass flow resolved across 3 OpenGrid meshes | [Validation basis](../results/build123d/babyjet-t1/handoff/validation.json) |
-| **FDA Blood Pump** | Centrifugal rotor-volute pump (6 operating points) | OpenFOAM | **2/2 geometry PASS; 4/5 scored operating points PASS** (`C1, C2, C4, C6` within uncertainty) | [Scorecard](../truth/cases/fda-pump/scorecards/supplied-cad@build123d-latest.json) |
-| **FAN-01** | Ducted axial fan (3 flow rates) | OpenFOAM | **2/2 geometry PASS**; steady MRF flow/torque characterized against rig curve | [Scorecard](../truth/cases/fan-01/scorecards/supplied-cad@build123d-latest.json) |
+| **FDA Blood Pump** | Centrifugal rotor-volute pump (6 operating points) | OpenFOAM + cfMesh | **2/2 geometry PASS; 5/5 scored operating points PASS** (`C1, C2, C3, C4, C6` within uncertainty; `C5` ladder GCI 8.2 %, unresolved) | [Scorecard](../truth/cases/fda-pump/scorecards/supplied-cad@build123d-latest.json) |
+| **FAN-01** | Ducted axial fan (3 flow rates) | OpenFOAM + cfMesh (rig domain; OpenGrid limit: uncovered rows, κ < 1) | **2/2 geometry PASS**; cfMesh rig-domain ladder **unresolved** at the development point q1403 in both attempts (Dec 2026: Δp_ts GCI 3.2 % resolved / torque divergent; then torque GCI 4.3 % resolved / Δp_ts divergent), so the held-out flows were not run; latest scorecard is still the 4 Dec snappyHexMesh one (FAIL) | [Scorecard](../truth/cases/fan-01/scorecards/supplied-cad@build123d-latest.json) |
 
 All blocking meshing, solver-stability, and cloud-scaling issues for rotating turbomachinery rows are closed. Every benchmark carries explicit uncertainty bounds and documented physical or model-form limitations rather than hidden tuning.
 
@@ -144,7 +144,7 @@ Completed locally across all 12 runs (`Re70M090`, `Re70M070`, `Re120M090`, `Re70
 ### 3.5 Incompressible Turbomachinery and Cross-Solver Checks
 
 - **BabyJet-T1 ([designs/babyjet-t1/assembly.yaml](../designs/babyjet-t1/assembly.yaml)):** End-to-end CAD, motion, sealed air volume, and OpenFOAM RANS study passing **14/14 assembly gates** with torque, power, and mass flow numerically resolved across three OpenGrid meshes ([validation.json](../results/build123d/babyjet-t1/handoff/validation.json)).
-- **FDA Blood Pump ([scorecard](../truth/cases/fda-pump/scorecards/supplied-cad@build123d-latest.json)):** **2/2 geometry PASS**; 4 of 5 scored operating points (`C1, C2, C4, C6`) pass within experimental uncertainty (`z = 0.29–1.68`).
+- **FDA Blood Pump ([scorecard](../truth/cases/fda-pump/scorecards/supplied-cad@build123d-latest.json)):** **2/2 geometry PASS**; on cfMesh (Dec 2026) all 5 scored operating points (`C1, C2, C3, C4, C6`) pass within experimental uncertainty (`z = 0.12–0.76`); the development point `C5` is inside its band (`z = 0.12`) but its ladder `[0.7, 0.5, 0.35]` is unresolved (monotone, GCI 8.2 %, limited by 2–3 % iteration unsteadiness). The snappyHexMesh scorecard of 27 Sep passed 4 of 5 (`C3` failed at `z = 2.37`; C5 GCI 22 %).
 - **Ventus GPU cross-verification:** Independent GPU solver reproduced SU2 to `0.0006` Mach on LS-89 and `0.2%` choke mass flow on Rotor 37 (matching the exact `171–172 K` Rotor 37 tip-LE temperature), and replicated Stage 35's pre-patch cold tip at both first and second order — proving the bug lay in shared node-centred moving-wall energy treatment rather than an isolated SU2 quirk.
 
 ---
@@ -166,7 +166,7 @@ The Stage 35 moving-wall campaign tested and ruled out several hypotheses before
 
 ## 5. Qualified Operating Envelope and Playbook for Downstream Design
 
-The turbomachinery stack is ready for automated single-row and multi-row aerodynamic design (such as AXJET-220 / `axjet-c2`) within the following verified envelope:
+The turbomachinery stack is ready for automated single-row and multi-row aerodynamic design within the following verified envelope:
 
 - **Validated & directly trustworthy:**
   - Structured O-H passage and tip-clearance meshing for cascades, isolated rotors, and multi-row axial stages across 3-level refinement ladders (`1.0 / 0.8 / 0.64`) with automated solver-level mesh auditing.

@@ -1,8 +1,9 @@
 {
   "ok": false,
-  "summary": "13 pass, 1 fail, 0 n/a",
+  "summary": "14 pass, 1 fail, 0 n/a",
   "passed": [
     "parts_pass",
+    "supplied_inputs",
     "bom_complete",
     "joint_fidelity",
     "clearances",
@@ -35,6 +36,21 @@
       "knob": "the part's own pipeline (correct that design)",
       "details": {
         "failing": []
+      }
+    },
+    {
+      "id": "supplied_inputs",
+      "tier": "A",
+      "title": "Purchased inputs match their sources, staging and exported placements",
+      "ok": true,
+      "evidence": [
+        "results/build123d/mixer-01/parts.json, assemble.json, verify.json; assembly.yaml references"
+      ],
+      "failure_means": "a supplied input cannot be traced",
+      "knob": "restore the declared sources and repeat staging and verification",
+      "details": {
+        "errors": [],
+        "staging": "required"
       }
     },
     {
@@ -105,7 +121,7 @@
       "title": "Each fluid region is one sealed piece within its volume band and agrees with the source's fluid body",
       "ok": true,
       "evidence": [
-        "results/build123d/mixer-01/domains.json fluids.<name>: water sealed=True volume=52425.4427940255"
+        "results/build123d/mixer-01/domains.json fluids.<name>: water sealed=True volume=52425.44280726448"
       ],
       "failure_means": "the analyses would run on a leaking or wrong fluid region",
       "knob": "walls and caps in the parts, the fluid booleans in the source",
@@ -131,7 +147,7 @@
       "title": "Every predicted observable meets the requirement the sources state over its numerical band (value +- 2 u_numerical)",
       "ok": true,
       "evidence": [
-        "results/build123d/mixer-01/simulate.json observables.<id>.requirement: pressureRiseCfd=3915 (band 1697..6132)",
+        "results/build123d/mixer-01/simulate.json observables.<id>.requirement: pressureRiseCfd=3854 (band 2406..5301)",
         "undetermined (the band straddles the requirement): none",
         "unavailable predictions: none"
       ],
@@ -149,7 +165,7 @@
       "title": "Energy, mass and force balances of every analysis close within their tolerance",
       "ok": true,
       "evidence": [
-        "results/build123d/mixer-01/simulate.json simulations.<id>.conservation: cfd.mass_balance=9.019340090232896e-05"
+        "results/build123d/mixer-01/simulate.json simulations.<id>.conservation: cfd.mass_balance=0.00032617020032599893"
       ],
       "failure_means": "an analysis created or lost energy/mass: its predictions are not evidence",
       "knob": "the analysis setup (boundaries, time step), never a fitted input",
@@ -161,7 +177,7 @@
       "title": "Every prediction of a mesh ladder is resolved: all its levels finished and the grid-convergence index is within tolerance",
       "ok": false,
       "evidence": [
-        "results/build123d/mixer-01/simulate.json simulations.<id>.refinement.observables: cfd: pressureRiseCfd GCI 0.283 unresolved (the finest levels are oscillatory; GCI 0.283 > 0.05), impellerTorque GCI 0.246 unresolved (the finest levels are oscillatory; GCI 0.246 > 0.05)",
+        "results/build123d/mixer-01/simulate.json simulations.<id>.refinement.observables: cfd: pressureRiseCfd GCI 0.187 unresolved (the finest levels are divergent; GCI 0.187 > 0.05), impellerTorque GCI 0.256 unresolved (the finest levels are divergent; GCI 0.256 > 0.05)",
         "no discretisation estimate (one mesh level): none"
       ],
       "failure_means": "the prediction depends on the mesh: its discretisation error is unknown or above tolerance, so it supports no value",

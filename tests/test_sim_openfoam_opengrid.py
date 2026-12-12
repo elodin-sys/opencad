@@ -24,7 +24,7 @@ def simulation(**settings):
 
 
 def test_declared_blade_rows_select_opengrid_and_a_mesher_setting_is_refused():
-    assert openfoam.mesher(simulation()) == "snappy"
+    assert openfoam.mesher(simulation()) == "cfmesh"
     assert openfoam.mesher(simulation(blade_rows=["rotor", "stator"])) == "opengrid"
     for settings in ({"blade_rows": "rotor, stator", "mesher": "snappy"}, {"mesher": "opengrid"}, {"mesher": "snappy"}):
         with pytest.raises(ValueError, match="remove the mesher setting"):
@@ -32,7 +32,7 @@ def test_declared_blade_rows_select_opengrid_and_a_mesher_setting_is_refused():
     assert openfoam._row_names('["rotor", "stator"]') == openfoam._row_names("rotor, stator") == ["rotor", "stator"]
 
 
-def test_the_smoke_takes_the_ladders_coarsest_level_on_opengrid_rows_and_twice_the_cell_on_snappy():
+def test_the_smoke_takes_the_ladders_coarsest_level_on_opengrid_rows_and_twice_the_cell_on_cfmesh():
     def laddered(**settings):
         sim = simulation(**settings)
         sim.levels = lambda: [NS(factor=f) for f in (1.25, 1.0, 0.8)]
@@ -203,9 +203,9 @@ def test_patch_roles_turn_only_the_rotating_rows_blade_and_hub():
 def test_native_script_never_rewrites_the_mesh():
     native = openfoam.script(4, native=True)
     legacy = openfoam.script(4)
-    for word in ("snappyHexMesh", "topoSet", "reconstructParMesh", "createPatch"):
+    for word in ("cartesianMesh", "topoSet", "reconstructParMesh", "createPatch"):
         assert word not in native
-    assert "snappyHexMesh -parallel" in legacy and "topoSet" in legacy
+    assert "cartesianMesh" in legacy and "topoSet" in legacy
     head = native.index("constant/polyMesh is not the requested native mesh")
     assert head < native.index("checkMesh -allGeometry -allTopology") < native.index("simpleFoam")
     assert "cp mesh.key mesh.checked" in native and "exit 3" in native

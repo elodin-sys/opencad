@@ -65,6 +65,20 @@ def test_packet_carries_source_backed_edge_tables(tmp_path):
     assert name in request["inputs"] and azure_cfd.file_sha(packet / name) == request["inputs"][name]
 
 
+def test_packet_carries_the_boundary_stl(tmp_path):
+    sim, geometry = specimen(tmp_path)
+    geometry.contract.fluid_volumes = [SimpleNamespace(name="air", body="air")]
+    stl = geometry.actx.results_dir / "boundaries" / "air.stl"
+    stl.parent.mkdir(parents=True)
+    stl.write_text("solid inlet\nendsolid inlet\n")
+    packet = tmp_path / "packet"
+    packet.mkdir()
+    azure_cfd.packet(packet, sim, [], geometry, {}, sim.settings["azure_worker_image"])
+    request = json.loads((packet / "request.json").read_text())
+    name = "assembly/boundaries/air.stl"
+    assert name in request["inputs"] and azure_cfd.file_sha(packet / name) == request["inputs"][name]
+
+
 @pytest.mark.parametrize("outcome", ["success", "solver-failure", "cancelled"])
 def test_cad_packet_and_compact_receipt_through_dispatch(tmp_path, monkeypatch, outcome):
     sim, geometry = specimen(tmp_path)
@@ -125,6 +139,28 @@ def test_keyboard_interrupt_retains_compact_teardown_manifest(tmp_path, monkeypa
     evidence, = (geometry.actx.results_dir / "sim/cfd/azure").iterdir()
     assert json.loads((evidence / "compact-handback.json").read_text())["outcome"] == "cancelled"
     assert json.loads((evidence / "monitor-tail.jsonl").read_text())["phase"] == "complete"
+
+
+def test_receipts_keep_the_launchers_failure_evidence_within_the_durable_limit(tmp_path, monkeypatch):
+    from opencad.sim import remote_artifact_guest
+
+    def request(name):
+        root = tmp_path / name
+        (root / "diagnostics").mkdir(parents=True)
+        (root / "remote.json").write_text('{"code": 124}')
+        (root / "diagnostics" / "serial-2.log").write_bytes(b"Kernel panic\n")
+        (root / "diagnostics" / "watchdog-1.json").write_text('{"facts": "kernel BUG"}')
+        return root
+
+    destination = tmp_path / "azure"
+    destination.mkdir()
+    stored = azure_cfd.keep_receipts(request("request-nq6m71r2"), destination, "a" * 64)
+    assert stored.name == "a" * 64 + "-nq6m71r2" and json.loads((stored / "remote.json").read_text())["code"] == 124
+    assert (stored / "diagnostics" / "serial-2.log").read_bytes() == b"Kernel panic\n"
+    assert json.loads((stored / "diagnostics" / "watchdog-1.json").read_text())["facts"] == "kernel BUG"
+    monkeypatch.setattr(remote_artifact_guest, "DURABLE_LIMIT", 40)  # remote.json and the console tail fit, the facts do not
+    stored = azure_cfd.keep_receipts(request("request-small"), destination, "b" * 64)
+    assert sorted(p.name for p in (stored / "diagnostics").iterdir()) == ["serial-2.log"]
 
 
 def test_guest_reconstructs_the_real_study_recipe_and_checks_input_hashes(tmp_path, monkeypatch):
@@ -340,3 +376,44 @@ def test_su2_drive_has_choked_target_early_abort_and_pressure_floor():
     assert "target_above_choke" in su2.DRIVER
     assert "p_floor = max(1000.0, 0.25 * c[\"p_start\"])" in su2.DRIVER
 
+
+
+def test_parallel_openfoam_fanout_runs_one_job_per_case_and_merges(tmp_path, monkeypatch):
+    from opencad.schemas import ObservableSpec, OperatingCase, Simulation
+
+    _, geometry = specimen(tmp_path)
+    img = "opencadhpc65eca3.azurecr.io/cfd-worker-openfoam@sha256:" + "c" * 64
+    settings = {"mesher": "cfmesh", "remote": "azure:auto", "azure_worker_image": img, "azure_run_seconds": 3600}
+    sim = Simulation(id="cfd", physics="cfd_steady", solver="openfoam", cases=["C1", "C2"], bodies=["casing"], refinement=[1.0],
+                     outputs=["riseC1", "riseC2"], settings=settings)
+    obs = [ObservableSpec(id=f"rise{c}", quantity="pressure_rise", unit="Pa", simulation="cfd", case=c) for c in ("C1", "C2")]
+    cases = {c: OperatingCase(id=c, description=c, values={}) for c in ("C1", "C2")}
+
+    def fake_run_many(jobs, hosts, *, abort_on_failure=False, should_abort=None, abort_file=None):
+        assert len(jobs) == 2
+        outcomes = []
+        for job in jobs:
+            root = job["case_dir"]
+            req = json.loads((root / "request.json").read_text())
+            cid, = req["case_ids"]
+            assert req["simulation"]["cases"] == [cid] and req["simulation"]["outputs"] == [f"rise{cid}"]
+            res = {"status": "ok", "solver": {"name": "openfoam", "image": img}, "model": "steady MRF", "assumptions": ["a"],
+                   "runs": [{"case": cid, "label": "1", "mesher": "cfmesh", "mesh_ok": True}], "errors": [],
+                   "observables": {f"rise{cid}": {"status": "ok", "value": 100.0 if cid == "C1" else 200.0, "case": cid}},
+                   "conservation": {"mass_balance": {"value": 1e-4 if cid == "C1" else 3e-4, "tolerance": 0.01, "ok": True}}}
+            (root / "compact-handback").mkdir()
+            (root / "compact-handback" / azure_cfd.RECEIPT).write_text(json.dumps({"request_sha256": job["argv"][-1], "result": res}))
+            outcomes.append({"code": 0, "log": str(job["log"])})
+        return outcomes
+
+    monkeypatch.setattr(remote, "run_many", fake_run_many)
+    merged = azure_cfd.dispatch(sim, obs, geometry, cases)
+    assert merged["status"] == "ok" and merged["azure"]["parallel"] == "cases" and len(merged["azure"]["jobs"]) == 2
+    assert merged["observables"]["riseC1"]["value"] == 100.0 and merged["observables"]["riseC2"]["value"] == 200.0
+    assert merged["conservation"]["mass_balance"]["value"] == 3e-4 and merged["conservation"]["mass_balance"]["ok"]
+    assert [r["case"] for r in merged["runs"]] == ["C1", "C2"] and merged["refinement"] is None
+    # a ladder, or a single case, stays one job
+    assert azure_cfd._parallel_units(sim.model_copy(update={"refinement": [1.0, 0.7]}), obs, cases, restore=[], retain=[]) is None
+    assert azure_cfd._parallel_units(sim.model_copy(update={"cases": ["C1"]}), obs, cases, restore=[], retain=[]) is None
+    monkeypatch.setenv("OPENCAD_AZURE_PARALLEL", "off")
+    assert azure_cfd._parallel_units(sim, obs, cases, restore=[], retain=[]) is None

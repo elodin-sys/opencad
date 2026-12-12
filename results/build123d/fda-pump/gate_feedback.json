@@ -1,7 +1,8 @@
 {
   "ok": false,
-  "summary": "11 pass, 1 fail, 2 n/a",
+  "summary": "12 pass, 1 fail, 2 n/a",
   "passed": [
+    "supplied_inputs",
     "bom_complete",
     "joint_fidelity",
     "clearances",
@@ -36,6 +37,21 @@
       "knob": "the part's own pipeline (correct that design)",
       "details": {
         "failing": []
+      }
+    },
+    {
+      "id": "supplied_inputs",
+      "tier": "A",
+      "title": "Purchased inputs match their sources, staging and exported placements",
+      "ok": true,
+      "evidence": [
+        "results/build123d/fda-pump/parts.json, assemble.json, verify.json; assembly.yaml references"
+      ],
+      "failure_means": "a supplied input cannot be traced",
+      "knob": "restore the declared sources and repeat staging and verification",
+      "details": {
+        "errors": [],
+        "staging": "required"
       }
     },
     {
@@ -106,7 +122,7 @@
       "title": "Each fluid region is one sealed piece within its volume band and agrees with the source's fluid body",
       "ok": true,
       "evidence": [
-        "results/build123d/fda-pump/domains.json fluids.<name>: blood sealed=True volume=78329.71113819956"
+        "results/build123d/fda-pump/domains.json fluids.<name>: blood sealed=True volume=78329.70918117976"
       ],
       "failure_means": "the analyses would run on a leaking or wrong fluid region",
       "knob": "walls and caps in the parts, the fluid booleans in the source",
@@ -150,7 +166,7 @@
       "title": "Energy, mass and force balances of every analysis close within their tolerance",
       "ok": true,
       "evidence": [
-        "results/build123d/fda-pump/simulate.json simulations.<id>.conservation: cfdC5.mass_balance=7.662733333735391e-06, cfd.mass_balance=0.00014860735881099896"
+        "results/build123d/fda-pump/simulate.json simulations.<id>.conservation: cfdC5.mass_balance=3.6809000000857873e-06, cfd.mass_balance=1.1702024990521773e-05"
       ],
       "failure_means": "an analysis created or lost energy/mass: its predictions are not evidence",
       "knob": "the analysis setup (boundaries, time step), never a fitted input",
@@ -162,7 +178,7 @@
       "title": "Every prediction of a mesh ladder is resolved: all its levels finished and the grid-convergence index is within tolerance",
       "ok": false,
       "evidence": [
-        "results/build123d/fda-pump/simulate.json simulations.<id>.refinement.observables: cfdC5: pressureRiseC5 GCI 0.221 unresolved (GCI 0.221 > 0.05)",
+        "results/build123d/fda-pump/simulate.json simulations.<id>.refinement.observables: cfdC5: pressureRiseC5 GCI 0.0821 unresolved (GCI 0.0821 > 0.05)",
         "no discretisation estimate (one mesh level): cfd"
       ],
       "failure_means": "the prediction depends on the mesh: its discretisation error is unknown or above tolerance, so it supports no value",

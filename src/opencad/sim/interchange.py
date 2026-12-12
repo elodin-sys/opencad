@@ -199,7 +199,7 @@ def capability_report() -> dict[str, Any]:
                 "qualified_for": ["cascade", "single_rotor"],
                 "rejected_for": ["multizone_stage"],
             },
-            "openfoam_2412": {"image": "opencfd/openfoam-default:2412", "native_mesh": "snappyHexMesh"},
+            "openfoam_2412": {"image": "opencfd/openfoam-default:2412", "native_mesh": "cfMesh cartesianMesh; OpenGrid for blade rows"},
         },
         "selection_gate": "choose a commercial pilot only after executable, entitlement, scripted setup and raw export all pass",
     }

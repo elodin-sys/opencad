@@ -145,15 +145,15 @@ def test_histories_are_averaged_over_the_last_fifth_of_the_iterations(tmp_path):
 def test_regions_refine_inside_boxes_and_cylinders_and_leave_other_levels_unchanged(tmp_path):
     sim, geom = _duct(tmp_path, size=(100.0, 50.0, 50.0))
     plain = _case(tmp_path / "a", sim, geom)
-    before = (tmp_path / "a" / "case" / "system" / "snappyHexMeshDict").read_text()
-    assert "refinementRegions {  };" in before and "searchable" not in before
+    before = (tmp_path / "a" / "case" / "system" / "meshDict").read_text()
+    assert "objectRefinements\n{\n}" in before and "type cone" not in before
     sim.regions = [SimpleNamespace(name="core", shape="cylinder", point1=(10.0, 25.0, 25.0), point2=(90.0, 25.0, 25.0), radius=10.0),
                    SimpleNamespace(name="corner", shape="box", min=(0.0, 0.0, 0.0), max=(20.0, 10.0, 10.0))]
     _case(tmp_path / "c", sim, geom)
-    assert (tmp_path / "c" / "case" / "system" / "snappyHexMeshDict").read_text() == before
+    assert (tmp_path / "c" / "case" / "system" / "meshDict").read_text() == before
     info = _case(tmp_path / "b", sim, geom, regions={"core": 1, "corner": 2})
-    snappy = (tmp_path / "b" / "case" / "system" / "snappyHexMeshDict").read_text()
-    assert "core { type searchableCylinder; point1 (0.01 0.025 0.025); point2 (0.09 0.025 0.025); radius 0.01; }" in snappy
-    assert "corner { type searchableBox; min (0 0 0); max (0.02 0.01 0.01); }" in snappy
-    assert "core { mode inside; levels ((1e15 2)); }" in snappy and "corner { mode inside; levels ((1e15 3)); }" in snappy  # walls are level 1 here
+    mesh_dict = (tmp_path / "b" / "case" / "system" / "meshDict").read_text()
+    # walls are level 1 here (0.5 mm): the core one halving past them, the corner two
+    assert "core { type cone; cellSize 0.00025; p0 (0.01 0.025 0.025); p1 (0.09 0.025 0.025); radius0 0.01; radius1 0.01; }" in mesh_dict
+    assert "corner { type box; cellSize 0.000125; centre (0.01 0.005 0.005); lengthX 0.02; lengthY 0.01; lengthZ 0.01; }" in mesh_dict
     assert info["refinement_regions"]["core"]["cell_mm"] == 0.25 and info["cells_estimate"] > plain["cells_estimate"] + math.pi * 100 * 80 / 0.25 ** 3 * 0.99

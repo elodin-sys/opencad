@@ -67,6 +67,31 @@ def _phase(snapshot: dict[str, Any]) -> str:
     return "provision"
 
 
+def _docker_time(value: Any) -> float | None:
+    """Seconds since the epoch of a Docker RFC 3339 timestamp (nanoseconds and the zone dropped: Docker reports UTC)."""
+    from datetime import UTC, datetime
+
+    try:
+        return datetime.strptime(str(value)[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=UTC).timestamp()
+    except ValueError:
+        return None
+
+
+def _rebooted(snapshot: dict[str, Any]) -> str | None:
+    """The reason when the host booted after the container started: the VM restarted under the job (a crash or a host event),
+    so no job runner is left to write remote-done.json and waiting for it only delays the teardown."""
+    boot = (snapshot.get("host") or {}).get("boot_time")
+    started = _docker_time((snapshot.get("container") or {}).get("started_at"))
+    if boot is None or started is None or float(boot) <= started + 1.0:
+        return None
+    from datetime import UTC, datetime
+
+    def at(t: float) -> str:
+        return datetime.fromtimestamp(t, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    return f"VM restarted at {at(float(boot))} while the container ran (started {at(started)}); the job runner did not survive it"
+
+
 def _fingerprint(snapshot: dict[str, Any]) -> tuple[Any, ...]:
     """Only evidence of useful work; CPU activity alone must never reset staleness."""
 
@@ -167,11 +192,14 @@ class JobMonitor:
         limit = self._limit(phase, snapshot)
         container = snapshot.get("container") or {}
         exited = not snapshot.get("done") and container.get("status") in ("dead", "exited")
+        rebooted = _rebooted(snapshot) if exited else None
         if not exited:
             self.exited_at = None
         elif self.exited_at is None:
             self.exited_at = now
-        if exited and now - self.exited_at >= self.policy.finalize_s:
+        if rebooted:
+            decision = WatchdogDecision("abort", rebooted, stale, self.policy.finalize_s)
+        elif exited and now - self.exited_at >= self.policy.finalize_s:
             decision = WatchdogDecision(
                 "abort", f"container {container['status']} without remote-done.json for {now - self.exited_at:.0f} s", stale,
                 self.policy.finalize_s,
@@ -229,6 +257,9 @@ def summary(snapshot: dict[str, Any], decision: WatchdogDecision | None = None) 
         bits.append(f"cpu {container['cpu']}")
     if container.get("memory"):
         bits.append(f"mem {container['memory']}")
+    host = snapshot.get("host") or {}
+    if host.get("disk_free_gb") is not None:
+        bits.append(f"disk {host['disk_free_gb']:g} GiB free")
     if snapshot.get("ranks"):
         bits.append(f"{snapshot['ranks']} ranks")
     metrics = snapshot.get("metrics") or {}

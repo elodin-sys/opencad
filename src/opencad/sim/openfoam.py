@@ -1,18 +1,21 @@
-"""OpenFOAM adapter (ESI `opencfd/openfoam-default:2412`, arm64, in the container runtime): steady incompressible MRF with
-simpleFoam and k-omega SST on the fluid body the assembly source builds.
+"""OpenFOAM adapter (ESI OpenFOAM v2412 with cfMesh: `IMAGE`, the stock `opencfd/openfoam-default:2412` plus cfMesh built from
+docker/cfd-worker/cfmesh.Dockerfile, arm64, in the container runtime; the Azure worker image carries the same cfMesh): steady
+incompressible MRF with simpleFoam and k-omega SST on the fluid body the assembly source builds.
 
-Case from the domains stage: the fluid's labelled patch STL (metres) meshed by blockMesh + snappyHexMesh with `locationInMesh`
-at the fluid seed; the rotor's MRF cell zone is a cylinder about its joint axis just past the blade tips. Patches by boundary
+Case from the domains stage: the fluid's labelled patch STL (metres) meshed by cfMesh's cartesianMesh (opencad.sim.openfoam_cfmesh),
+or a blade-row domain meshed natively by OpenGrid; the rotor's MRF cell zone is a cylinder about its joint axis just past the blade tips. Patches by boundary
 role: inlet (flowRateInletVelocity from the case flow), outlet (p = 0), rotating_wall (rotating with the zone), wall (noSlip).
 Function objects give patch-averaged pressures, mass flows, rotor torque and point probes every 10 iterations; each observable is
 the mean of its last TAIL of iterations (u_iteration its spread), and the refinement ladder's levels give the grid-convergence
-index (opencad.sim.study). The background box is coarsened (a power of two above the interior size) until it holds at most
-settings.background_cells_max hexes, and a refinement region inside the closed fluid surface brings the fluid back to the interior
-size, so a level's memory follows the fluid, not the box; named regions (a rotor's tip annulus, a cylinder, a box) refine further. Inputs: fluidDensity, fluidViscosity (dynamic); the case values named by
+index (opencad.sim.study). Named regions (a rotor's tip annulus, a cylinder, a box) refine further. Inputs: fluidDensity, fluidViscosity (dynamic); the case values named by
 settings.flow_key (L/min), settings.speed_key (rpm, else the rotor's drive) and settings.turbulence_key (inlet turbulence intensity,
 %; default key inletTurbulencePct, else settings.inlet_turbulence_pct). `boundary_mode: ambient_open` gives both ports
 equal-reservoir total-pressure/pressure-inlet-outlet-velocity conditions; `reservoir_backpressure` uses the case value named by
-`pressure_key` (default `pressureDropPa`) as inlet-total minus outlet-static pressure. Neither pressure-driven mode imposes flow.
+`pressure_key` (default `pressureDropPa`) as inlet-total minus outlet-static pressure, or, with `pressure_outlet_mode: total`,
+inlet-total minus outlet-total: the outlet is then a reservoir too (total pressure 0 where flow enters), so a reversed flow enters
+from a reservoir on either side instead of through a fixed static pressure; the interior's initial pressure lies
+initial_pressure_fraction (default 0) of the way from the downstream reservoir to the upstream one, so a reversed fixture starts
+as the forward one does. Neither pressure-driven mode imposes flow.
 `machine_mode: fan|turbine` selects drive-work versus extracted-work signs, and `rotation_joint` may name a rotating ancestor when
 the physical rotor is attached to it by rigid joints."""
 
@@ -34,13 +37,12 @@ from opencad.sim import FORMAL_ORDER, TAIL, failed, predict, refinement, runtime
 
 DOC = """`openfoam` — physics cfd_steady (steady MRF simpleFoam, k-omega SST): bodies [fluid, rotor] (the derived fluid body and the rotating
 part); inputs fluidDensity (kg/m3), fluidViscosity (Pa s, dynamic); settings boundary_mode
-(prescribed_flow | ambient_open | reservoir_backpressure), machine_mode (fan | turbine), pressure_key (Pa), flow_key and speed_key
+(prescribed_flow | ambient_open | reservoir_backpressure), machine_mode (fan | turbine), pressure_key (Pa), pressure_outlet_mode
+(static | total: reservoir_backpressure's outlet), flow_key and speed_key
 (operating-case value names in L/min and rpm), turbulence_key (the case value with the inlet turbulence intensity in %, default inletTurbulencePct; inlet_turbulence_pct when the
 case has none, default 5), inlet_diameter_mm, cell_mm (interior cell size at level 1.0), surface_level (wall refinement levels below it,
 default 1; level_<patch> overrides a patch, rotating walls keep one more maximum level), layers (prism layers on walls, default 0),
-background_cells_max, iterations (maximum), min_iterations (default 300), non_orthogonal_correctors (1), processes, mesh_processes
-(snappyHexMesh's ranks, default processes: its mesh depends on its rank count, so a fixed one builds the same mesh on every host
-and the solve still decomposes to processes), timeout_s (per run); boundaries on the
+iterations (maximum), min_iterations (default 300), non_orthogonal_correctors (1), processes, timeout_s (per run); boundaries on the
 fluid body by role inlet, outlet, rotating_wall, wall.
 Meshing and solving have separate input keys. Changing ranks or iteration limits keeps completed work; matching partial solves resume
 binary checkpoints every 250 iterations (two retained). The solve key leaves out sampling-only function objects (probes, patch
@@ -72,12 +74,17 @@ spaced uniformly on the circle through the location about the rotation axis, and
 outside the fluid is an error naming it). An observable with `of: [a, b]` is the per-sample difference a - b. A series that
 starts after its run began (sampling changed at a restart) is averaged over the run's tail window when it holds that window and
 the one before it, else over the last half of its samples split into tail and trend windows.
-Blade rows: `blade_rows` (the bodies whose blades the domain holds, upstream to downstream, comma-separated) selects OpenGrid;
-every other domain is meshed by snappyHexMesh, and a `mesher` setting is refused (DS-4 deleted the choice). OpenGrid meshes the full annulus about the
-assembly z axis as one region with the rotating row's `rotor` cell zone and a disconnected `cyclicAMI noOrdering` pair at every
+Blade rows: `blade_rows` (the bodies whose blades the domain holds, upstream to downstream, comma-separated) selects OpenGrid
+and refuses a `mesher` setting. Every other domain is meshed by the general mesher, cfMesh cartesianMesh, from the labelled fluid
+STL (interior cell_mm, surface_level / level_<patch> wall sizes, rotating walls one level finer, refinement regions as object
+refinements, `layers` on the walls, feature_angle_deg (45) and mesh_threads (16); see opencad.sim.openfoam_cfmesh); `mesher`
+may only name it (`cfmesh`), and the retired snappyHexMesh route's settings are refused. OpenGrid meshes the full annulus about the
+rotation joint's axis as one region with the rotating row's `rotor` cell zone and a disconnected `cyclicAMI noOrdering` pair at every
 row-to-row station, written natively to constant/polyMesh with a MeshProvenance (provenance.json: every polyMesh file's SHA-256 and
-OpenGrid's perf); nothing rewrites that mesh and stock checkMesh reads it once per mesh key (the machine spec and OpenGrid's build).
-Settings: stations_mm (one more axial station than rows), hub_mm and shroud_mm (the endwalls as [z0, r0, z1, r1, ...] mm), a row's
+OpenGrid's perf); nothing rewrites that mesh and stock checkMesh reads it once per mesh key (the machine spec and OpenGrid's build). A
+machine off +z through the origin is read and meshed in OpenGrid's frame and placed back on its axis before anything checks the mesh.
+Settings: stations_mm (one more axial station than rows), hub_mm and shroud_mm (the endwalls as [z0, r0, z1, r1, ...] mm; the axial
+coordinate is the assembly point's component along the axis), a row's
 row_<body>_count|chord|thickness (a number or an assembly parameter name; a flat-bladed row is plate/1, measured on the placed STEP
 and held to its statements), row_<body>_shroud (the bodies bounding a cambered row, which goes through the geometry intake),
 row_<body>_outlet_break_columns (default: on when an endwall slope break lies between the row's trailing edge and its outlet station),
@@ -87,13 +94,16 @@ factor scales OpenGrid's spacing (refinement factor 1/factor); refinement region
 wall-resolved: after the solve, `simpleFoam -postProcess -dict system/yPlusDict -latestTime` writes y+ per wall patch (face mean,
 maximum and area mean) to log.yPlus, outside the solve key, and yplus_area_max / yplus_peak_max hold every ladder level to it."""
 
-IMAGE = "opencfd/openfoam-default:2412"
+# the local image: cfMesh (integration-cfmesh @3ff85555) on the stock OpenFOAM v2412 image, built for arm64 with
+#   container build --platform linux/arm64 -f docker/cfd-worker/cfmesh.Dockerfile \
+#     --build-arg BASE_IMAGE=docker.io/opencfd/openfoam-default@sha256:1ba02114b1c025c370f2e269a07677c16c9bea8d990fcd75ac8378aff9d41b50 \
+#     -t opencad/openfoam-cfmesh:2412-cfmesh3ff8555 <directory holding the Dockerfile>
+IMAGE = "opencad/openfoam-cfmesh:2412-cfmesh3ff8555"
 BASHRC = "/usr/lib/openfoam/openfoam2412/etc/bashrc"
 MM = 1e-3
 MEMORY_CAP_GB = float(
     os.environ.get("OPENCAD_CFD_MEMORY_CAP_GB", "40.0")
 )  # this host's container budget; 0 runs nothing new here
-BACKGROUND_CELLS_MAX = 3.0e6
 TURBULENCE_PCT = 5.0
 RING_POINTS = 72  # 12 per blade pitch of a six-bladed row: a tap ring is dominated by m <= 12
 # function objects that only read the solution; the solve key leaves them out. opencadObservables feeds the stop controls
@@ -280,20 +290,6 @@ def inlet_turbulence(sim: Any, case: Any) -> float:
     return float(sim.settings.get("inlet_turbulence_pct", TURBULENCE_PCT))
 
 
-def background(
-    lo: np.ndarray, hi: np.ndarray, cell_mm: float, cap: float
-) -> tuple[int, float, np.ndarray, np.ndarray, np.ndarray]:
-    """(k, background cell mm, cells, box lo, box hi): the smallest k >= 0 whose padded box at cell_mm 2^k holds at most `cap` hexes."""
-    for k in range(7):
-        h = cell_mm * 2**k
-        # a port flush with the background box leaves its cells on the box boundary instead of forming the port patch
-        pad = max(4 * h, 3.0) * MM
-        n = np.maximum(1, np.ceil((hi - lo + 2 * pad) / (h * MM))).astype(int)
-        if float(np.prod(n)) <= cap:
-            break
-    return k, h, n, lo - pad, hi + pad
-
-
 def _marker(case_dir: Path, name: str) -> dict[str, Any]:
     path = case_dir / name
     return load_json(path) if path.exists() else {}
@@ -339,7 +335,11 @@ def fresh(case_dir: Path, mesh_key: str | None = None, solve_key: str | None = N
         (case_dir / "mesh.key").unlink(missing_ok=True)
         (case_dir / ".solve-reset").unlink(missing_ok=True)
     for p in case_dir.glob("log.*"):
-        if not keep_mesh or p.name not in ("log.snappyHexMesh", "log.blockMesh", "log.checkMesh"):
+        if not keep_mesh or p.name not in (
+            "log.checkMesh",
+            "log.surfaceFeatureEdges",
+            "log.cartesianMesh",
+        ):
             p.unlink()
     for f in ("result.json", "started.json"):
         (case_dir / f).unlink(missing_ok=True)
@@ -475,8 +475,8 @@ def adopt(
 def container_run(
     image: str, case_dir: Path, *, rt: str, procs: int, need_gb: float, mem_cap: float, settings: dict[str, Any]
 ) -> dict[str, Any]:
-    """Run the case's Allrun. snappyHexMesh's castellation holds cells on both sides of every wall, about twice the fluid mesh, so the
-    request is twice the estimate; a run killed for memory (exit 137) is retried once at twice that, up to the cap."""
+    """Run the case's Allrun. The request is twice the memory estimate (the mesher holds more than the final mesh while it
+    builds it); a run killed for memory (exit 137) is retried once at twice that, up to the cap."""
     gb = min(mem_cap, max(12.0, float(math.ceil(2 * need_gb))))
     while True:
         memory = str(settings.get("memory") or f"{gb:g}G")
@@ -495,19 +495,6 @@ def container_run(
         if r.get("code") != 137 or settings.get("memory") or gb >= mem_cap:
             return r
         gb = min(mem_cap, 2 * gb)
-
-
-def layer_report(case_dir: Path) -> dict[str, dict[str, float]]:
-    """Per-patch prism layer coverage from the snappyHexMesh log: faces, mean layers, overall thickness % of the target."""
-    log = case_dir / "log.snappyHexMesh"
-    if not log.exists():
-        return {}
-    text = log.read_text(errors="replace")
-    table = text[text.rfind("overall thickness") :] if "overall thickness" in text else ""
-    return {
-        m.group(1): {"faces": int(m.group(2)), "layers": float(m.group(3)), "thickness_pct": float(m.group(5))}
-        for m in re.finditer(r"^(\w+)\s+(\d+)\s+([0-9.]+)\s+([0-9.eE+-]+)\s+([0-9.]+)\s*$", table, flags=re.MULTILINE)
-    }
 
 
 def yplus_report(case_dir: Path) -> dict[str, dict[str, float]]:
@@ -585,45 +572,85 @@ def blade_bands(
     return out
 
 
-def region_entries(
-    sim: Any, geom: Any, rotor: str | None, levels: dict[str, int], finest: int, finest_mm: float, inside_level: int = 0
-) -> tuple[str, str, float, dict[str, Any]]:
-    """snappyHexMesh geometry and refinementRegions entries for the regions a level refines, `n` levels past the finest surface cells
-    (snappy level `finest`, `finest_mm` in size), or a cylinder/box's absolute `surface_level` above the interior level. Returns their
-    volume in cells at that size (for the memory estimate) and a record of each."""
-    geo, zones, cells, placed = "", "", 0.0, {}
-    for name, n in sorted(levels.items()):
-        reg = next(r for r in sim.regions if r.name == name)
-        absolute = getattr(reg, "surface_level", None) if reg.shape in ("cylinder", "box") else None
-        target = finest + n if absolute is None else inside_level + absolute
-        h = finest_mm * 2 ** (finest - target)
-        if reg.shape == "rotor_tip":
-            o, ax, r_tip, t0, t1 = tip_band(geom, reg.body or rotor, reg.inside_mm)
-            p1, p2 = o + (t0 - reg.axial_margin_mm) * ax, o + (t1 + reg.axial_margin_mm) * ax
-            r_out, r_in = r_tip + reg.outside_mm, max(0.0, r_tip - reg.inside_mm)
-            geo += (
-                f" {name} {{ type searchableCone; point1 {_vec(p1 * MM)}; radius1 {r_out * MM:.9g}; innerRadius1 {r_in * MM:.9g}; "
-                f"point2 {_vec(p2 * MM)}; radius2 {r_out * MM:.9g}; innerRadius2 {r_in * MM:.9g}; }}"
-            )
-            vol = math.pi * (r_out**2 - r_in**2) * float(np.linalg.norm(p2 - p1))
-            placed[name] = {
-                "shape": reg.shape,
-                "tip_radius_mm": r_tip,
-                "radii_mm": [r_in, r_out],
-                "axial_mm": [t0 - reg.axial_margin_mm, t1 + reg.axial_margin_mm],
-            }
-        elif reg.shape == "cylinder":
-            geo += f" {name} {{ type searchableCylinder; point1 {_vec(np.asarray(reg.point1) * MM)}; point2 {_vec(np.asarray(reg.point2) * MM)}; radius {reg.radius * MM:.9g}; }}"
-            vol = math.pi * reg.radius**2 * float(np.linalg.norm(np.subtract(reg.point2, reg.point1)))
-            placed[name] = {"shape": reg.shape}
-        else:
-            geo += f" {name} {{ type searchableBox; min {_vec(np.asarray(reg.min) * MM)}; max {_vec(np.asarray(reg.max) * MM)}; }}"
-            vol = float(np.prod(np.subtract(reg.max, reg.min)))
-            placed[name] = {"shape": reg.shape}
-        zones += f" {name} {{ mode inside; levels ((1e15 {target})); }}"
-        cells += vol / h**3
-        placed[name].update(level=target, cell_mm=h, volume_mm3=vol)
-    return geo, zones, cells, placed
+def _rotating_accessory_cylinders(
+    case_dir: Path,
+    sim: Any,
+    geom: Any,
+    rotor: str,
+    fluid: str,
+    rotation_joint: Any,
+    o: np.ndarray,
+    ax: np.ndarray,
+    roles: dict[str, str],
+    cyls: list[tuple[np.ndarray, np.ndarray, float]],
+    omega: float,
+) -> list[tuple[np.ndarray, np.ndarray, float]]:
+    """Coaxial MRF cylinders for non-revolved rotating-chain bodies outside the primary rotor cylinder (e.g. a bolted hub disc),
+    added only when the tight cylinder clears every stationary patch of fluid.stl."""
+    stl = case_dir / "constant" / "triSurface" / "fluid.stl"
+    if not stl.is_file():
+        return []
+    info = {
+        "patches": roles,
+        "mrf_cylinders": [{"p1": p1.tolist(), "p2": p2.tolist(), "radius": r} for p1, p2, r in cyls],
+        "omega": omega,
+    }
+    uncovered = {c["patch"] for c in rotating_triangles_outside(case_dir, info) if not c["ok"]}
+    if not uncovered:
+        return []
+    from opencad.assembly.joints import chain
+
+    rotating_chain_by_patch: dict[str, str] = {}
+    for b in getattr(geom.contract, "boundaries", None) or ():
+        if (
+            b.name in uncovered
+            and getattr(b, "body", None) == fluid
+            and getattr(b, "select", None) == "touching"
+            and getattr(b, "touching", None)
+            and b.touching != rotor
+        ):
+            try:
+                if rotation_joint.name in {j.name for j in chain(geom.contract, b.touching)}:
+                    rotating_chain_by_patch[b.name] = b.touching
+            except Exception:
+                continue
+    if not rotating_chain_by_patch:
+        return []
+    verts_by_patch: dict[str, list[list[float]]] = {}
+    patch = None
+    for line in stl.read_text(encoding="utf-8", errors="replace").splitlines():
+        words = line.split()
+        if words and words[0] == "solid":
+            patch = words[1]
+            verts_by_patch.setdefault(patch, [])
+        elif words and words[0] == "vertex" and patch is not None:
+            verts_by_patch[patch].append([float(x) for x in words[1:4]])
+    o_m = np.asarray(o, float) * MM
+    ax_u = np.asarray(ax, float)
+    ax_u = ax_u / np.linalg.norm(ax_u)
+    stationary_pts = [
+        np.asarray(pts, float) - o_m
+        for name, pts in verts_by_patch.items()
+        if pts and roles.get(name) not in ("rotating_wall", "moving_wall")
+    ]
+    stationary = np.vstack(stationary_pts) if stationary_pts else np.empty((0, 3))
+    st_t = stationary @ ax_u if len(stationary) else np.empty(0)
+    st_r = np.linalg.norm(stationary - np.outer(st_t, ax_u), axis=1) if len(stationary) else np.empty(0)
+    added: list[tuple[np.ndarray, np.ndarray, float]] = []
+    for patch_name in sorted(rotating_chain_by_patch):
+        pts_list = verts_by_patch.get(patch_name) or []
+        if not pts_list:
+            continue
+        pts = np.asarray(pts_list, float) - o_m
+        t = pts @ ax_u
+        r = np.linalg.norm(pts - np.outer(t, ax_u), axis=1)
+        r_max_m = float(r.max())
+        margin_m = float(sim.settings.get("mrf_margin_mm", max(0.5, 0.03 * (r_max_m / MM)))) * MM
+        t0, t1, rad = float(t.min()) - margin_m, float(t.max()) + margin_m, r_max_m + margin_m
+        if len(stationary) and bool(((st_t >= t0) & (st_t <= t1) & (st_r <= rad)).any()):
+            continue
+        added.append((o_m + t0 * ax_u, o_m + t1 * ax_u, rad))
+    return added
 
 
 # ------------------------------------------------------------------------------------------- OpenGrid blade-row domains
@@ -636,20 +663,51 @@ ENDWALL_TOLERANCE_MM = 0.05  # a declared endwall against the CAD hub/casing ove
 ROW_PLANE_INSET_MM = 0.5  # the smoke's row total-pressure planes sit this far inside the row's stations
 
 
+SNAPPY_SETTINGS = (  # the retired snappyHexMesh route's settings: refused, so a contract never carries one that does nothing
+    "background_cells_max",
+    "mesh_processes",
+    "mesh_transition_cells",
+    "snap_smooth_patch",
+    "snap_tolerance",
+    "snap_solve_iterations",
+    "snap_relax_iterations",
+    "snap_feature_iterations",
+    "quality_smooth_scale",
+    "quality_error_reduction",
+    "final_layer_thickness",
+    "minimum_layer_mm",
+)
+
+
 def mesher(sim: Any) -> str:
-    """The domain mesher: OpenGrid for a simulation that declares blade_rows, snappyHexMesh for every other."""
+    """The domain mesher: OpenGrid for a simulation that declares blade_rows, the general mesher (cfMesh) for every other. A
+    `mesher` setting may only name the general mesher; snappyHexMesh is retired, and its settings are refused."""
+    from opencad.sim import openfoam_cfmesh
+
     s = sim.settings
-    if "mesher" in s:
+    if s.get("blade_rows"):
+        if "mesher" in s:
+            raise ValueError(
+                f"simulation {sim.id}: a blade_rows domain meshes with OpenGrid; remove the mesher setting"
+            )
+        return "opengrid"
+    if "mesher" in s and s["mesher"] != openfoam_cfmesh.NAME:
         raise ValueError(
-            f"simulation {sim.id}: the mesher follows blade_rows (OpenGrid when declared, snappyHexMesh otherwise); "
-            "remove the mesher setting"
+            f"simulation {sim.id}: mesher {s['mesher']!r} is not offered: snappyHexMesh is retired; remove the mesher setting "
+            f"(the general mesher {openfoam_cfmesh.NAME!r} meshes every domain without blade_rows)"
         )
-    return "opengrid" if s.get("blade_rows") else "snappy"
+    retired = [name for name in SNAPPY_SETTINGS if name in s]
+    if retired:
+        raise ValueError(
+            f"simulation {sim.id}: settings {retired} belong to the retired snappyHexMesh route and do nothing on cfMesh; "
+            "remove them (cfMesh's mesh is set by cell_mm, surface_level, level_<patch>, regions and layers)"
+        )
+    return openfoam_cfmesh.NAME
 
 
 def smoke_factor(sim: Any) -> float:
-    """The smoke case's size factor: settings.smoke_factor, else 2 on snappyHexMesh domains and the ladder's coarsest level on
-    OpenGrid blade-row domains, whose wall-fidelity profile refuses a row coarser than the ladder's."""
+    """The smoke case's size factor: settings.smoke_factor, else 2 on general-mesher (cfMesh) domains and the ladder's coarsest
+    level on OpenGrid blade-row domains, whose wall-fidelity profile refuses a row coarser than the ladder's."""
     if "smoke_factor" in sim.settings:
         return float(sim.settings["smoke_factor"])
     return max(lv.factor for lv in sim.levels()) if mesher(sim) == "opengrid" else 2.0
@@ -698,15 +756,77 @@ def _breaks(curve: tuple[tuple[float, float], ...]) -> list[float]:
 
 
 def machine_axis(sim: Any, geom: Any, rotor: str) -> tuple[np.ndarray, np.ndarray]:
-    """The rotation joint's axis, which OpenGrid's specs take as +z through the origin (mm)."""
+    """The rotation joint's axis (origin mm, unit direction), its origin the point on it where p . axis = 0, so a row setting's
+    axial coordinate (stations_mm, hub_mm, shroud_mm) is p . axis: exactly +z through the origin, OpenGrid's own frame, for a
+    joint within 1e-9 mm and 1e-12 of it."""
     o, ax = geom.joint_axis(_rotation_joint(sim, geom, rotor).name)
     o, ax = np.asarray(o, float), np.asarray(ax, float) / np.linalg.norm(ax)
-    if np.linalg.norm(o[:2]) > 1e-9 or abs(ax[2] - 1.0) > 1e-12:
-        raise ValueError(
-            f"simulation {sim.id}: OpenGrid meshes a machine about the assembly z axis; {rotor} turns about {o.tolist()}, "
-            f"{ax.tolist()}"
-        )
-    return np.array([0.0, 0.0, 0.0]), np.array([0.0, 0.0, 1.0])
+    if np.linalg.norm(o[:2]) <= 1e-9 and abs(ax[2] - 1.0) <= 1e-12:
+        return np.array([0.0, 0.0, 0.0]), np.array([0.0, 0.0, 1.0])
+    return o - float(o @ ax) * ax, ax
+
+
+class Placement:
+    """A machine's rigid map into OpenGrid's frame (its axis +z through the origin): canonical(p) = rotation (p - origin) mm,
+    the rotation's rows e1, e2 and the axis, with e1 the radial reference opengrid.intake._frame picks (x, or y for an axis
+    near x). assembly() maps OpenGrid's points back."""
+
+    def __init__(self, origin: np.ndarray, axis: np.ndarray):
+        reference = np.array([1.0, 0.0, 0.0]) if abs(axis[0]) < 0.9 else np.array([0.0, 1.0, 0.0])
+        e1 = reference - axis * float(reference @ axis)
+        e1 /= np.linalg.norm(e1)
+        self.origin, self.rotation = np.asarray(origin, float), np.array([e1, np.cross(axis, e1), axis])
+
+    def canonical(self, p: np.ndarray) -> np.ndarray:
+        return (np.asarray(p, float) - self.origin) @ self.rotation.T
+
+    def assembly(self, q: np.ndarray, scale: float = 1.0) -> np.ndarray:
+        """Canonical points back in the assembly frame, both in units of `scale` mm (MM: metres)."""
+        return np.asarray(q, float) @ self.rotation + self.origin * scale
+
+    def record(self) -> dict[str, Any]:
+        return {"origin_mm": self.origin.tolist(), "rotation": self.rotation.tolist(), "canonical": "rotation (p - origin)"}
+
+
+def machine_placement(axis: tuple[np.ndarray, np.ndarray]) -> Placement | None:
+    """machine_axis's axis as a Placement into OpenGrid's frame; None for +z through the origin, where the machine is meshed
+    in the assembly frame as it is."""
+    o, ax = axis
+    if not np.any(o) and np.array_equal(ax, [0.0, 0.0, 1.0]):
+        return None
+    return Placement(o, ax)
+
+
+class CanonicalGeometry:
+    """A Geometry read in a machine's canonical frame: each body its placed shape under the placement's location (the same
+    surfaces evaluated through an exact rigid map, so an axis-permutation placement reads them exactly as the machine placed
+    on +z), joint axes mapped; every other attribute is the geometry's own (STEP paths, contract)."""
+
+    def __init__(self, geom: Any, placement: Placement):
+        self.geom, self.placement, self._shapes = geom, placement, {}
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self.geom, name)
+
+    def shape(self, body: str) -> Any:
+        from OCP.BRepBuilderAPI import BRepBuilderAPI_Transform
+        from OCP.gp import gp_Trsf
+
+        if body not in self._shapes:
+            r, d = self.placement.rotation, -self.placement.rotation @ self.placement.origin
+            t = gp_Trsf()
+            t.SetValues(*r[0], d[0], *r[1], d[1], *r[2], d[2])
+            self._shapes[body] = BRepBuilderAPI_Transform(self.geom.shape(body), t, False).Shape()
+        return self._shapes[body]
+
+    def joint_axis(self, joint: str) -> tuple[np.ndarray, np.ndarray]:
+        o, ax = self.geom.joint_axis(joint)
+        return self.placement.canonical(o), self.placement.rotation @ np.asarray(ax, float)
+
+    def bbox(self, body: str) -> tuple[list[float], list[float]]:
+        from opencad.geomcheck import brep
+
+        return brep.bbox(self.shape(body))
 
 
 def probe_layout(
@@ -743,18 +863,22 @@ def probe_layout(
     return points, columns
 
 
-def outside_annulus(sim: Any, points: list[list[float]]) -> list[list[float]]:
-    """The points (mm) outside an OpenGrid machine's meridional annulus: beyond the endwall polylines' axial span, or not
-    strictly between the hub and the shroud radius at their z."""
+def outside_annulus(
+    sim: Any, points: list[list[float]], axis: tuple[np.ndarray, np.ndarray] | None = None
+) -> list[list[float]]:
+    """The points (mm) outside an OpenGrid machine's meridional annulus about `axis` (machine_axis; +z through the origin when
+    None): beyond the endwall polylines' axial span, or not strictly between the hub and the shroud radius at their z."""
     hub, shroud = _polyline(sim, "hub_mm"), _polyline(sim, "shroud_mm")
     z0, z1 = max(hub[0][0], shroud[0][0]), min(hub[-1][0], shroud[-1][0])
+    placement = None if axis is None else machine_placement(axis)
     out = []
-    for x, y, z in points:
+    for p in points:
+        x, y, z = p if placement is None else placement.canonical(p)
         r = math.hypot(x, y)
         r_hub = float(np.interp(z, [p[0] for p in hub], [p[1] for p in hub]))
         r_shroud = float(np.interp(z, [p[0] for p in shroud], [p[1] for p in shroud]))
         if not z0 < z < z1 or not r_hub < r < r_shroud:
-            out.append([round(v, 6) for v in (x, y, z)])
+            out.append([round(v, 6) for v in p])
     return out
 
 
@@ -907,6 +1031,7 @@ def plate_row(
             f"plate/1 from {body}'s placed STEP: {len(blades)} flat radially extruded blades, the theta-0 blade's rectangle "
             f"measured and snapped to 1e-9 mm ({'stated ' + ', '.join(f'{k} from {v}' for k, v in stated.items()) if stated else 'nothing stated'}); "
             f"endwalls declared by simulation {sim.id} (hub_mm, shroud_mm)."
+            + (f" Read in OpenGrid's frame: {json.dumps(geom.placement.record())}." if isinstance(geom, CanonicalGeometry) else "")
         ),
     )
     previous = cad.REPO_ROOT
@@ -964,7 +1089,11 @@ def geometry_row(
     )
     if off > float(sim.settings.get("endwall_tolerance_mm", ENDWALL_TOLERANCE_MM)):
         raise ValueError(f"{body}: the declared endwalls leave the CAD hub or casing by {off:.4g} mm over the blade")
-    source = su2.rotor_provenance(geom, sim, body, shrouds, sim.settings.get("fluid"), "machine axis", *stations)
+    source = su2.rotor_provenance(
+        geom, sim, body, shrouds, sim.settings.get("fluid"), "machine axis", *stations, geometry=rg
+    )
+    if isinstance(geom, CanonicalGeometry):
+        source["extraction"]["placement"] = geom.placement.record()
     declared = {**rg, "flowpath": {"hub_z": hub_z, "hub_r": hub_r, "case_z": case_z, "case_r": case_r}}
     intake = row_spec_from_geometry(
         declared,
@@ -1039,7 +1168,9 @@ def machine_rows(sim: Any, geom: Any, rotor: str) -> list[dict[str, Any]]:
     """Each declared blade row's sealed blade-row spec (plate/1 when every blade face is a plane, else the geometry intake),
     upstream to downstream, with its stations, rotation and D82's outlet break columns: on when an endwall slope break lies
     between the blade's trailing edge and the row's outlet station (`row_<body>_outlet_break_columns` overrides). The specs
-    carry no speed (MRFProperties does), so every operating case shares a level's mesh."""
+    carry no speed (MRFProperties does), so every operating case shares a level's mesh. A machine off +z through the origin is
+    read in its canonical frame (machine_placement, CanonicalGeometry), where its specs are those of the same machine placed
+    on +z."""
     from opencad.assembly.joints import chain
 
     bodies = _row_names(sim.settings["blade_rows"])
@@ -1048,16 +1179,17 @@ def machine_rows(sim: Any, geom: Any, rotor: str) -> list[dict[str, Any]]:
         raise ValueError(
             f"simulation {sim.id}: stations_mm needs {len(bodies) + 1} increasing axial stations for {len(bodies)} blade rows"
         )
-    machine_axis(sim, geom, rotor)
+    placement = machine_placement(machine_axis(sim, geom, rotor))
+    read = geom if placement is None else CanonicalGeometry(geom, placement)
     hub, shroud = _polyline(sim, "hub_mm"), _polyline(sim, "shroud_mm")
     spin = _rotation_joint(sim, geom, rotor).name
     out = []
     for k, body in enumerate(bodies):
         rotating = spin in {j.name for j in chain(geom.contract, body)}
         span = (stations[k], stations[k + 1])
-        template = "plate" if plate_blades(geom.shape(body)) else "geometry"
+        template = "plate" if plate_blades(read.shape(body)) else "geometry"
         build = plate_row if template == "plate" else geometry_row
-        spec, record = build(sim, geom, body, span, hub, shroud, rotating)
+        spec, record = build(sim, read, body, span, hub, shroud, rotating)
         te = max(p["z"] for s in spec["blade"]["sections"] for p in s["points_m"]) / MM
         inside = sorted({z for z in _breaks(hub) + _breaks(shroud) if te < z < span[1]})
         override = sim.settings.get(f"row_{body}_outlet_break_columns")
@@ -1101,10 +1233,11 @@ def machine_spec(sim: Any, geom: Any, rows: list[dict[str, Any]], factor: float)
     }
 
 
-def opengrid_key(spec: dict[str, Any], rows: list[dict[str, Any]]) -> str:
-    """The OpenGrid mesh key: the machine spec, each row by its sealed spec without provenance, and OpenGrid's build
-    identity. A row's semantic hash covers its provenance, whose sources hash whole files (the contract among them), so
-    keying on it would re-mesh every level on any contract edit, a settings-only amendment included."""
+def opengrid_key(spec: dict[str, Any], rows: list[dict[str, Any]], placement: Placement | None = None) -> str:
+    """The OpenGrid mesh key: the machine spec, each row by its sealed spec without provenance, OpenGrid's build identity and,
+    off +z through the origin, the machine's placement. A row's semantic hash covers its provenance, whose sources hash whole
+    files (the contract among them), so keying on it would re-mesh every level on any contract edit, a settings-only
+    amendment included."""
     import hashlib
 
     from opencad.sim.su2 import opengrid_build
@@ -1118,7 +1251,10 @@ def opengrid_key(spec: dict[str, Any], rows: list[dict[str, Any]]) -> str:
         **spec,
         "rows": [{**r, "case": {"path": r["case"]["path"], "row_sha256": by_id[r["id"]]}} for r in spec["rows"]],
     }
-    payload = json.dumps({"machine": machine, "opengrid": opengrid_build()}, sort_keys=True, separators=(",", ":"))
+    keyed = {"machine": machine, "opengrid": opengrid_build()}
+    if placement is not None:
+        keyed["placement"] = placement.record()
+    payload = json.dumps(keyed, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(payload.encode()).hexdigest()
 
 
@@ -1138,10 +1274,14 @@ def patch_roles(record: dict[str, Any]) -> dict[str, str]:
     return roles
 
 
-def write_opengrid_mesh(case_dir: Path, spec: dict[str, Any], rows: list[dict[str, Any]], key: str) -> dict[str, Any]:
+def write_opengrid_mesh(
+    case_dir: Path, spec: dict[str, Any], rows: list[dict[str, Any]], key: str, placement: Placement | None = None
+) -> dict[str, Any]:
     """Mesh the machine into the case's constant/polyMesh (one region, `cyclicAMI noOrdering` pairs, the `rotor` cell zone),
     write its record (machine.json), spec (machine-spec.json, rows/*.json) and MeshProvenance (provenance.json: SHA-256 of
-    every polyMesh file and OpenGrid's perf), then commit mesh.key. A refused or failing machine raises."""
+    every polyMesh file and OpenGrid's perf), then commit mesh.key. A refused or failing machine raises. With a placement,
+    the mesh OpenGrid wrote in its frame is checked against its write record and then placed (place_mesh, recorded as the
+    record's `placement`) before anything is hashed or committed, so checkMesh reads and the solver solves the placed mesh."""
     import hashlib
 
     import opengrid
@@ -1172,6 +1312,14 @@ def write_opengrid_mesh(case_dir: Path, spec: dict[str, Any], rows: list[dict[st
     written = (record.get("writes") or {}).get("files") or {}
     if {k.rsplit("/", 1)[1]: v for k, v in files.items()} != written:
         raise ValueError("the written polyMesh does not match OpenGrid's write record")
+    if placement is not None:
+        record["placement"] = place_mesh(poly, placement)
+        dump_json(case_dir / "machine.json", record)
+        files = {
+            f"constant/polyMesh/{p.name}": hashlib.sha256(p.read_bytes()).hexdigest()
+            for p in sorted(poly.iterdir())
+            if p.is_file()
+        }
     provenance = MeshProvenance(
         generator="opengrid",
         version=opengrid.__version__,
@@ -1193,14 +1341,59 @@ def write_opengrid_mesh(case_dir: Path, spec: dict[str, Any], rows: list[dict[st
     return record
 
 
+def _foam_vectors(vectors: np.ndarray) -> bytes:
+    """Vectors as OpenGrid writes them: `(x y z)` lines, each component %.17e (every double round-trips) with Rust's
+    exponent (e-2, e0)."""
+    text = "".join(f"({a:.17e} {b:.17e} {c:.17e})\n" for a, b, c in np.asarray(vectors, float).tolist()).encode()
+    return re.sub(rb"e\+?(-?)0*(?=\d)", rb"e\1", text)
+
+
+def place_mesh(poly: Path, placement: Placement, chunk: int = 1 << 20) -> dict[str, Any]:
+    """Move a polyMesh OpenGrid wrote in its frame (metres) into the assembly frame, in place: every point, and the
+    rotationAxis, rotationCentre and separationVector of each coupled patch in boundary (topology, zones and the order of
+    everything are unchanged). Returns the placement's record."""
+    from itertools import islice
+
+    rotation, shift = placement.rotation, placement.origin * MM
+    placed = poly / "points.placed"
+    with (poly / "points").open("rb") as src, placed.open("wb") as out:
+        for line in src:  # the header, through the count and the opening parenthesis
+            out.write(line)
+            if line.strip() == b"(":
+                break
+        while lines := list(islice(src, chunk)):
+            n = next((i for i, line in enumerate(lines) if not line.startswith(b"(")), len(lines))
+            if n:
+                q = np.fromstring(b"".join(lines[:n]).translate(None, b"()"), sep=" ").reshape(n, 3)
+                out.write(_foam_vectors(placement.assembly(q, MM)))
+            out.writelines(lines[n:])
+    placed.replace(poly / "points")
+
+    def vector(m: re.Match[str]) -> str:
+        v = np.array([float(x) for x in m.group(2).split()]) @ rotation + (shift if m.group(1) == "rotationCentre" else 0.0)
+        return f"{m.group(1)} {_foam_vectors(v[None]).decode().strip()};"
+
+    boundary = poly / "boundary"
+    text = boundary.read_text()
+    moved = re.sub(r"\b(rotationAxis|rotationCentre|separationVector)\s+\(([^)]*)\)\s*;", vector, text)
+    if moved != text:
+        boundary.write_text(moved)
+    return placement.record()
+
+
 def opengrid_layout(
-    case_dir: Path, rows: list[dict[str, Any]], record: dict[str, Any], hub: Any, shroud: Any
+    case_dir: Path,
+    rows: list[dict[str, Any]],
+    record: dict[str, Any],
+    hub: Any,
+    shroud: Any,
+    axis: tuple[np.ndarray, np.ndarray] | None = None,
 ) -> dict[str, Any]:
     """What write_case needs from a written OpenGrid mesh: patch roles, cells, the rotating row's total-pressure planes (m)
-    and the inlet annulus area (m2)."""
+    about `axis` (machine_axis; +z through the origin when None) and the inlet annulus area (m2)."""
     turning = next(r for r in rows if r["rotating"])
     z0, z1 = turning["stations_mm"]
-    o, ax = np.zeros(3), np.array([0.0, 0.0, 1.0])
+    o, ax = (np.zeros(3), np.array([0.0, 0.0, 1.0])) if axis is None else axis
     r_in = (
         float(np.interp(rows[0]["stations_mm"][0], *np.asarray(hub).T)),
         float(np.interp(rows[0]["stations_mm"][0], *np.asarray(shroud).T)),
@@ -1245,145 +1438,6 @@ def opengrid_layout(
     }
 
 
-def _snappy_case(
-    case_dir: Path,
-    *,
-    sim: Any,
-    geom: Any,
-    fluid: str,
-    rotor: str | None,
-    cell_mm: float,
-    regions: dict[str, int] | None,
-) -> dict[str, Any]:
-    """The snappyHexMesh route's mesh inputs (fluid.stl, blockMeshDict, snappyHexMeshDict) and their record."""
-    roles = {
-        b.name: b.role
-        for b in geom.contract.boundaries
-        if b.body == fluid and getattr(b, "select", None) != "mesh_patch"
-    }
-    areas: dict[str, float] = {}
-    counts = scaled_stl(
-        geom.actx.results_dir / "boundaries" / f"{fluid}.stl",
-        case_dir / "constant" / "triSurface" / "fluid.stl",
-        areas=areas,
-    )
-    missing = [lab for lab in roles if lab not in counts]
-    if missing or "unassigned" in counts:
-        raise ValueError(f"patch STL regions {sorted(counts)} do not match the fluid boundaries {sorted(roles)}")
-    signed, dropped = areas.pop("_signed_volume", 0.0), int(areas.pop("_dropped", 0))
-    if signed <= 0:  # snappyHexMesh's inside region and the surface level rely on outward triangles
-        raise ValueError(
-            f"the fluid surface {fluid}.stl encloses {signed:.3g} m3: its triangles face inward or it is open"
-        )
-    fl = geom.fluid(fluid) or {}
-    fv = next((f for f in geom.contract.fluid_volumes if f.body == fluid or f.name == fluid), None)
-    lo, hi = (
-        np.asarray(fl.get("bbox_min") or geom.bbox(fluid)[0]) * MM,
-        np.asarray(fl.get("bbox_max") or geom.bbox(fluid)[1]) * MM,
-    )
-    k, h_bg, n, lo, hi = background(
-        lo, hi, cell_mm, float(sim.settings.get("background_cells_max", BACKGROUND_CELLS_MAX))
-    )
-    seed = np.asarray(fv.seed if fv else geom.contract.fluid_volumes[0].seed, float) * MM
-    rotating = [lab for lab, r in roles.items() if r in ("rotating_wall", "moving_wall")]
-    walls = [lab for lab, r in roles.items() if r not in ("inlet", "outlet", "rotating_wall", "moving_wall")]
-    level = int(sim.settings.get("surface_level", 1)) + k
-    patch_levels = {
-        lab: int(sim.settings.get(f"level_{lab}", sim.settings.get("surface_level", 1))) + k for lab in roles
-    }
-    patch_regions = "\n".join(f"            {lab} {{ name {lab}; }}" for lab in roles)
-    patch_info = "\n".join(
-        f"                {lab} {{ level ({patch_levels[lab]} {patch_levels[lab] + (1 if roles[lab] in ('rotating_wall', 'moving_wall') else 0)}); patchInfo {{ type {'patch' if roles[lab] in ('inlet', 'outlet') else 'wall'}; }} }}"
-        for lab in roles
-    )
-    inside = f"fluid {{ mode inside; levels ((1e15 {k})); }}" if k else ""
-    n_layers = int(sim.settings.get("layers", 0))
-    layer_patches = " ".join(f"{lab} {{ nSurfaceLayers {n_layers}; }}" for lab in walls + rotating) if n_layers else ""
-    first_layer_mm = float(sim.settings["first_layer_mm"]) if n_layers and "first_layer_mm" in sim.settings else None
-    layer_sizes = (
-        f"relativeSizes false; firstLayerThickness {first_layer_mm * MM:.9g}; "
-        f"minThickness {float(sim.settings.get('minimum_layer_mm', 0.1 * first_layer_mm)) * MM:.9g};"
-        if first_layer_mm is not None
-        else f"relativeSizes true; finalLayerThickness {float(sim.settings.get('final_layer_thickness', 0.3)):g}; minThickness 0.1;"
-    )
-    h_wall = cell_mm / 2 ** int(sim.settings.get("surface_level", 1))
-    finest = max((patch_levels[lab] + (1 if lab in rotating else 0) for lab in roles), default=level)
-    geo, zones, region_cells, placed = region_entries(
-        sim, geom, rotor, regions or {}, finest, h_bg / 2**finest, inside_level=k
-    )
-    wall_cells = sum(areas.get(lab, 0.0) / MM**2 / (h_bg / 2 ** patch_levels[lab]) ** 2 for lab in walls + rotating)
-    cells_estimate = (
-        float(np.prod(n))
-        + float(fl.get("volume") or 0.0) / cell_mm**3
-        + 3.0 * wall_cells * (1 + n_layers / 3)
-        + region_cells
-    )
-    _write(
-        case_dir / "system" / "blockMeshDict",
-        "dictionary",
-        "blockMeshDict",
-        f"""
-scale 1;
-vertices ( ({lo[0]} {lo[1]} {lo[2]}) ({hi[0]} {lo[1]} {lo[2]}) ({hi[0]} {hi[1]} {lo[2]}) ({lo[0]} {hi[1]} {lo[2]})
-           ({lo[0]} {lo[1]} {hi[2]}) ({hi[0]} {lo[1]} {hi[2]}) ({hi[0]} {hi[1]} {hi[2]}) ({lo[0]} {hi[1]} {hi[2]}) );
-blocks ( hex (0 1 2 3 4 5 6 7) ({n[0]} {n[1]} {n[2]}) simpleGrading (1 1 1) );
-boundary ( background {{ type patch; faces ( (0 3 2 1) (4 5 6 7) (0 1 5 4) (2 3 7 6) (0 4 7 3) (1 2 6 5) ); }} );
-""",
-    )
-    max_cells = int(max(8e6, 3 * cells_estimate))
-    transition_cells = int(sim.settings.get("mesh_transition_cells", 2))
-    snap_smooth_patch = int(sim.settings.get("snap_smooth_patch", 3))
-    snap_tolerance = float(sim.settings.get("snap_tolerance", 2.0))
-    snap_solve_iterations = int(sim.settings.get("snap_solve_iterations", 50))
-    snap_relax_iterations = int(sim.settings.get("snap_relax_iterations", 5))
-    snap_feature_iterations = int(sim.settings.get("snap_feature_iterations", 10))
-    quality_smooth_scale = int(sim.settings.get("quality_smooth_scale", 4))
-    quality_error_reduction = float(sim.settings.get("quality_error_reduction", 0.75))
-    _write(
-        case_dir / "system" / "snappyHexMeshDict",
-        "dictionary",
-        "snappyHexMeshDict",
-        f"""
-castellatedMesh true; snap true; addLayers {"true" if n_layers else "false"};
-geometry {{ fluid.stl {{ type triSurfaceMesh; name fluid; regions {{
-{patch_regions}
-        }} }}{geo} }}
-castellatedMeshControls {{ maxLocalCells {max_cells}; maxGlobalCells {max_cells}; minRefinementCells 0; nCellsBetweenLevels {transition_cells}; maxLoadUnbalance 0.1;
-    features (); refinementSurfaces {{ fluid {{ level ({level} {level}); regions {{
-{patch_info}
-            }} }} }}
-    resolveFeatureAngle 30; refinementRegions {{ {inside}{zones} }}; locationInMesh {_vec(seed)}; allowFreeStandingZoneFaces true; }}
-snapControls {{ nSmoothPatch {snap_smooth_patch}; tolerance {snap_tolerance:g}; nSolveIter {snap_solve_iterations}; nRelaxIter {snap_relax_iterations}; nFeatureSnapIter {snap_feature_iterations}; implicitFeatureSnap true; explicitFeatureSnap false; multiRegionFeatureSnap false; }}
-addLayersControls {{ {layer_sizes} layers {{ {layer_patches} }}; expansionRatio {float(sim.settings.get("layer_expansion", 1.2)):g};
-    nGrow 0; featureAngle 60; nRelaxIter 3;
-    nSmoothSurfaceNormals 1; nSmoothNormals 3; nSmoothThickness 10; maxFaceThicknessRatio 0.5; maxThicknessToMedialRatio 0.3; minMedialAxisAngle 90; nBufferCellsNoExtrude 0; nLayerIter 50; }}
-meshQualityControls {{ maxNonOrtho 65; maxBoundarySkewness 20; maxInternalSkewness 4; maxConcave 80; minVol 1e-18; minTetQuality 1e-15; minArea -1; minTwist 0.02;
-    minDeterminant 0.001; minFaceWeight 0.05; minVolRatio 0.01; minTriangleTwist -1; nSmoothScale {quality_smooth_scale}; errorReduction {quality_error_reduction:g}; }}
-mergeTolerance 1e-6;
-""",
-    )
-    return {
-        "mesher": "snappy",
-        "cells_background": n.tolist(),
-        "cell_mm": cell_mm,
-        "cell_background_mm": h_bg,
-        "surface_level": level,
-        "inside_level": k,
-        "wall_cell_mm": h_wall,
-        "layers": n_layers,
-        "cells_estimate": round(cells_estimate),
-        "fluid_signed_volume_m3": signed,
-        "degenerate_facets_dropped": dropped,
-        "seed_m": seed.tolist(),
-        "patches": roles,
-        "refinement_regions": placed,
-        "patch_area_m2": {lab: float(areas.get(lab, 0.0)) for lab in roles},
-        "regions": counts,
-        "layer_sizing": "physical" if first_layer_mm is not None else "relative",
-        "first_layer_mm": first_layer_mm,
-    }
-
-
 def write_case(
     case_dir: Path,
     *,
@@ -1404,7 +1458,7 @@ def write_case(
     opengrid: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """The case's dictionaries, fields and Allrun inputs. `opengrid` is opengrid_layout's record of a machine mesh already
-    written to constant/polyMesh (the OpenGrid route); without it the case carries snappyHexMesh's inputs."""
+    written to constant/polyMesh (the OpenGrid route); without it the case carries cfMesh's inputs."""
     boundary_mode = _boundary_mode(sim)
     machine_mode = _machine_mode(sim)
     operator_hash = None
@@ -1418,14 +1472,16 @@ def write_case(
             raise ValueError(f"simulation {sim.id}: operator_path does not exist: {operator_path}")
         operator_hash = hashlib.sha256(operator_path.read_bytes()).hexdigest()
     if opengrid is None:
-        mesh = _snappy_case(case_dir, sim=sim, geom=geom, fluid=fluid, rotor=rotor, cell_mm=cell_mm, regions=regions)
+        from opencad.sim import openfoam_cfmesh
+
+        mesher(sim)  # refuses a retired mesher or its settings
+        mesh = openfoam_cfmesh.case(
+            case_dir, sim=sim, geom=geom, fluid=fluid, rotor=rotor, cell_mm=cell_mm, regions=regions
+        )
     else:
-        for name in ("blockMeshDict", "snappyHexMeshDict"):
-            (case_dir / "system" / name).unlink(missing_ok=True)
         shutil.rmtree(case_dir / "constant" / "triSurface", ignore_errors=True)
         mesh = {
             "mesher": "opengrid",
-            "cells_background": [],
             "cell_mm": None,
             "layers": 0,
             "wall_resolved": True,
@@ -1476,6 +1532,7 @@ def write_case(
             row_bands = [(rotor, *cyls[0])]
         bands = blade_bands(sim, geom, rotor, fluid, o, ax)
         cyls += [c for c in bands if c[2] > cyls[0][2]]
+        cyls += _rotating_accessory_cylinders(case_dir, sim, geom, rotor, fluid, rotation_joint, o, ax, roles, cyls, omega)
         if bands:
             from opencad.assembly.joints import chain
 
@@ -1538,6 +1595,11 @@ def write_case(
     pressure_inlet_mode = str(sim.settings.get("pressure_inlet_mode", "total"))
     if pressure_inlet_mode not in ("total", "static"):
         raise ValueError(f"simulation {sim.id}: unsupported pressure_inlet_mode {pressure_inlet_mode!r}")
+    # reservoir_backpressure's outlet: a fixed static pressure (the default), or a reservoir at total pressure 0, which is
+    # the well-posed boundary wherever flow can enter there (a reversed reservoir fixture); on outflow both hold p = 0
+    pressure_outlet_mode = str(sim.settings.get("pressure_outlet_mode", "static"))
+    if pressure_outlet_mode not in ("static", "total"):
+        raise ValueError(f"simulation {sim.id}: unsupported pressure_outlet_mode {pressure_outlet_mode!r}")
     if boundary_mode == "ambient_open":
         pressure_ports = {
             "inlet": "type totalPressure; p0 uniform 0; value uniform 0;",
@@ -1551,13 +1613,18 @@ def write_case(
                 if pressure_inlet_mode == "total"
                 else f"type fixedValue; value uniform {inlet_pressure:.9g};"
             ),
-            "outlet": "type fixedValue; value uniform 0;",
+            "outlet": (
+                "type totalPressure; p0 uniform 0; value uniform 0;"
+                if pressure_outlet_mode == "total"
+                else "type fixedValue; value uniform 0;"
+            ),
         }
     else:
         pressure_ports = {"inlet": "type zeroGradient;", "outlet": "type fixedValue; value uniform 0;"}
-    initial_pressure = (
-        pressure_drop_pa / rho * initial_pressure_fraction if boundary_mode == "reservoir_backpressure" else 0.0
-    )
+    # the interior starts initial_pressure_fraction of the way from the downstream reservoir to the upstream one; with a negative
+    # drop (a reversed fixture) the inlet port is downstream, so both directions start alike (0 at the default fraction)
+    drop = pressure_drop_pa / rho if boundary_mode == "reservoir_backpressure" else 0.0
+    initial_pressure = drop * initial_pressure_fraction if drop >= 0 else drop * (1.0 - initial_pressure_fraction)
     turbulence_ports = {
         "inlet": (
             f"type inletOutlet; inletValue uniform {k_in:.9g}; value uniform {k_in:.9g};"
@@ -1755,17 +1822,6 @@ relaxationFactors {{ equations {{ U {velocity_relaxation:g}; ".*" {velocity_rela
         "decomposeParDict",
         f"numberOfSubdomains {procs}; method scotch;",
     )
-    # parallel snappyHexMesh's mesh depends on its rank count: a fixed one builds the same mesh on every host
-    mprocs = int(sim.settings["mesh_processes"]) if "mesh_processes" in sim.settings else procs
-    if mprocs != procs:
-        _write(
-            case_dir / "system" / "decomposeParDict.mesh",
-            "dictionary",
-            "decomposeParDict",
-            f"numberOfSubdomains {mprocs}; method scotch;",
-        )
-    else:
-        (case_dir / "system" / "decomposeParDict.mesh").unlink(missing_ok=True)
     if opengrid is not None:
         _write(case_dir / "system" / "yPlusDict", "dictionary", "yPlusDict", yplus_dict(walls + rotating))
     inlet_area = opengrid["inlet_area_m2"] if opengrid is not None else sum(areas.get(lab, 0.0) for lab in inlets)
@@ -1798,31 +1854,15 @@ relaxationFactors {{ equations {{ U {velocity_relaxation:g}; ".*" {velocity_rela
         "pressure_solver": pressure_solver,
         "potential_initialise": potential_initialise,
         "pressure_inlet_mode": pressure_inlet_mode,
+        **({"pressure_outlet_mode": pressure_outlet_mode} if pressure_outlet_mode != "static" else {}),
         "initial_axial_velocity_m_s": initial_axial_velocity,
         "initial_pressure_fraction": initial_pressure_fraction,
         "force_iteration_limit": bool(sim.settings.get("force_iteration_limit", False)),
         "inlet_dynamic_pa": 0.5 * rho * (flow_m3s / inlet_area) ** 2
         if boundary_mode == "prescribed_flow" and inlet_area > 0
         else None,
-        **({"mesh_processes": mprocs} if mprocs != procs else {}),
     }
 
-
-MESH_SCRIPT = """    progress mesh
-    blockMesh > log.blockMesh 2>&1
-    if [ {mprocs} -gt 1 ]; then
-        decomposePar -force -copyZero{mdict} > log.decomposePar 2>&1
-        mpirun -np {mprocs} snappyHexMesh -parallel -overwrite{mdict} > log.snappyHexMesh 2>&1
-        mpirun -np {mprocs} topoSet -parallel{mdict} > log.topoSet 2>&1
-        mpirun -np {mprocs} checkMesh -parallel{mdict} > log.checkMesh 2>&1 || true
-{after_mesh}
-    else
-        snappyHexMesh -overwrite > log.snappyHexMesh 2>&1
-        topoSet > log.topoSet 2>&1
-        checkMesh > log.checkMesh 2>&1 || true
-    fi
-    cp mesh.request mesh.key
-    if [ {procs} -gt 1 ] && [ ! -d processor0 ]; then decomposePar -force -copyZero > log.decomposePar 2>&1; fi"""
 
 SCRIPT = """source {bashrc}
 set -e
@@ -1892,25 +1932,16 @@ YPLUS = "simpleFoam{parallel} -postProcess -dict system/yPlusDict -latestTime > 
 
 def script(
     procs: int,
-    mesh_procs: int | None = None,
     *,
     bashrc: str = BASHRC,
     mesh_only: bool = False,
     potential_initialise: bool = False,
     native: bool = False,
+    settings: dict[str, Any] | None = None,
 ) -> str:
-    """The case's Allrun: mesh at mesh_procs ranks (default procs), then solve at procs. A different mesh rank count meshes
-    on its own decomposition and reconstructs the root mesh, which the solve decomposes again. A native case (the OpenGrid
-    route) arrives meshed: stock checkMesh reads it once per mesh key, and nothing rewrites constant/polyMesh, so the
-    solver reads the files its MeshProvenance hashes."""
-    mprocs = mesh_procs or procs
-    if mprocs == procs:
-        after, mdict = f"        mpirun -np {procs} redistributePar -parallel -overwrite > log.redistributePar 2>&1", ""
-    else:
-        after, mdict = (
-            "        reconstructParMesh -constant > log.reconstructParMesh 2>&1\n        rm -rf processor[0-9]*",
-            " -decomposeParDict system/decomposeParDict.mesh",
-        )
+    """The case's Allrun: mesh (cfMesh's cartesianMesh with its OpenMP threads, then decompose), then solve at procs. A native
+    case (the OpenGrid route) arrives meshed: stock checkMesh reads it once per mesh key, and nothing rewrites
+    constant/polyMesh, so the solver reads the files its MeshProvenance hashes."""
     if native:
         mesh = '    echo "constant/polyMesh is not the requested native mesh" >&2\n    exit 3'
         native_check = (
@@ -1921,7 +1952,9 @@ def script(
             "    fi\n"
         )
     else:
-        mesh = MESH_SCRIPT.format(procs=procs, mprocs=mprocs, mdict=mdict, after_mesh=after)
+        from opencad.sim import openfoam_cfmesh
+
+        mesh = openfoam_cfmesh.mesh_script(procs, settings or {})
         native_check = ""
     return SCRIPT.format(
         bashrc=bashrc,
@@ -1989,12 +2022,12 @@ def _digest(case_dir: Path, files: list[Path], extra: str = "") -> str:
 
 
 def _mesh_key(case_dir: Path) -> str:
-    mesh_dict = case_dir / "system" / "decomposeParDict.mesh"  # present only for a mesh rank count of its own
+    """cfMesh's inputs: the fluid surface and its dictionaries (a file that is absent adds nothing, so the key of a case built
+    before snappyHexMesh's dictionaries left this list is unchanged)."""
     return _digest(
         case_dir,
-        [case_dir / "system" / name for name in ("blockMeshDict", "snappyHexMeshDict")]
-        + [case_dir / "constant" / "triSurface" / "fluid.stl"]
-        + ([mesh_dict] if mesh_dict.exists() else []),
+        [case_dir / "constant" / "triSurface" / "fluid.stl", case_dir / "system" / "meshDict"]
+        + sorted((case_dir / "system").glob("meshDict.retry*")),
     )
 
 
@@ -2109,11 +2142,9 @@ def _stop_reason(text: str) -> str:
 def patch_faces(case_dir: Path) -> dict[str, int]:
     """Face count per physical patch of the final serial or distributed mesh.
 
-    A parallel mesh-only run intentionally keeps ``processor*`` directories for
-    reuse by the solve. Its root ``constant/polyMesh`` is still blockMesh, so
-    reading only that boundary file falsely reports one ``background`` patch.
-    Sum physical patches across the processor meshes and ignore processor
-    interfaces; after a solved run the reconstructed root remains authoritative.
+    A parallel mesh-only run keeps ``processor*`` directories for reuse by the
+    solve, so the physical patches are summed across the processor meshes
+    (processor interfaces ignored) whenever they exist.
     """
 
     def read(path: Path) -> dict[str, int]:
@@ -2738,7 +2769,9 @@ def run(sim: Any, obs: list[Any], geom: Any, cases: dict[str, Any], *, dry_root:
         return unavailable("no container runtime is running (Apple `container system start`, or OrbStack/Docker)")
     image = str(sim.settings.get("image", IMAGE))
     if rt and not remote_spec and not runtime.has_image(image, rt):
-        return unavailable(f"image {image} is not pulled (`container image pull --arch arm64 {image}`)")
+        return unavailable(
+            f"image {image} is not available: build it from docker/cfd-worker/cfmesh.Dockerfile (command at openfoam.IMAGE)"
+        )
     fluid = str(sim.settings.get("fluid") or next(b for b in sim.bodies if geom.contract.part(b).role == "fluid"))
     rotor = sim.settings.get("rotor") or next(
         (b for b in sim.bodies if b != fluid and geom.joint_of(b) is not None and geom.joint_of(b).rotates), None
@@ -2759,7 +2792,7 @@ def run(sim: Any, obs: list[Any], geom: Any, cases: dict[str, Any], *, dry_root:
     probes, probe_columns = probe_layout(probe_obs, ring_axis, int(sim.settings.get("ring_points", RING_POINTS)))
     if route == "opengrid" and ring_axis is not None:
         rings = [probes[i] for o in probe_obs if len(probe_columns[o.id]) > 1 for i in probe_columns[o.id]]
-        outside = outside_annulus(sim, rings)
+        outside = outside_annulus(sim, rings, ring_axis)
         if outside:
             return failed(
                 f"circumferential probes outside the fluid annulus (hub_mm / shroud_mm): {len(outside)} points, e.g. {outside[:6]}"
@@ -2791,7 +2824,9 @@ def run(sim: Any, obs: list[Any], geom: Any, cases: dict[str, Any], *, dry_root:
         if route == "opengrid":
             machine = machine_rows(sim, geom, rotor)
             spec = machine_spec(sim, geom, machine, factor)
-            native_key = opengrid_key(spec, machine)
+            axis = machine_axis(sim, geom, rotor)
+            placement = machine_placement(axis)
+            native_key = opengrid_key(spec, machine, placement)
             where = {
                 "case": cid,
                 "level": factor,
@@ -2806,6 +2841,7 @@ def run(sim: Any, obs: list[Any], geom: Any, cases: dict[str, Any], *, dry_root:
                         "mesher": "opengrid",
                         "mesh_key": native_key,
                         "machine_spec": spec,
+                        **({"placement": placement.record()} if placement is not None else {}),
                         "rows": [
                             {
                                 k: r[k]
@@ -2826,13 +2862,14 @@ def run(sim: Any, obs: list[Any], geom: Any, cases: dict[str, Any], *, dry_root:
                 )
                 return {"case_dir": case_dir, "info": {}, "where": where, "smoke": smoke}
             if not mesh_ready(case_dir, native_key):
-                write_opengrid_mesh(case_dir, spec, machine, native_key)
+                write_opengrid_mesh(case_dir, spec, machine, native_key, placement)
             layout = opengrid_layout(
                 case_dir,
                 machine,
                 load_json(case_dir / "machine.json"),
                 _polyline(sim, "hub_mm"),
                 _polyline(sim, "shroud_mm"),
+                axis,
             )
         info = write_case(
             case_dir,
@@ -2855,14 +2892,14 @@ def run(sim: Any, obs: list[Any], geom: Any, cases: dict[str, Any], *, dry_root:
         (case_dir / "Allrun").write_text(
             script(
                 procs,
-                info.get("mesh_processes"),
                 mesh_only=mesh_only,
                 potential_initialise=bool(sim.settings.get("potential_initialise", False)),
                 native=layout is not None,
+                settings=sim.settings,
             ),
             encoding="utf-8",
         )
-        need_gb = max(float(np.prod(info["cells_background"])) * 0.8e-6, info["cells_estimate"] * 1.5e-6)
+        need_gb = info["cells_estimate"] * 1.5e-6
         info["memory_estimate_gb"] = round(need_gb, 1)
         where = {
             "case": cid,
@@ -3016,16 +3053,15 @@ def run(sim: Any, obs: list[Any], geom: Any, cases: dict[str, Any], *, dry_root:
             return None
         res = parse_results(case_dir, rho, info["omega"])
         faces = patch_faces(case_dir)
+        if (case_dir / "mesh.attempt").is_file():  # the cfMesh retry kept (0 = the first mesh)
+            record["mesh_attempt"] = int((case_dir / "mesh.attempt").read_text().strip() or 0)
         record.update(
             patch_faces=faces,
             **{
                 k: res.get(k) for k in ("cells", "mesh_ok", "iterations", "converged", "stop_reason", "final_residuals")
             },
         )
-        if info["layers"]:
-            record["layer_coverage"] = layer_report(case_dir)
-            record["yplus"] = yplus_report(case_dir)
-        elif info.get("wall_resolved"):
+        if info["layers"] or info.get("wall_resolved"):
             record["yplus"] = yplus_report(case_dir)
         context = f"({where['case']}, {where['label']})"
         if r.get("code") in (124, 137):
@@ -3038,10 +3074,10 @@ def run(sim: Any, obs: list[Any], geom: Any, cases: dict[str, Any], *, dry_root:
             skipped.append(errors[-1])
             return None
         empty = [lab for lab, role in info["patches"].items() if role in ("inlet", "outlet") and not faces.get(lab)]
-        if faces and (empty or faces.get("background")):
+        if faces and empty:
             errors.append(
-                f"snappyHexMesh {context}: port patches without faces {empty}, {faces.get('background', 0)} faces left on the "
-                f"background box; the fluid surface is open or a port is not resolved at cell_mm {info['cell_mm']:g}"
+                f"cfMesh {context}: port patches without faces {empty}; the fluid surface is open or a port is not resolved at "
+                f"cell_mm {info['cell_mm']:g}"
             )
             return None
         if sim.settings.get("require_mesh_ok", True) and res.get("mesh_ok") is not True:
@@ -3134,7 +3170,7 @@ def run(sim: Any, obs: list[Any], geom: Any, cases: dict[str, Any], *, dry_root:
                 True,
             )
             # the OpenGrid route's rotor zone is its rotating row's cells, so no rotating wall can lie outside it
-            geometry_checks = rotating_triangles_outside(smoke["case_dir"], smoke["info"]) if route == "snappy" else []
+            geometry_checks = rotating_triangles_outside(smoke["case_dir"], smoke["info"]) if route != "opengrid" else []
             bad = [c for c in geometry_checks if not c["ok"]]
             if bad:
                 runs.append({**smoke["where"], **smoke["info"], "assertions": geometry_checks})

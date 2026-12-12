@@ -1,0 +1,176 @@
+{
+  "observables": [
+    {
+      "id": "eulerHeadIdeal",
+      "quantity": "euler_head",
+      "unit": "m",
+      "case": "design",
+      "status": "ok",
+      "value": 0.6250579093666851,
+      "u_numerical": null,
+      "u_iteration": null,
+      "u_discretisation": null,
+      "gci": null,
+      "resolved": null,
+      "unresolved_because": null,
+      "requirement": null,
+      "simulation": "euler",
+      "solver": "reduced:pump_euler",
+      "model": null,
+      "levels": {
+        "labels": [],
+        "values": [],
+        "cells": []
+      },
+      "series": null,
+      "basis": "unvalidated: no scored machine case uses reduced:pump_euler for euler_head"
+    },
+    {
+      "id": "impellerTorque",
+      "quantity": "torque",
+      "unit": "N m",
+      "case": "design",
+      "status": "ok",
+      "value": 0.0044163143620000005,
+      "u_numerical": 0.0011350785784368367,
+      "u_iteration": 7.623911010894994e-05,
+      "u_discretisation": 0.0011325153320445535,
+      "gci": 0.2564390211415284,
+      "resolved": false,
+      "unresolved_because": [
+        "the finest levels are divergent",
+        "GCI 0.256 > 0.05"
+      ],
+      "requirement": null,
+      "simulation": "cfd",
+      "solver": "openfoam",
+      "model": "steady MRF simpleFoam, kOmegaSST, fan, prescribed_flow",
+      "levels": {
+        "labels": [
+          "1",
+          "0.7",
+          "0.5"
+        ],
+        "values": [
+          0.004692153798999999,
+          0.004609061653000001,
+          0.0044163143620000005
+        ],
+        "cells": [
+          166101,
+          287766,
+          534264
+        ]
+      },
+      "series": null,
+      "basis": "1 point (1 dev / 0 held-out) on fan-01: bias -7.4 %; 0 pass, 0 fail, 1 unresolved; 0 mesh-resolved"
+    },
+    {
+      "id": "pressureRiseCfd",
+      "quantity": "pressure_rise",
+      "unit": "Pa",
+      "case": "design",
+      "status": "ok",
+      "value": 3853.814089432067,
+      "u_numerical": 723.7105490445812,
+      "u_iteration": 46.54351741592984,
+      "u_discretisation": 722.212337048435,
+      "gci": 0.1874019660234484,
+      "resolved": false,
+      "unresolved_because": [
+        "the finest levels are divergent",
+        "GCI 0.187 > 0.05"
+      ],
+      "requirement": {
+        "min": 500.0,
+        "max": null,
+        "value_band": [
+          2406.3929913429047,
+          5301.235187521229
+        ],
+        "ok": true
+      },
+      "simulation": "cfd",
+      "solver": "openfoam",
+      "model": "steady MRF simpleFoam, kOmegaSST, fan, prescribed_flow",
+      "levels": {
+        "labels": [
+          "1",
+          "0.7",
+          "0.5"
+        ],
+        "values": [
+          3669.8675609115335,
+          3730.8978978768,
+          3853.814089432067
+        ],
+        "cells": [
+          166101,
+          287766,
+          534264
+        ]
+      },
+      "series": null,
+      "basis": "6 points (2 dev / 4 held-out) on fda-pump: bias +7.8 %, spread 11.7 %; 4 pass, 1 fail, 1 unresolved; 0 mesh-resolved"
+    },
+    {
+      "id": "pressureRiseEuler",
+      "quantity": "pressure_rise",
+      "unit": "Pa",
+      "case": "design",
+      "status": "ok",
+      "value": 2141.54172519924,
+      "u_numerical": null,
+      "u_iteration": null,
+      "u_discretisation": null,
+      "gci": null,
+      "resolved": null,
+      "unresolved_because": null,
+      "requirement": null,
+      "simulation": "euler",
+      "solver": "reduced:pump_euler",
+      "model": null,
+      "levels": {
+        "labels": [],
+        "values": [],
+        "cells": []
+      },
+      "series": null,
+      "basis": "unvalidated: no scored machine case uses reduced:pump_euler for pressure_rise"
+    }
+  ],
+  "simulations": {
+    "cfd": {
+      "status": "ok",
+      "solver": "openfoam",
+      "model": "steady MRF simpleFoam, kOmegaSST, fan, prescribed_flow",
+      "assumptions": [
+        "steady frozen-rotor MRF (no blade-passage unsteadiness)",
+        "kOmegaSST with wall functions, no prism layers",
+        "incompressible Newtonian fluid with the stated density and viscosity",
+        "fan torque/power sign convention with prescribed_flow ports",
+        "each value is the mean over the last 20% of a run's iterations; u_iteration is its spread there"
+      ],
+      "wall_s": 1122.98,
+      "conservation": {
+        "mass_balance": {
+          "value": 0.00032617020032599893,
+          "tolerance": 0.01,
+          "ok": true
+        }
+      }
+    },
+    "euler": {
+      "status": "ok",
+      "solver": "reduced:pump_euler",
+      "model": null,
+      "assumptions": [
+        "zero inlet swirl; Wiesner slip on the blade outlet angle and count",
+        "static pressure rise = hydraulic efficiency x ideal (slipped) Euler head; the efficiency is a declared input, not fitted",
+        "the impeller tip radius is the placed rotor's largest radius about its joint axis"
+      ],
+      "wall_s": 0.02,
+      "conservation": {}
+    }
+  }
+}

@@ -146,7 +146,7 @@ asserts but never an equality lock between parameters, no reference geometry) pl
   build123d 0.11, `navier_cad`, `bd_warehouse`), never imported into the venv; the part is still authored in millimetres,
   and its worker turns are Prism sub-agents when Prism orchestrates (`.cursor/skills/cad-drive`, "Prism host"). Hosted Zoo calls are billed and
   serialised by `OPENCAD_ZOO_LOCK` (default `~/.cache/opencad/zoo.lock`; one path per concurrent part).
-- Solvers: CalculiX `OPENCAD_CCX` (default FreeCAD's bundled `ccx`); OpenFOAM image `opencfd/openfoam-default:2412` and SU2
+- Solvers: CalculiX `OPENCAD_CCX` (default FreeCAD's bundled `ccx`); OpenFOAM image `opencad/openfoam-cfmesh:2412-cfmesh3ff8555` (the stock `opencfd/openfoam-default:2412` plus cfMesh, built locally from `docker/cfd-worker/cfmesh.Dockerfile`; command at `openfoam.IMAGE`) and SU2
   image `opencad/su2:8.5.0` (built from `docker/su2` for arm64; the amd64 build, compiled for x86-64-v3, is in ACR, pinned by
   digest in `sim/su2.py`; CalculiX with MKL PARDISO is `docker/calculix-pardiso`, amd64 only) in
   Apple `container`, Docker as fallback (`OPENCAD_CONTAINER=container|docker` pins one). `OPENCAD_REMOTE` (or a simulation's
@@ -404,13 +404,14 @@ is the post-build engineering change above.
 Solvers (`src/opencad/sim/`): `calculix.py` (gmsh C3D10 meshes from `sim/mesh.py`, boundaries mapped to element faces;
 transient heat with the `friction_brake` source, static with centrifugal and pressure loads, modal; `cyclic_sectors` N solves one
 sector of a blisk with `*CYCLIC SYMMETRY MODEL` (`sim/sector.py` cuts it between the blades, carries the boundary labels through the
-boolean and meshes the cut faces periodically; modal runs every nodal diameter)), `openfoam.py` (snappyHexMesh
-on the labelled fluid STL, MRF zone about the rotor axis (rotating walls outside it carry the rotor speed), simpleFoam k-omega SST, patch pressures, mass balance, torque, probes;
+boolean and meshes the cut faces periodically; modal runs every nodal diameter)), `openfoam.py` (cfMesh `cartesianMesh`
+on the domains stage's closed, labelled fluid STL (`openfoam_cfmesh.py`: wall sizes per patch, refinement regions as object
+refinements, checkMesh-gated retries, no solve on a mesh no attempt passes) or OpenGrid for `blade_rows`; MRF zone about the rotor axis (rotating walls outside it carry the rotor speed), simpleFoam k-omega SST, patch pressures, mass balance, torque, probes;
 `openfoam_compressible.py` is the bounded independent-cascade pilot: a worker-authored native Gmsh mesh, `gmshToFoam`,
 pressure- or mass-driven `rhoSimpleFoam`, cyclic/empty/wall patch construction and external convergence/conservation evidence;
 its LS89 result is not scorable, because the transonic steady residuals do not converge;
 `runtime.py` runs the image in Apple `container`, Docker as fallback; the container gets twice the mesh's memory estimate for
-snappyHexMesh's castellation peak and one retry at twice that after a kill; a finished case is reused while its inputs hash the
+the mesher's peak and one retry at twice that after a kill; a finished case is reused while its inputs hash the
 same, also across a restart, which sets `sim/` aside as `sim.prev/` for the adapter to adopt from; a case whose inputs changed
 starts from a clean directory; a run's start marker `started.json` (the inputs' hash) lets a later run recover a case whose driver
 died while the container finished: same hash, solver at its end time and the parallel run reconstructed; such a case, also one run on
@@ -442,6 +443,18 @@ on the Studio; the container gets the solver's threads and a memory request from
 `container` defaults to 4 CPUs and 1 GB; the 89 k-node cantilever that crashes the host's SPOOLES solves in 18 s). Each machine case records a Run A
 in `truth/calibration-log.yaml`: the reference geometry through these analyses, so model-form error is known before agent geometry is
 scored.
+
+Blade sections for OpenGrid rows (`su2.rotor_geometry`, read by both the SU2 rotor/stage adapter and OpenFOAM `blade_rows`) are
+cut by default from a BRepMesh tessellation of the reference blade at `blade_deflection_mm`. A rounding-level change of the CAD
+(a re-export, or a body moved by a transformed copy rather than a location) triangulates differently, and the row intake's
+leading-edge vertex moves with it: BabyJet-T1's copy-transformed twin moved its sealed rotor sections by up to 58 µm at the
+leading edge. `settings.section_cuts: brep` (opt-in, default `tessellation`) re-cuts each chosen span fraction on the B-rep
+instead. The cut crosses the blade's edges at points found exactly, and between them it runs in equal chords of at most
+`settings.section_spacing_mm` (default 10 intake deflections), every point on the exact face and stream surface. Both
+settings are recorded in the intake record's extraction. Use it for a row whose CAD will be re-exported, re-placed or
+compared with a twin; the same twin then seals identical sections. It costs about 20 s per row (BabyJet-T1's two cambered rows: 42 s instead of 6 s),
+and it changes a row's sections (by up to the tessellation deflection, more at the leading-edge vertex) and so its mesh
+key, which is why qualified rows keep the default.
 
 Experimental reductions (`sim/measurement.py`) are versioned measurement operators, not solver settings. They bind public
 station/sample coordinates, averaging order, citations and missing source details to a hash, then bind that hash to the raw

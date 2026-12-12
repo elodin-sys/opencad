@@ -1,6 +1,5 @@
 # Candidate A / T1-PRE-1. Revision 1 diagnostic turbine CFD smoke only; aerodynamic qualification HOLD.
-# Exploratory nominal smoke only: require_mesh_ok: false is a localized exception, NOT accepted for the final
-# three-level ladder or release. Production must restore true and eliminate or demonstrate insignificance of five skew faces.
+# Native checkMesh is required on both nominal cfMesh meshes (smoke and refinement); no skewness exception applies.
 # Parameter tolerances are numerical transcription checks, not physical uncertainties or manufacturing tolerances.
 schema_version: 1
 kind: assembly
@@ -963,11 +962,12 @@ simulations:
     turbulence_key: inletTurbulencePct
     operator_path: sources/operators-v1.json
     turbulence_model: laminar
+    mesher: cfmesh
     cell_mm: 5.0
     surface_level: 2
     level_rotorWall: 3
     level_shaftWall: 2
-    level_stationaryWalls: 2
+    level_stationaryWalls: 3
     level_IN: 1
     level_OUT: 1
     layers: 0
@@ -986,12 +986,9 @@ simulations:
     min_iterations: 200
     non_orthogonal_correctors: 2
     processes: 8
-    mesh_processes: 8
-    memory: 24G
-    memory_cap_gb: 32
+    memory: 64G
+    memory_cap_gb: 96
     timeout_s: 7200
-    background_cells_max: 750000
-    require_mesh_ok: false
     smoke: true
     smoke_factor: 1.0
     smoke_iterations: 400
@@ -1049,9 +1046,8 @@ simulations:
   - nominalPressurePowerProxy
   - nominalTurbineEfficiency
   description: Post-CAD laminar turbine diagnostic for nominal only, matching the successful measured-CAD setup.
-    The require_mesh_ok=false override is authorized only for this exploratory smoke; the localized five-face
-    skewness exception is NOT accepted for the final three-level ladder or release. Production meshes must restore
-    require_mesh_ok=true and eliminate or demonstrate insignificance of those five faces. Every output is a diagnostic,
+    The cfMesh mesh passes native checkMesh at both the smoke and the level, with require_mesh_ok on.
+    Every output is a diagnostic,
     single-level smoke value and not final performance evidence. Native smoke gates apply; no numeric observable
     expected/min/max requirements are added. The one diagnostic refinement level carries no GCI or physical validation.
     Reviewer-reported native observable stopping occurred at iteration 1028; smoke and 2.98-million-cell fields are
@@ -1401,4 +1397,17 @@ open_questions:
   per rank and level 1 (8.6 million cells) about 49 k. This supersedes the revision 2 note that processes was left
   unset on purpose. Levels, numerics, iterations 8000, min_iterations 1000, force_iteration_limit true, smoke_factor
   1.0, timeout_s 72000, remote, observables, requirement status and all stated source values are unchanged.
+- >-
+  Changed (revision 1, reviewer notes): Set turbine-smoke-laminar to mesher: cfmesh (cartesianMesh) in place of
+  the retiring snappyHexMesh route. Removed mesh_processes and background_cells_max because they control only
+  snappyHexMesh's rank count and background box, not the solver ranks or cfMesh refinement regions.
+- >-
+  Changed (revision 1, reviewer notes): Raised level_stationaryWalls from 2 to 3 (0.625 mm) because the downstream
+  hub ledge at z=70 mm reached skewness 4.5 at level 2. The December 2026 evaluator reported native checkMesh
+  “Mesh OK.” at both smoke (3,397,630 cells; maximum skewness 3.97) and refinement (20,459,991 cells; 3.99).
+  Removed the require_mesh_ok: false override so the strict default applies. The description and header now
+  supersede the historical five-face exception; all ten smoke outputs remain diagnostic, not performance evidence.
+- >-
+  Changed (revision 1, reviewer notes): Raised memory from 24G to 64G and memory_cap_gb from 32 to 96 for
+  turbine-smoke-laminar because the evaluator measured a peak of 33.9 GiB on the 20.5-million-cell cfMesh level.
 release_status: training-only
