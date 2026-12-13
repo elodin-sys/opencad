@@ -16,6 +16,9 @@ def build_parser() -> argparse.ArgumentParser:
     def backend(p: argparse.ArgumentParser) -> None:
         p.add_argument("--backend", default=None, help="build123d (default), cadquery, freecad, prism or zoo (a KCL assembly source)")
 
+    def worker_arg(p: argparse.ArgumentParser) -> None:
+        p.add_argument("--worker", choices=["cursor", "codex"], help="worker backend for this command (default OPENCAD_WORKER or cursor)")
+
     p = sub.add_parser("stage", help="designs/.staging-<asm>/ with the sources copied in and the draft request recorded")
     p.add_argument("name")
     p.add_argument("--intent", required=True)
@@ -37,11 +40,13 @@ def build_parser() -> argparse.ArgumentParser:
                    help="the /initialize-cad checkpoint: stop once the drafts are published, or once every part's blockout ran; with --amend, the "
                         "reviewer's notes revise the drafts before anything is built")
     backend(p)
+    worker_arg(p)
     p = sub.add_parser("part", help="lane body: one part design through blockout (when needed) and the part pipeline, waiting on each order")
     p.add_argument("design")
     p.add_argument("--timeout", type=float, default=None)
     p.add_argument("--blockout-only", action="store_true", help="run the part's blockout checkpoint and stop")
     backend(p)
+    worker_arg(p)
     p = sub.add_parser("check-source", help="the assemble worker's critic: build the assembly source and print every assembly check")
     p.add_argument("name")
     p.add_argument("--ledger", default=None)
@@ -62,6 +67,10 @@ def main(argv: list[str] | None = None) -> int:
         from opencad.backends.registry import set_backend
 
         set_backend(args.backend)
+    if getattr(args, "worker", None):
+        from opencad import worker
+
+        worker.set_backend(args.worker)
     from opencad.assembly import AssemblyError
     from opencad.contract import ContractError
     from opencad.paths import PartNameError, resolve_assembly

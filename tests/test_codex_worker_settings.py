@@ -25,7 +25,10 @@ def rollout(home, thread_id, model, effort):
 def worker(tmp_path, monkeypatch):
     home = tmp_path / "codex-home"
     monkeypatch.setenv("CODEX_HOME", str(home))
-    for key in ("CODEX_MODEL", "CODEX_REASONING_EFFORT", "CODEX_THREAD_ID", "CODEX_SESSION_ID"):
+    for key in (
+        "CODEX_MODEL", "CODEX_REASONING_EFFORT", "CODEX_THREAD_ID", "CODEX_SESSION_ID",
+        "CODEX_SERVICE_TIER", "CODEX_CONTEXT_WINDOW", "CODEX_COMPACT_LIMIT",
+    ):
         monkeypatch.delenv(key, raising=False)
     # Mimic codex exec's real file/event protocols without making any network or model call.
     cli = tmp_path / "codex"
@@ -38,6 +41,7 @@ argv = sys.argv[1:]
 home = Path(os.environ["CODEX_HOME"])
 home.mkdir(parents=True, exist_ok=True)
 (home / "argv.json").write_text(json.dumps(argv))
+(home / "cwd.txt").write_text(os.getcwd())
 cfg = dict(argv[i + 1].split("=", 1) for i, arg in enumerate(argv) if arg == "-c")
 thread = argv[2] if argv[1] == "resume" else "new-worker"
 if not os.environ.get("NO_TEST_CONTEXT"):
@@ -193,3 +197,52 @@ def test_workflow_launcher_reports_missing_chat_settings_before_running(worker):
     assert result.returncode == 1
     assert result.stdout == ""
     assert "Could not read the active Codex turn's model and reasoning effort" in result.stderr
+
+
+def test_resume_preserves_working_directory(worker, tmp_path):
+    home, _ = worker
+    work = tmp_path / "model-work"
+    work.mkdir()
+    rollout(home, "existing-worker", "gpt-6.2-astra", "ultra")
+    result = dispatch("continue", cd=work, run_dir=tmp_path / "run-resume", resume="existing-worker", timeout=60, echo=False, network_retries=0)
+    assert result.ok, result.failure
+    assert Path((home / "cwd.txt").read_text()).resolve() == work.resolve()
+
+
+def test_context_window_and_service_tier_overrides(worker, monkeypatch):
+    home, invoke = worker
+    _, settings, _ = invoke()
+    args = json.loads((home / "argv.json").read_text())
+    cfg = dict(args[i + 1].split("=", 1) for i, arg in enumerate(args) if arg == "-c")
+    assert cfg["service_tier"] == '"fast"' and cfg["model_auto_compact_token_limit"] == "160000"
+    assert "model_context_window" not in cfg and settings["compact_limit"] == "160000"
+
+    monkeypatch.setenv("CODEX_SERVICE_TIER", "ultrafast")
+    monkeypatch.setenv("CODEX_CONTEXT_WINDOW", "872000")
+    _, settings, _ = invoke()
+    args = json.loads((home / "argv.json").read_text())
+    cfg = dict(args[i + 1].split("=", 1) for i, arg in enumerate(args) if arg == "-c")
+    assert cfg["service_tier"] == '"ultrafast"' and cfg["model_context_window"] == "872000"
+    assert "model_auto_compact_token_limit" not in cfg
+    assert settings["service_tier"] == "ultrafast" and settings["context_window"] == "872000" and settings["compact_limit"] == "catalog"
+
+    monkeypatch.setenv("CODEX_COMPACT_LIMIT", "750000")
+    _, settings, _ = invoke()
+    args = json.loads((home / "argv.json").read_text())
+    cfg = dict(args[i + 1].split("=", 1) for i, arg in enumerate(args) if arg == "-c")
+    assert cfg["model_auto_compact_token_limit"] == "750000" and settings["compact_limit"] == "750000"
+
+
+def test_assembly_cli_accepts_worker_flag(monkeypatch):
+    from opencad import worker as worker_mod
+    from opencad.assembly import cli as asm_cli
+
+    monkeypatch.delenv("OPENCAD_WORKER", raising=False)
+    parser = asm_cli.build_parser()
+    assert parser.parse_args(["drive", "demo", "--worker", "codex"]).worker == "codex"
+    assert parser.parse_args(["part", "demo-leaf", "--worker", "codex"]).worker == "codex"
+
+    seen: list[str] = []
+    monkeypatch.setattr("opencad.assembly.parts.drive_part", lambda *a, **k: seen.append(worker_mod.selected_backend()) or 0)
+    assert asm_cli.main(["part", "demo-leaf", "--worker", "codex"]) == 0
+    assert seen == ["codex"] and worker_mod.selected_backend() == "codex"

@@ -27,13 +27,14 @@ REPO_SRC = Path(__file__).resolve().parents[4] / "src"
 # Preserve the selected worker or coordinator thread's model and effort. Without either, a
 # fresh CLI uses its own configured defaults. The remaining execution knobs are independent.
 SERVICE_TIER = os.environ.get("CODEX_SERVICE_TIER", "fast")
-COMPACT_LIMIT = os.environ.get("CODEX_COMPACT_LIMIT", "160000")
 CONTEXT_WINDOW = os.environ.get("CODEX_CONTEXT_WINDOW", "")
+COMPACT_LIMIT = os.environ.get("CODEX_COMPACT_LIMIT", "" if CONTEXT_WINDOW else "160000")
 OVERRIDES = [
     "-c", "approval_policy=never",
-    "-c", f"model_auto_compact_token_limit={COMPACT_LIMIT}",
     "-c", "sandbox_workspace_write.network_access=true",
 ]
+if COMPACT_LIMIT:
+    OVERRIDES += ["-c", f"model_auto_compact_token_limit={COMPACT_LIMIT}"]
 if SERVICE_TIER:
     OVERRIDES += ["-c", f'service_tier="{SERVICE_TIER}"']
 if CONTEXT_WINDOW:
@@ -115,7 +116,7 @@ def main() -> int:
     (run / "prompt.md").write_text(prompt, encoding="utf-8")
     settings = {
         "model": None, "reasoning_effort": None, "requested_model": model, "requested_reasoning_effort": effort,
-        "service_tier": SERVICE_TIER or None, "compact_limit": COMPACT_LIMIT,
+        "service_tier": SERVICE_TIER or None, "compact_limit": COMPACT_LIMIT or "catalog",
         "context_window": CONTEXT_WINDOW or "catalog", "resume": args.resume or None, "started": stamp,
         "workspace": "ocad" if private() else "public",
     }
@@ -140,9 +141,10 @@ def main() -> int:
     cmd += extra + ["--json", "-o", str(result), prompt]
 
     t0 = time.time()
+    run_cwd = cwd if private() or (args.cd and cwd.is_dir()) else None
     with (run / "events.jsonl").open("w", encoding="utf-8") as events, (run / "stderr.log").open("w", encoding="utf-8") as err:
         try:
-            code = subprocess.run(cmd, cwd=cwd if private() else None, stdin=subprocess.DEVNULL, stdout=events, stderr=err, timeout=args.timeout).returncode
+            code = subprocess.run(cmd, cwd=run_cwd, stdin=subprocess.DEVNULL, stdout=events, stderr=err, timeout=args.timeout).returncode
         except subprocess.TimeoutExpired:
             err.write(f"\ncodex_exec.py: killed after {args.timeout:.0f}s\n")
             code = 124

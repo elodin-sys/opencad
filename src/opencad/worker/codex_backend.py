@@ -298,13 +298,11 @@ def _dispatch_once(brief: str, *, cd: Path, run_dir: Path, images: list[Path] | 
     run_dir = guard_path(run_dir)
     cd = guard_path(cd)
     run_dir.mkdir(parents=True, exist_ok=True)
-    cmd = [sys.executable, str(CODEX_EXEC), "--run-dir", str(run_dir), "--timeout", str(int(timeout))]
+    cmd = [sys.executable, str(CODEX_EXEC), "--cd", str(cd), "--run-dir", str(run_dir), "--timeout", str(int(timeout))]
     if resume:
         cmd += ["--resume", resume]
-    else:
-        cmd += ["--cd", str(cd)]
-        if read_only:
-            cmd.append("--read-only")
+    elif read_only:
+        cmd.append("--read-only")
     for img in images or []:
         cmd += ["--image", str(img)]
     cmd.append("-")
