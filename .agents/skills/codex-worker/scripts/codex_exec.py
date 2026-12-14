@@ -188,7 +188,12 @@ def main() -> int:
 
     def is_transient_tpm(fail: str) -> bool:
         low = fail.lower()
-        return ("tokens per min" in low or "requests per min" in low or "please try again in" in low) and "quota" not in low
+        return (
+            "tokens per min" in low
+            or "requests per min" in low
+            or "please try again in" in low
+            or "429 too many requests" in low
+        ) and "quota" not in low and "billing" not in low and "spend" not in low
 
     t0 = time.time()
     run_cwd = cwd if private() or (args.cd and cwd.is_dir()) else None
