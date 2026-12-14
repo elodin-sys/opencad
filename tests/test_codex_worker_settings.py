@@ -207,6 +207,10 @@ def test_resume_preserves_working_directory(worker, tmp_path):
     result = dispatch("continue", cd=work, run_dir=tmp_path / "run-resume", resume="existing-worker", timeout=60, echo=False, network_retries=0)
     assert result.ok, result.failure
     assert Path((home / "cwd.txt").read_text()).resolve() == work.resolve()
+    args = json.loads((home / "argv.json").read_text())
+    cfg = dict(args[i + 1].split("=", 1) for i, arg in enumerate(args) if arg == "-c")
+    assert json.loads(cfg["sandbox_mode"]) == "workspace-write"
+    assert str(work.resolve()) in [str(Path(p).resolve()) for p in json.loads(cfg["sandbox_workspace_write.writable_roots"])]
 
 
 def test_context_window_and_service_tier_overrides(worker, monkeypatch):
@@ -246,3 +250,27 @@ def test_assembly_cli_accepts_worker_flag(monkeypatch):
     monkeypatch.setattr("opencad.assembly.parts.drive_part", lambda *a, **k: seen.append(worker_mod.selected_backend()) or 0)
     assert asm_cli.main(["part", "demo-leaf", "--worker", "codex"]) == 0
     assert seen == ["codex"] and worker_mod.selected_backend() == "codex"
+
+
+def test_transient_rate_limit_error_cleared_on_turn_completed(tmp_path, monkeypatch):
+    home = tmp_path / "codex-home"
+    monkeypatch.setenv("CODEX_HOME", str(home))
+    cli = tmp_path / "codex"
+    cli.write_text(f"#!{sys.executable}\n" + """
+import json, sys
+from pathlib import Path
+
+argv = sys.argv[1:]
+print(json.dumps({"type": "thread.started", "thread_id": "retry-worker"}))
+print(json.dumps({"type": "error", "message": "Reconnecting... 2/5 (rate limit exceeded: Please try again in 117ms.)"}))
+print(json.dumps({"type": "turn.completed", "usage": {"input_tokens": 10, "output_tokens": 5}}))
+Path(argv[argv.index("-o") + 1]).write_text("## Result\\nRecovered.\\n")
+""")
+    cli.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path) + os.pathsep + os.environ["PATH"])
+    from opencad.worker import codex_backend
+
+    result = dispatch("do work", cd=tmp_path, run_dir=tmp_path / "run", timeout=60, echo=False, network_retries=0)
+    assert result.ok, result.failure
+    assert result.failure == ""
+    assert not codex_backend.result_exhausted(result)

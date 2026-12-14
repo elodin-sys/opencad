@@ -123,48 +123,103 @@ def main() -> int:
     (run / "settings.json").write_text(json.dumps(settings, indent=2) + "\n", encoding="utf-8")
     result = run / "result.md"
 
-    cmd = ["codex", "exec"]
-    if args.resume:
-        cmd += ["resume", args.resume]
-    else:
-        cmd += ["--cd", str(cwd), "--sandbox", "read-only" if args.read_only else "workspace-write"]
-        if private() and not args.read_only:
-            for name in ("_cache", "_tmp"):
-                cmd += ["--add-dir", str(data_root() / "results" / name)]
-    cmd += OVERRIDES
-    if model:
-        cmd += ["-c", f"model={json.dumps(model)}"]
-    if effort:
-        cmd += ["-c", f"model_reasoning_effort={json.dumps(effort)}"]
-    for img in args.image:
-        cmd += ["-i", img]
-    cmd += extra + ["--json", "-o", str(result), prompt]
+    def build_cmd(resume_id: str | None, turn_prompt: str, turn_images: list[str]) -> list[str]:
+        built = ["codex", "exec"]
+        turn_extra = list(extra)
+        if resume_id:
+            built += ["resume", resume_id]
+            sandbox = "read-only" if args.read_only else "workspace-write"
+            built += ["-c", f"sandbox_mode={json.dumps(sandbox)}"]
+            if not args.read_only:
+                roots: list[str] = [str(cwd)]
+                if private():
+                    for name in ("_cache", "_tmp"):
+                        roots.append(str(data_root() / "results" / name))
+                if cwd.name.startswith(".staging-"):
+                    for sibling in sorted(cwd.parent.glob(f"{cwd.name}-*")):
+                        if sibling.is_dir():
+                            roots.append(str(sibling))
+                filtered_extra: list[str] = []
+                i = 0
+                while i < len(turn_extra):
+                    if turn_extra[i] == "--add-dir" and i + 1 < len(turn_extra):
+                        roots.append(turn_extra[i + 1])
+                        i += 2
+                    elif turn_extra[i].startswith("--add-dir="):
+                        roots.append(turn_extra[i].split("=", 1)[1])
+                        i += 1
+                    else:
+                        filtered_extra.append(turn_extra[i])
+                        i += 1
+                turn_extra = filtered_extra
+                built += ["-c", f"sandbox_workspace_write.writable_roots={json.dumps(list(dict.fromkeys(roots)))}"]
+        else:
+            built += ["--cd", str(cwd), "--sandbox", "read-only" if args.read_only else "workspace-write"]
+            if private() and not args.read_only:
+                for name in ("_cache", "_tmp"):
+                    built += ["--add-dir", str(data_root() / "results" / name)]
+        built += OVERRIDES
+        if model:
+            built += ["-c", f"model={json.dumps(model)}"]
+        if effort:
+            built += ["-c", f"model_reasoning_effort={json.dumps(effort)}"]
+        for img in turn_images:
+            built += ["-i", img]
+        return built + turn_extra + ["--json", "-o", str(result), turn_prompt]
+
+    def parse_events() -> tuple[str, str, int, list[dict]]:
+        tid, fail, cmds, rows = "", "", 0, []
+        for line in (run / "events.jsonl").read_text(encoding="utf-8").splitlines():
+            try:
+                e = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            rows.append(e)
+            t = e.get("type")
+            if t == "thread.started":
+                tid = e.get("thread_id", "") or tid
+            elif t == "turn.completed":
+                fail = ""
+            elif t in ("turn.failed", "error"):
+                fail = json.dumps(e.get("error", e))[:300]
+            elif t == "item.completed" and e.get("item", {}).get("type") == "command_execution":
+                cmds += 1
+        return tid, fail, cmds, rows
+
+    def is_transient_tpm(fail: str) -> bool:
+        low = fail.lower()
+        return ("tokens per min" in low or "requests per min" in low or "please try again in" in low) and "quota" not in low
 
     t0 = time.time()
     run_cwd = cwd if private() or (args.cd and cwd.is_dir()) else None
-    with (run / "events.jsonl").open("w", encoding="utf-8") as events, (run / "stderr.log").open("w", encoding="utf-8") as err:
-        try:
-            code = subprocess.run(cmd, cwd=run_cwd, stdin=subprocess.DEVNULL, stdout=events, stderr=err, timeout=args.timeout).returncode
-        except subprocess.TimeoutExpired:
-            err.write(f"\ncodex_exec.py: killed after {args.timeout:.0f}s\n")
-            code = 124
+    cmd = build_cmd(args.resume, prompt, list(args.image))
+    mode = "w"
+    code = 1
+    for tpm_try in range(4):
+        remaining = args.timeout - (time.time() - t0)
+        if remaining <= 30 and tpm_try > 0:
+            break
+        with (run / "events.jsonl").open(mode, encoding="utf-8") as events, (run / "stderr.log").open(mode, encoding="utf-8") as err:
+            try:
+                code = subprocess.run(cmd, cwd=run_cwd, stdin=subprocess.DEVNULL, stdout=events, stderr=err, timeout=max(30.0, remaining)).returncode
+            except subprocess.TimeoutExpired:
+                err.write(f"\ncodex_exec.py: killed after {args.timeout:.0f}s\n")
+                code = 124
+        thread_id, failure, commands, parsed = parse_events()
+        if code == 0 or not is_transient_tpm(failure) or not (thread_id or args.resume) or tpm_try == 3:
+            break
+        wait_s = 20 * (tpm_try + 1)
+        with (run / "stderr.log").open("a", encoding="utf-8") as err:
+            err.write(f"\ncodex_exec.py: transient TPM rate limit ({failure[:120]}); sleeping {wait_s}s and resuming thread {thread_id or args.resume}\n")
+        time.sleep(wait_s)
+        cmd = build_cmd(
+            thread_id or args.resume,
+            "The previous turn hit a transient per-minute rate limit on our side. Continue the same task from where you left off and finish cleanly with the required final report.",
+            [],
+        )
+        mode = "a"
     seconds = time.time() - t0
-
-    thread_id, failure, commands = "", "", 0
-    parsed: list[dict] = []
-    for line in (run / "events.jsonl").read_text(encoding="utf-8").splitlines():
-        try:
-            e = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        parsed.append(e)
-        t = e.get("type")
-        if t == "thread.started":
-            thread_id = e.get("thread_id", "")
-        elif t in ("turn.failed", "error"):
-            failure = json.dumps(e.get("error", e))[:300]
-        elif t == "item.completed" and e.get("item", {}).get("type") == "command_execution":
-            commands += 1
+    thread_id, failure, commands, parsed = parse_events()
     record_worker_settings(run, thread_id or args.resume, t0)
 
     summary = sum_turn_usage(parsed)
