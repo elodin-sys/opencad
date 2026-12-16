@@ -132,6 +132,9 @@ def main() -> int:
             built += ["-c", f"sandbox_mode={json.dumps(sandbox)}"]
             if not args.read_only:
                 roots: list[str] = [str(cwd)]
+                parts_dir = data_root() / "parts"
+                if parts_dir.is_dir():
+                    roots.append(str(parts_dir))
                 if private():
                     for name in ("_cache", "_tmp"):
                         roots.append(str(data_root() / "results" / name))

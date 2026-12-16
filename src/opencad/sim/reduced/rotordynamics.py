@@ -95,7 +95,7 @@ def _axis(geom, shaft):
     return joint, origin, axis / np.linalg.norm(axis)
 
 
-def measure_disk(shape, body, origin, axis):
+def measure_disk(shape, body, origin, axis, *, axis_tol_mm: float = 1e-3):
     """Density-independent mass moments; OCP's volume inertia tensor is centroidal."""
     from OCP.BRepGProp import BRepGProp
     from OCP.GProp import GProp_GProps
@@ -109,8 +109,8 @@ def measure_disk(shape, body, origin, axis):
     tensor = props.MatrixOfInertia()
     inertia = np.array([[tensor.Value(i + 1, j + 1) for j in range(3)] for i in range(3)])
     axial = float((c - origin) @ axis)
-    if np.linalg.norm(c - origin - axial * axis) > 1e-3:
-        raise MissingInput(f"{body}: centroid is off the rotating axis by more than 0.001 mm")
+    if np.linalg.norm(c - origin - axial * axis) > axis_tol_mm:
+        raise MissingInput(f"{body}: centroid is off the rotating axis by more than {axis_tol_mm:g} mm")
     ip = float(axis @ inertia @ axis)
     return Disk(body, axial * 1e-3, volume * 1e-9, ip * 1e-15,
                 (float(np.trace(inertia)) - ip) / 2 * 1e-15, tuple(c.tolist()))
@@ -130,15 +130,26 @@ def _local_shape(shape, origin, axis):
     return BRepBuilderAPI_Transform(shape, transform, True).Shape()
 
 
-def measure_sections(shape, origin, axis, stations_mm, elements=24):
+def _slice_face(z: float, extent: float, max_radius_mm: float | None = None):
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeEdge, BRepBuilderAPI_MakeFace, BRepBuilderAPI_MakeWire
+    from OCP.gp import gp_Ax2, gp_Circ, gp_Dir, gp_Pln, gp_Pnt
+
+    if max_radius_mm is not None:
+        circ = gp_Circ(gp_Ax2(gp_Pnt(0, 0, z), gp_Dir(0, 0, 1)), float(max_radius_mm))
+        wire = BRepBuilderAPI_MakeWire(BRepBuilderAPI_MakeEdge(circ).Edge()).Wire()
+        return BRepBuilderAPI_MakeFace(wire, True).Face()
+    return BRepBuilderAPI_MakeFace(gp_Pln(gp_Pnt(0, 0, z), gp_Dir(0, 0, 1)),
+                                   -extent, extent, -extent, extent).Face()
+
+
+def measure_sections(shape, origin, axis, stations_mm, elements=24, *, axis_tol_mm: float = 1e-3,
+                     z_bounds_mm: tuple[float, float] | None = None, max_radius_mm: float | None = None):
     """Cut the actual solid with planes; equivalent radii preserve area and mean EI."""
     from OCP.Bnd import Bnd_Box
     from OCP.BRep import BRep_Tool
     from OCP.BRepAlgoAPI import BRepAlgoAPI_Common
     from OCP.BRepBndLib import BRepBndLib
-    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeFace
     from OCP.BRepGProp import BRepGProp
-    from OCP.gp import gp_Dir, gp_Pln, gp_Pnt
     from OCP.GProp import GProp_GProps
     from OCP.TopAbs import TopAbs_VERTEX
     from OCP.TopExp import TopExp_Explorer
@@ -149,32 +160,42 @@ def measure_sections(shape, origin, axis, stations_mm, elements=24):
     BRepBndLib.AddOptimal_s(local, box, False, False)
     xmin, ymin, zmin = box.CornerMin().Coord()
     xmax, ymax, zmax = box.CornerMax().Coord()
+    if z_bounds_mm is not None:
+        zmin = max(zmin, float(z_bounds_mm[0]))
+        zmax = min(zmax, float(z_bounds_mm[1]))
     if zmax <= zmin:
         raise ValueError("shaft has zero axial length")
     tol = 1e-6
     if any(z < zmin - tol or z > zmax + tol for z in stations_mm):
         raise MissingInput("a bearing or disk centroid lies outside the measured shaft; supply a shaft spanning every station")
-    breaks = [zmin, zmax, *[min(zmax, max(zmin, z)) for z in stations_mm]]
+    mandatory = [zmin, zmax, *[min(zmax, max(zmin, z)) for z in stations_mm]]
     exp = TopExp_Explorer(local, TopAbs_VERTEX)
     vertex_cast = getattr(TopoDS, "Vertex_s", None) or TopoDS.Vertex
+    verts = []
     while exp.More():
-        breaks.append(BRep_Tool.Pnt_s(vertex_cast(exp.Current())).Z())
+        zv = BRep_Tool.Pnt_s(vertex_cast(exp.Current())).Z()
+        if zmin - tol <= zv <= zmax + tol:
+            verts.append(min(zmax, max(zmin, zv)))
         exp.Next()
-    # Merge B-rep tolerance duplicates without moving bearing/disk stations appreciably.
+    # Keep mandatory stations exact (1e-6 mm); thin dense helical/fillet vertices to avoid hundreds of sub-mm cuts.
+    step = (zmax - zmin) / elements
+    min_gap = step / 4 if len(verts) > 4 * elements else tol
     unique = []
-    for z in sorted(breaks):
+    for z in sorted(mandatory):
         if not unique or z - unique[-1] > tol:
             unique.append(z)
+    for z in sorted(verts):
+        if all(abs(z - u) > min_gap for u in unique):
+            unique.append(z)
+    unique.sort()
     nodes = [unique[0]]
-    step = (zmax - zmin) / elements
     for lo, hi in itertools.pairwise(unique):
         nodes.extend(np.linspace(lo, hi, max(1, math.ceil((hi - lo) / step)) + 1)[1:])
     extent = max(abs(xmin), abs(xmax), abs(ymin), abs(ymax)) * 2 + 1
     sections = []
     for lo, hi in itertools.pairwise(nodes):
         z = (lo + hi) / 2
-        face = BRepBuilderAPI_MakeFace(gp_Pln(gp_Pnt(0, 0, z), gp_Dir(0, 0, 1)),
-                                       -extent, extent, -extent, extent).Face()
+        face = _slice_face(z, extent, max_radius_mm)
         cut = BRepAlgoAPI_Common(local, face)
         if not cut.IsDone():
             raise ValueError(f"shaft section failed at {z:g} mm")
@@ -184,7 +205,7 @@ def measure_sections(shape, origin, axis, stations_mm, elements=24):
         if area <= 1e-12:
             raise MissingInput(f"shaft is disconnected or empty at {z:g} mm")
         c = props.CentreOfMass()
-        if math.hypot(c.X(), c.Y()) > 1e-3:
+        if math.hypot(c.X(), c.Y()) > axis_tol_mm:
             raise MissingInput(f"shaft section is not centered at {z:g} mm")
         polar = props.MatrixOfInertia().Value(3, 3)
         ri2 = polar / area - area / (2 * math.pi)
@@ -194,6 +215,42 @@ def measure_sections(shape, origin, axis, stations_mm, elements=24):
         sections.append(Section(lo * 1e-3, hi * 1e-3, math.sqrt(max(0., ri2)) * 1e-3,
                                 math.sqrt(ro2) * 1e-3))
     return sections
+
+
+def measure_composite_sections(segments: list[tuple[Any, tuple[float, float] | None, float | None]],
+                               origin, axis, stations_mm, elements=24, *, axis_tol_mm: float = 1e-3):
+    """Slice a coaxial multi-body bolted shaft across contiguous axial spans."""
+    if len(segments) == 1 and segments[0][1] is None and segments[0][2] is None:
+        return measure_sections(segments[0][0], origin, axis, stations_mm, elements, axis_tol_mm=axis_tol_mm)
+    from OCP.Bnd import Bnd_Box
+    from OCP.BRepBndLib import BRepBndLib
+
+    spans = []
+    for shape, zb, rmax in segments:
+        local = _local_shape(shape, origin, axis)
+        box = Bnd_Box()
+        BRepBndLib.AddOptimal_s(local, box, False, False)
+        z0, z1 = box.CornerMin().Coord()[2], box.CornerMax().Coord()[2]
+        if zb is not None:
+            z0, z1 = max(z0, float(zb[0])), min(z1, float(zb[1]))
+        spans.append((z0, z1, shape, rmax))
+    spans.sort(key=lambda row: row[0])
+    total = sum(max(0.0, z1 - z0) for z0, z1, _, _ in spans)
+    if total <= 0:
+        raise ValueError("composite shaft has zero axial length")
+    tol = 1e-4
+    for prev, nxt in itertools.pairwise(spans):
+        if abs(nxt[0] - prev[1]) > tol:
+            raise MissingInput(f"composite shaft segments do not meet contiguously ({prev[1]:g} vs {nxt[0]:g} mm)")
+    if any(z < spans[0][0] - tol or z > spans[-1][1] + tol for z in stations_mm):
+        raise MissingInput("a bearing or disk centroid lies outside the measured shaft; supply a shaft spanning every station")
+    out = []
+    for z0, z1, shape, rmax in spans:
+        sub_stations = [z for z in stations_mm if z0 - tol <= z <= z1 + tol]
+        sub_el = max(2, round(elements * (z1 - z0) / total))
+        out.extend(measure_sections(shape, origin, axis, sub_stations, sub_el,
+                                    axis_tol_mm=axis_tol_mm, z_bounds_mm=(z0, z1), max_radius_mm=rmax))
+    return out
 
 
 def build_rotor(rs, shaft, sections, disks, bearings, values):
@@ -364,14 +421,30 @@ def run(sim: Any, obs: list[Any], geom: Any, cases: dict[str, Any]) -> dict[str,
                                     (("modes", 6), ("shaft_elements", 24), ("speed_points", 41)))
         if modes < 2 or elements < 2 or points < 3:
             raise ValueError("modes and shaft_elements must be >= 2; speed_points must be >= 3")
+        axis_tol_mm = float(settings.get("axis_tol_mm", 1e-3))
+        if not math.isfinite(axis_tol_mm) or axis_tol_mm <= 0:
+            raise ValueError("axis_tol_mm must be finite and positive")
         values = _values(sim, shaft, disc_names, bearings)
         joint, origin, axis = _axis(geom, shaft)
         for name in disc_names:
             if _rotating_joint(geom, name).name != joint.name:
                 raise MissingInput(f"{name} is not on the same rotating joint chain as {shaft}")
-        disks = [measure_disk(geom.shape(d), d, origin, axis) for d in disc_names]
-        sections = measure_sections(geom.shape(shaft), origin, axis,
-                                    [b["axial_mm"] for b in bearings] + [d.axial_m*1e3 for d in disks], elements)
+        disks = [measure_disk(geom.shape(d), d, origin, axis, axis_tol_mm=axis_tol_mm) for d in disc_names]
+        segments: list[tuple[Any, tuple[float, float] | None, float | None]] = [(geom.shape(shaft), None, None)]
+        if "shaft_extensions" in settings and settings["shaft_extensions"]:
+            exts = _list_setting(settings, "shaft_extensions")
+            for ext in exts:
+                if not isinstance(ext, dict) or "body" not in ext:
+                    raise ValueError("shaft_extensions entries must be dicts with 'body'")
+                eb = str(ext["body"])
+                if _rotating_joint(geom, eb).name != joint.name:
+                    raise MissingInput(f"{eb} is not on the same rotating joint chain as {shaft}")
+                zb = (float(ext["z_min_mm"]), float(ext["z_max_mm"])) if "z_min_mm" in ext and "z_max_mm" in ext else None
+                rmax = float(ext["max_radius_mm"]) if ext.get("max_radius_mm") is not None else None
+                segments.append((geom.shape(eb), zb, rmax))
+        sections = measure_composite_sections(segments, origin, axis,
+                                              [b["axial_mm"] for b in bearings] + [d.axial_m*1e3 for d in disks],
+                                              elements, axis_tol_mm=axis_tol_mm)
         speeds = np.linspace(*span, points)
         case_speeds = {}
         speed_key = settings.get("speed_key", "speedRpm")
