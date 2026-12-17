@@ -1,0 +1,264 @@
+schema_version: 1
+name: disc-shaft-rotor-disc
+intent: >-
+  Flat steel annular disc of the disc-and-shaft verification rotor, drafted in its own frame:
+  axis +z through the origin, mid-plane z = 0, flat faces at z = -5 and z = +5 (discThickness = 10),
+  outside diameter discOuterDiameter = 280 and a plain through bore of diameter discBoreDiameter = 20
+  on the axis. No hub, chamfers, fillets, holes or keyway. The bore D20 seats on the shaft's D20
+  cylinder with zero gap (assembly joint discMount, rigid, at own-frame point [0, 0, 0] axis +z; placed
+  with its mid-plane at assembly z = 400, faces at z = 395 and 405); the bore is the boundary held
+  axially and circumferentially in the spin test; the outer rim D280 is where rim growth is measured.
+  Authoritative source: sources/disc-shaft-rotor-spec.md.
+units:
+  length: mm
+  angle: deg
+material: "steel (E = 200 GPa, nu = 0.3)"
+density_kg_m3: 7800
+process: "analysis verification body (plain turned steel disc, nominal)"
+release_status: reconstruction
+
+frame:
+  origin: "centre of the disc: on the bore axis, at the mid-plane halfway between the two flat faces"
+  axes:
+    x: "radial, in the mid-plane; the disc is fully axisymmetric so the clocking of x about z is arbitrary"
+    y: "radial, in the mid-plane, completing a right-handed frame with x and z"
+    z: "the disc and bore axis (the shaft's spin axis); flat faces at z = -5 and z = +5"
+  datums:
+    - name: A
+      description: "bore axis: the z axis through the origin (seats on the shaft's D20 cylinder)"
+    - name: B
+      description: "mid-plane z = 0 (assembly z = 400; the joint discMount frame origin)"
+    - name: C
+      description: "upper flat face z = +5 (assembly z = 405); the lower flat face is z = -5 (assembly z = 395)"
+
+envelope:
+  min: [-140, -140, -5]
+  max: [140, 140, 5]
+  tolerance: 0.05
+
+parameters:
+  - name: discThickness
+    value: 10
+    unit: mm
+    provenance: stated
+    source: "sources/disc-shaft-rotor-spec.md, Frame and geometry table, disc row: thickness 10, faces at z 395 and z 405"
+    tolerance: 0.01
+    description: "axial thickness; the faces sit symmetric about the mid-plane at z = +/- discThickness/2"
+    edit_test:
+      delta: 2
+      expect:
+        volume_delta: 122522.1
+        direction: increase
+        bbox_delta: [0, 0, 2]
+        tolerance_rel: 0.01
+      sweep:
+        values: [8, 10, 12]
+      infeasible_deltas: [-10]
+  - name: discOuterDiameter
+    value: 280
+    unit: mm
+    provenance: stated
+    source: "sources/disc-shaft-rotor-spec.md, Frame and geometry table, disc row: outside diameter 280"
+    tolerance: 0.01
+    description: "outside (rim) diameter; the rim is where radial growth is measured in the spin test"
+  - name: discBoreDiameter
+    value: 20
+    unit: mm
+    provenance: stated
+    source: "sources/disc-shaft-rotor-spec.md, Frame and geometry table, disc row: bore diameter 20, zero gap on the shaft D20"
+    tolerance: 0.01
+    description: "plain through-bore diameter on the axis; must equal the shaft diameter (zero gap)"
+
+features:
+  - id: annulus
+    kind: extrude
+    description: "flat annulus, outside diameter discOuterDiameter, extruded symmetrically about z = 0 by discThickness"
+    parameters: [discOuterDiameter, discThickness]
+    verify:
+      - method: bbox
+      - method: face
+        face: topFace
+      - method: face
+        face: bottomFace
+      - method: cylinder
+        cylinder: rim
+      - method: dimension
+        dimension: thicknessZ
+      - method: section
+        section: midZ
+      - method: solid
+        points: [[75, 0, 0], [0, 75, 0], [-75, 0, 0], [0, -75, 0]]
+  - id: bore
+    kind: hole
+    description: "plain through bore of diameter discBoreDiameter on the z axis, through both flat faces"
+    parameters: [discBoreDiameter, discThickness]
+    verify:
+      - method: cylinder
+        cylinder: bore
+      - method: count
+        section: midZ
+        count: 1
+      - method: void
+        points: [[0, 0, 0]]
+
+interfaces:
+  - name: discMount
+    description: >-
+      Bore D20 on the axis, seated with zero gap on the shaft's D20 cylinder; the rigid joint discMount
+      attaches the disc at own-frame point [0, 0, 0] axis +z (mid-plane on the bore axis). It is also the
+      spin-test boundary (held axially and circumferentially). The thickness edit keeps the bore diameter,
+      axis and mid-plane.
+    must_not_change: true
+    checks: [boreSeat, midPlane]
+  - name: rimGauge
+    description: "outer rim cylinder D280 where the spin test measures radial growth; no edit test resizes it"
+    must_not_change: true
+    checks: [rimSeat]
+
+acceptance:
+  volume:
+    expected: 612610.6
+    tolerance_rel: 0.002
+    provenance: derived
+    note: "pi/4 * (discOuterDiameter^2 - discBoreDiameter^2) * discThickness = pi * (140^2 - 10^2) * 10"
+  surface_area:
+    expected: 131946.9
+    tolerance_rel: 0.005
+    provenance: derived
+    note: "2 * pi * (140^2 - 10^2) [faces] + pi * 280 * 10 [rim] + pi * 20 * 10 [bore] = 122522.1 + 8796.5 + 628.3"
+  center_of_mass:
+    expected: [0, 0, 0]
+    tolerance: 0.05
+    provenance: derived
+    note: "axisymmetric about z and symmetric about z = 0"
+  solid_count: 1
+  sections:
+    - id: midZ
+      plane: z
+      at: 0
+      expect:
+        area: 61261.06
+        area_tolerance_rel: 0.002
+        loops: 1
+        holes: 1
+      description: "mid-plane cross-section: annulus with the bore as its one hole"
+    - id: midX
+      plane: x
+      at: 0
+      expect:
+        area: 2600
+        area_tolerance_rel: 0.002
+        loops: 2
+        holes: 0
+      description: "axial section through the axis: two 130 x 10 rectangles either side of the bore"
+  faces:
+    - name: topFace
+      plane: z
+      at: 5
+      normal: "+"
+      area: 61261.06
+      area_tolerance_rel: 0.002
+      center: [0, 0]
+      mode: one
+    - name: bottomFace
+      plane: z
+      at: -5
+      normal: "-"
+      area: 61261.06
+      area_tolerance_rel: 0.002
+      center: [0, 0]
+      mode: one
+  cylinders:
+    - name: bore
+      point: [0, 0, 0]
+      direction: [0, 0, 1]
+      kind: hole
+      diameter: 20
+      radius_tolerance: 0.01
+      length: 10
+      length_tolerance: 0.05
+      t_range: [-5, 5]
+      description: "plain through bore, full thickness"
+    - name: boreSeat
+      point: [0, 0, 0]
+      direction: [0, 0, 1]
+      kind: hole
+      diameter: 20
+      radius_tolerance: 0.01
+      axis_tolerance: 0.05
+      description: "bore seat on the shaft D20 (interface pin; no length so the thickness edit keeps it)"
+    - name: rim
+      point: [0, 0, 0]
+      direction: [0, 0, 1]
+      kind: pin
+      diameter: 280
+      radius_tolerance: 0.01
+      length: 10
+      length_tolerance: 0.05
+      t_range: [-5, 5]
+      description: "outer rim, full thickness"
+    - name: rimSeat
+      point: [0, 0, 0]
+      direction: [0, 0, 1]
+      kind: pin
+      diameter: 280
+      radius_tolerance: 0.01
+      axis_tolerance: 0.05
+      description: "outer rim gauge cylinder (interface pin; no length so the thickness edit keeps it)"
+  dimensions:
+    - name: thicknessZ
+      axis: z
+      expected: 10
+      tolerance: 0.05
+      between: [bottomFace, topFace]
+      description: "disc thickness between the two flat faces"
+    - name: spanX
+      axis: x
+      expected: 280
+      tolerance: 0.05
+      description: "bbox extent along x = outside diameter"
+    - name: spanY
+      axis: y
+      expected: 280
+      tolerance: 0.05
+      description: "bbox extent along y = outside diameter"
+  solids:
+    - name: disc
+      contains_point: [75, 0, 0]
+      description: "the single disc solid"
+  probes:
+    - name: inMaterial
+      state: solid
+      points: [[75, 0, 0], [0, 75, 0], [-75, 0, 0], [0, -75, 0], [130, 0, 2], [0, 15, -2]]
+    - name: inBore
+      state: void
+      points: [[0, 0, 0], [0, 0, 3], [0, 0, -3]]
+  cylinder_counts:
+    - name: bores
+      diameter: 20
+      radius_tolerance: 0.01
+      kind: hole
+      direction: [0, 0, 1]
+      expected: 1
+  symmetry:
+    - name: midPlane
+      plane: z
+      at: 0
+      max_deviation: 0.1
+      p95_deviation: 0.05
+  blockout:
+    volume_min: 600000
+    volume_max: 620000
+
+references:
+  - path: sources/disc-shaft-rotor-spec.md
+    kind: text
+    role: authoritative
+    sha256: 014063adcde9072176adacc7de008bd7a0429543ae0e833fc99a9669e2ffade9
+    units: mm
+    revision: "as supplied"
+    note: "Disc and shaft rotor design and analysis specification: material, frame, disc geometry, joints, analyses"
+
+open_questions:
+  - "The source fixes no surface finish or dimensional tolerance; the digital tolerances (0.01 mm on parameters, 0.05 mm envelope) are comparison thresholds, not drawing tolerances."
+  - "Zero gap on the shaft is modelled as a nominal D20 bore equal to the shaft D20; no fit class (clearance or interference) is stated."

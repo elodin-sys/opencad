@@ -1,0 +1,175 @@
+id: disc-shaft-rotor
+title: 'Disc and shaft rotor: free-bore rotating disc, clamped shaft modes and the Jeffcott critical speed
+  against closed-form solutions'
+kind: machine
+truth_class: C
+role: validation
+source:
+  citation: Analytic references (scripts/derive_disc_shaft_rotor_truth.py); Timoshenko and Goodier, Theory
+    of Elasticity, 3rd ed., section 32; Blevins, Formulas for Natural Frequency and Mode Shape, table
+    8-1
+  urls: []
+  accessed: '2026-12-16'
+  revision: spec v1
+  license: this repository
+intent: 'Build the disc-and-shaft rotor of the attached specification as a machine of two separately designed
+  parts in the stated frame: a solid steel shaft and a flat annular disc on it at midspan. The shaft turns
+  on a motor-driven revolute joint, the disc is rigid on the shaft. Declare the two operating cases and
+  the three analyses the specification states, with their boundary conditions and the predictions it asks
+  for: the disc spin test (CalculiX static, bore held only axially and circumferentially), the clamped
+  shaft''s modes (CalculiX modal) and the rotor''s critical speeds (reduced rotor dynamics on rigid undamped
+  end bearings). Each CalculiX analysis declares a three-level mesh ladder.'
+inputs:
+- path: inputs/disc-shaft-rotor-spec.md
+  kind: text
+  sha256: 014063adcde9072176adacc7de008bd7a0429543ae0e833fc99a9669e2ffade9
+  note: the complete design and analysis specification
+truth:
+- path: truth/disc-shaft-rotor-truth.yaml
+  kind: yaml
+  sha256: 94b3a246d6902e971fde3618f423b2de287a20be546991a6c3a23f0a04446c75
+  note: closed-form references (scripts/derive_disc_shaft_rotor_truth.py)
+arms:
+- id: spec-only
+  design: disc-shaft-rotor
+  inputs:
+  - inputs/disc-shaft-rotor-spec.md
+  images: []
+  notes: Text specification only.
+observables:
+- id: bbox_size
+  kind: bbox_size
+  expected:
+  - 280.0
+  - 280.0
+  - 800.0
+  tolerance: 0.1
+- id: solid_count
+  kind: solid_count
+  expected: 2
+- id: shaft
+  kind: solid
+  point:
+  - 0.0
+  - 0.0
+  - 100.0
+  expected: 251327.41
+  tolerance_rel: 0.002
+- id: disc
+  kind: solid
+  point:
+  - 100.0
+  - 0.0
+  - 400.0
+  expected: 612610.57
+  tolerance_rel: 0.002
+- id: shaft_body
+  kind: cylinder
+  cyl_kind: pin
+  point:
+  - 0.0
+  - 0.0
+  - 200.0
+  direction:
+  - 0.0
+  - 0.0
+  - 1.0
+  radius: 10.0
+  radius_tolerance: 0.02
+  tolerance: 0.05
+- id: disc_rim
+  kind: cylinder
+  cyl_kind: pin
+  point:
+  - 0.0
+  - 0.0
+  - 400.0
+  direction:
+  - 0.0
+  - 0.0
+  - 1.0
+  radius: 140.0
+  radius_tolerance: 0.05
+  tolerance: 0.05
+  length: 10.0
+  length_tolerance: 0.05
+- id: disc_on_shaft
+  kind: clearance
+  a: disc
+  b: shaft
+  min_gap: 0.0
+  max_gap: 0.05
+  note: the disc bore sits on the shaft, separate solids
+performance:
+- id: rimGrowth
+  quantity: tip_radial_displacement
+  unit: mm
+  case: spinTest
+  evidence: C
+  value: 0.0210313
+  tolerance: 0.00021
+  source: plane-stress free annulus, u(b) = b sigma_theta(b) / E (Timoshenko and Goodier section 32)
+  where: the disc's outer-rim radial growth about the shaft axis, from the disc spin test
+- id: boreGrowth
+  quantity: displacement
+  unit: mm
+  case: spinTest
+  evidence: C
+  value: 0.0069231
+  tolerance: 0.00014
+  source: plane-stress free annulus, u(a) = a sigma_theta(a) / E
+  where: displacement magnitude at the point (10, 0, 400) on the disc bore, from the disc spin test
+- id: boreHoopStress
+  quantity: max_von_mises
+  unit: MPa
+  case: spinTest
+  evidence: C
+  value: 138.462
+  tolerance: 4.15
+  source: plane-stress free annulus, sigma_theta(a) = (3+v)/4 rho w^2 (b^2 + (1-v)/(3+v) a^2); sigma_r(a)
+    = 0
+  where: the peak von Mises stress over the whole disc, bore included, from the disc spin test
+  note: 3 % band for integration-point sampling of the bore gradient (about 10 % per mm); set before any
+    run
+- id: shaftMode1
+  quantity: natural_frequency_1
+  unit: Hz
+  evidence: C
+  value: 140.866
+  tolerance: 1.41
+  source: Euler-Bernoulli clamped-clamped beam, beta L = 4.730040745 (Blevins table 8-1)
+  where: first natural frequency of the shaft with both end faces clamped
+  note: 1 % band covers shear and rotary inertia (about 0.2 % at L/d 40)
+- id: shaftMode2
+  quantity: natural_frequency_3
+  unit: Hz
+  evidence: C
+  value: 388.304
+  tolerance: 3.88
+  source: Euler-Bernoulli clamped-clamped beam, beta L = 7.853204624 (Blevins table 8-1)
+  where: third natural frequency of the clamped shaft (the second bending pair)
+- id: firstCritical
+  quantity: first_critical_speed
+  unit: rpm
+  evidence: C
+  value: 1530.5
+  tolerance: 7.65
+  source: pinned-pinned uniform beam with the disc as a midspan point mass, exact symmetric-mode frequency
+    equation
+  where: from the rotor critical-speed analysis on rigid undamped end bearings
+  note: 0.5 % band; the Rayleigh estimate (static deflection, 17/35 of the shaft mass) gives 1530.80 rpm
+- id: forwardCritical
+  quantity: forward_critical_speed_1
+  unit: rpm
+  evidence: C
+  value: 1530.5
+  tolerance: 7.65
+  source: as firstCritical; the midspan disc does not tilt in this mode, so gyroscopic splitting does
+    not move it
+  where: from the rotor critical-speed analysis, the first forward-whirl crossing
+notes:
+- Code verification against closed forms (truth class C), for CalculiX static (displacement, tip growth,
+  von Mises), CalculiX modal and the ROSS rotor-dynamics adapter. It says nothing about model-form error
+  in real machines.
+- Bands were set from the closed forms' own idealisations (plane stress, Euler-Bernoulli, point mass)
+  before any run.

@@ -17,7 +17,7 @@ opencad: an agentic CAD pipeline for parts and machines with a scorer-only truth
 - Default backend `build123d` (`--backend`, `OPENCAD_BACKEND`); the others are `cadquery`, `freecad`, `prism` (Prism's managed build123d 0.11 + `navier_cad` env, millimetres) and `zoo`.
 - From Prism, a work order's `cad-worker` Task is a `spawn_sub_agent` (`.cursor/skills/cad-drive`, "Prism host"); the loop is otherwise the same.
 - Codex only when asked (`--worker codex`); its scratch is `results/_spikes/<name>`, never `/tmp`.
-- Visuals are animated GLBs and the HTML viewer; no GIFs or MP4s.
+- Visuals are animated GLBs and the HTML viewer; no GIFs or MP4s unless directed.
 - Never commit, amend, push or open pull requests.
 - Don't create future dead links or references
 - Never refer in documentation to a reference that is .gitignored or in a scratch directory, as they will be deleted
@@ -28,6 +28,7 @@ opencad: an agentic CAD pipeline for parts and machines with a scorer-only truth
 - New part or machine from sources: `/initialize-cad` (it states whether the goal is a part or an assembly, drafts, and runs the blockouts). Build or fix either with `/create-cad`, including the HTML handoff and, for public designs, the [design gallery refresh](.cursor/skills/create-cad/SKILL.md#refresh-the-design-gallery). Review a part result: `.cursor/skills/cad-qa`.
 - Bake-off across backends: `/bake-off` (Astra via `--worker codex` authors every CAD turn, the Zoo CLI is the zoo engine, Cursor only orchestrates; the report adds tokens, USD, and time, then rebuilds `_site`, including the bake-off page).
 - Machine detail (assemblies, motion, fluid domains, simulations, package; the checkpoint, revisions and amendments) and machine truth cases: `/create-assembly`.
+- Order-ready fabrication pack (shopping list, vendor DXFs/STEPs, manufacturing PDFs, tapping maps, tolerance stack-up DFM audit, and proofed IKEA-style assembly guide PDF): `/prepare-fabrication`.
 - New CFD diagnostics generate meshes, solver fields, and bulk scratch on the managed Azure worker, or, from Prism, on a Prism machine (see [Prism compute](.cursor/skills/create-assembly/SKILL.md#cloud-cores-and-short-diagnostics)). This workstation exports CAD and keeps compact evidence. If neither is available, leave the CFD job on hold. See [Azure CFD](cfd/azure-cfd.md).
 - For any cloud compute run or expensive local job, including a standalone `sim study`, follow the [cloud core and short diagnostic rules](.cursor/skills/create-assembly/SKILL.md#cloud-cores-and-short-diagnostics).
 - Regression, baselines, `truth status|restore`: `/regress`.

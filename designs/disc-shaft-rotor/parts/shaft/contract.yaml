@@ -1,0 +1,247 @@
+schema_version: 1
+name: disc-shaft-rotor-shaft
+intent: >-
+  Solid steel shaft of the disc-shaft-rotor verification machine, drafted in its own frame, which is
+  the assembly frame: a plain solid cylinder of diameter shaftDiameter = 20 mm on the +z axis through
+  the origin, from the left end face at z = 0 to the right end face at z = shaftLength = 800 mm. Plain
+  flat end faces, no chamfers, fillets, steps, keyways or journals. Its outer cylinder D20 carries the
+  disc bore with zero gap at z = 395..405 (midspan); both end faces are the clamped faces of the modal
+  analysis and the bearing stations (z = 0 and z = 800) of the rotor-dynamic analysis; it turns about
+  +z through the origin (joint shaftSpin). Authoritative source: sources/disc-shaft-rotor-spec.md.
+units:
+  length: mm
+  angle: deg
+material: "steel (E = 200 GPa, Poisson's ratio 0.3)"
+density_kg_m3: 7800
+process: "solid round bar, plain cut ends (nominal); analysis verification part"
+release_status: reconstruction
+
+frame:
+  origin: "centre of the left end face of the shaft (x = y = z = 0); this is also the assembly frame origin"
+  axes:
+    x: "radial, perpendicular to the shaft axis (any direction; the shaft is axisymmetric)"
+    y: "radial, completing a right-handed frame with x and z"
+    z: "the shaft axis and spin axis, from the left end face (z = 0) to the right end face (z = 800)"
+  datums:
+    - name: A
+      description: "shaft axis: the line x = y = 0 along +z; the revolute spin axis of joint shaftSpin"
+    - name: B
+      description: "left end face, plane z = 0 (clamped face and left bearing station)"
+    - name: C
+      description: "right end face, plane z = 800 (clamped face and right bearing station)"
+    - name: D
+      description: "disc seat: the outer D20 cylinder between z = 395 and z = 405, mid-plane z = 400 (joint discMount)"
+
+envelope:
+  min: [-10, -10, 0]
+  max: [10, 10, 800]
+  tolerance: 0.05
+
+parameters:
+  - name: shaftDiameter
+    value: 20
+    unit: mm
+    provenance: stated
+    source: "sources/disc-shaft-rotor-spec.md, Frame and geometry table, shaft row: 'solid cylinder Ø20'"
+    tolerance: 0.01
+    description: "outer diameter of the solid shaft; also the disc bore diameter (zero gap)"
+  - name: shaftLength
+    value: 800
+    unit: mm
+    provenance: stated
+    source: "sources/disc-shaft-rotor-spec.md, Frame and geometry table, shaft row: 'z 0 to 800'"
+    tolerance: 0.01
+    description: "shaft length along +z from the left end face (z = 0) to the right end face"
+    edit_test:
+      delta: 10
+      expect:
+        volume_delta: 3141.59
+        direction: increase
+        bbox_delta: [0, 0, 10]
+        tolerance_rel: 0.01
+      sweep:
+        values: [780, 800, 820]
+      infeasible_deltas: [-400]
+
+features:
+  - id: shaftBody
+    kind: extrude
+    description: "circle of diameter shaftDiameter centred on the z axis at z = 0, extruded along +z by shaftLength; plain flat end faces, no other features"
+    parameters: [shaftDiameter, shaftLength]
+    verify:
+      - method: bbox
+      - method: cylinder
+        cylinder: shaftOuter
+      - method: cylinder
+        cylinder: discSeat
+      - method: face
+        face: leftEnd
+      - method: face
+        face: rightEnd
+      - method: section
+        section: midZ
+      - method: dimension
+        dimension: shaftSpan
+      - method: solid
+        points: [[0, 0, 5], [0, 0, 400], [0, 0, 795], [5, 0, 400]]
+      - method: void
+        points: [[15, 0, 400], [0, 15, 200]]
+
+interfaces:
+  - name: spinAxisAndDiscSeat
+    description: >-
+      The outer D20 cylinder on the z axis: the revolute spin axis of joint shaftSpin (point [0, 0, 0],
+      axis +z) and the zero-gap seat of the disc bore at z = 395..405 (joint discMount at [0, 0, 400]).
+      The shaftLength edit neither moves nor resizes it.
+    must_not_change: true
+    checks: [discSeat, mirrorX, mirrorY]
+  - name: leftBearingStation
+    description: >-
+      Left end face at z = 0: the frame origin, a fully clamped face of the modal analysis and the left
+      bearing station of the rotor-dynamic analysis. The right end face (z = shaftLength) is the matching
+      station; it moves with the shaftLength edit, so it is checked by the rightEnd face and shaftSpan
+      dimension at nominal length rather than pinned here.
+    must_not_change: true
+    checks: [leftEnd]
+
+acceptance:
+  volume:
+    expected: 251327.41
+    tolerance_rel: 0.002
+    provenance: derived
+    note: "pi/4 * shaftDiameter^2 * shaftLength = pi * 10^2 * 800"
+  surface_area:
+    expected: 50893.80
+    tolerance_rel: 0.005
+    provenance: derived
+    note: "pi * shaftDiameter * shaftLength + 2 * pi/4 * shaftDiameter^2 = 50265.48 + 628.32"
+  center_of_mass:
+    expected: [0, 0, 400]
+    tolerance: 0.05
+    provenance: derived
+    note: "axisymmetric uniform cylinder: on the axis at shaftLength / 2"
+  solid_count: 1
+  sections:
+    - id: midZ
+      plane: z
+      at: 400
+      expect:
+        area: 314.159
+        area_tolerance_rel: 0.005
+        loops: 1
+        holes: 0
+      description: "solid circular cross-section at the disc mid-plane: pi/4 * 20^2, no bore"
+    - id: axialX
+      plane: x
+      at: 0
+      expect:
+        area: 16000
+        area_tolerance_rel: 0.005
+        loops: 1
+        holes: 0
+      description: "axial section through the axis: shaftDiameter * shaftLength rectangle, solid throughout"
+  faces:
+    - name: leftEnd
+      plane: z
+      at: 0
+      normal: "-"
+      area: 314.159
+      area_tolerance_rel: 0.005
+      center: [0, 0]
+      mode: one
+    - name: rightEnd
+      plane: z
+      at: 800
+      normal: "+"
+      area: 314.159
+      area_tolerance_rel: 0.005
+      center: [0, 0]
+      mode: one
+  cylinders:
+    - name: shaftOuter
+      point: [0, 0, 0]
+      direction: [0, 0, 1]
+      kind: pin
+      diameter: 20
+      radius_tolerance: 0.01
+      axis_tolerance: 0.05
+      length: 800
+      length_tolerance: 0.05
+      t_range: [0, 800]
+      description: "the full outer D20 surface from the left to the right end face"
+    - name: discSeat
+      point: [0, 0, 400]
+      direction: [0, 0, 1]
+      kind: pin
+      diameter: 20
+      radius_tolerance: 0.01
+      axis_tolerance: 0.05
+      description: "the outer D20 cylinder on the z axis that carries the disc bore at z = 395..405 with zero gap"
+  dimensions:
+    - name: shaftSpan
+      axis: z
+      expected: 800
+      tolerance: 0.05
+      between: [leftEnd, rightEnd]
+      description: "end face to end face: the bearing / clamp span"
+    - name: spanX
+      axis: x
+      expected: 20
+      tolerance: 0.05
+      description: "bbox extent along x = shaftDiameter"
+    - name: spanY
+      axis: y
+      expected: 20
+      tolerance: 0.05
+      description: "bbox extent along y = shaftDiameter"
+  solids:
+    - name: shaft
+      contains_point: [0, 0, 400]
+      description: "the single solid shaft"
+  probes:
+    - name: inMaterial
+      state: solid
+      points: [[0, 0, 5], [0, 0, 400], [0, 0, 795], [5, 0, 400]]
+      description: "solid on the axis near both ends and at midspan, and off-axis at midspan (no bore)"
+    - name: outsideShaft
+      state: void
+      points: [[15, 0, 400], [0, 15, 200], [0, 0, -5]]
+      description: "5 mm outside the D20 surface, and 5 mm beyond the left end face"
+  cylinder_counts:
+    - name: pins
+      diameter: 20
+      radius_tolerance: 0.01
+      kind: pin
+      direction: [0, 0, 1]
+      expected: 1
+      description: "exactly one convex cylinder: the plain shaft (no steps or journals)"
+    - name: noBore
+      diameter: 20
+      radius_tolerance: 0.01
+      kind: hole
+      expected: 0
+      description: "no D20 bore; sections midZ and axialX (holes: 0) and the solid probes cover every other bore"
+  symmetry:
+    - name: mirrorX
+      plane: x
+      at: 0
+    - name: mirrorY
+      plane: y
+      at: 0
+  blockout:
+    volume_min: 245000
+    volume_max: 258000
+
+references:
+  - path: sources/disc-shaft-rotor-spec.md
+    kind: text
+    role: authoritative
+    sha256: 014063adcde9072176adacc7de008bd7a0429543ae0e833fc99a9669e2ffade9
+    units: mm
+    revision: "as supplied with the disc-shaft-rotor assembly"
+    note: "design and analysis specification; Frame and geometry table gives the shaft as a solid cylinder D20, z 0 to 800"
+
+open_questions:
+  - "The spec gives no manufacturing tolerances, surface finish or end-face perpendicularity for the shaft; the 0.01 mm parameter tolerances are digital comparison thresholds, not drawing tolerances."
+  - "Bearing stations are idealised as the two end faces (z = 0 and z = 800) with rigid 1e12 N/m supports; the spec defines no journal or bearing geometry, so none is modelled."
+  - "The spec does not say how the disc is retained axially on the shaft beyond 'rigid'; the contract encodes only the zero-gap D20 seat at z = 395..405, with no shoulder, key or interference."

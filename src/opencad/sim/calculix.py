@@ -50,9 +50,14 @@ DOC = """`calculix` — physics thermal_transient | structural_static | modal (g
   time_of_max_temperature, line_max_temperature (observable.line), temperature (observable.location), produced_heat, stored_heat,
   dissipated_heat (J), hotspot_radius (unit m or mm).
 - structural_static: one body; inputs <body>.youngsModulus (Pa), <body>.poissonRatio, <body>.density, pressure.<boundary> (Pa); `fixed`
-  boundaries clamp; centrifugal load from the body's drive speed at the case. Quantities: max_displacement, displacement (location),
-  tip_radial_displacement (the largest outward radial displacement about the rotating joint's axis within settings.tip_band_mm,
-  default 0.5, of the outer radius: tip-clearance growth), mm. Settings: mesh_size_mm, solver, timeout_s (per ccx run, default 7200).
+  boundaries clamp; centrifugal load at each observable's case speed (the drive's case_value read from that case, else the drive's
+  reference speed; an observable without a case uses the first of sim.cases), one solve per distinct speed. Quantities:
+  max_displacement, displacement (location), tip_radial_displacement (the largest outward radial displacement about the rotating
+  joint's axis within settings.tip_band_mm, default 0.5, of the outer radius: tip-clearance growth), mm; max_von_mises and
+  max_von_mises_away_from_clamp (excluding elements touching a clamped node), Pa or MPa, at integration points; each run records
+  both peaks and their element centroids. Settings: mesh_size_mm, solver, timeout_s (per ccx run, default 7200);
+  fixed_frame: cylindrical with fixed_dofs (1 radial, 2 tangential, 3 axial about the rotating joint) holds only those components,
+  e.g. [2, 3] for a bore free to grow.
 - modal: as structural_static without loads; settings.modes; quantities natural_frequency_<k> (Hz).
 - Both: settings.cyclic_sectors N models one of N identical sectors about the body's rotating joint (a blisk: N blades) with
   *CYCLIC SYMMETRY MODEL, cut where a half-plane crosses the least material (settings.cyclic_phase_deg fixes the angle); a static
@@ -249,6 +254,8 @@ def parse_dat(path: Path, what: str) -> dict[float, dict[int, np.ndarray]]:
         parts = line.split()
         if not parts:
             continue
+        if parts[-1] == "L":  # a node under *TRANSFORM printed in its local system
+            parts = parts[:-1]
         try:
             cur[int(parts[0])] = np.asarray([float(x) for x in parts[1:]], float)
         except ValueError:
@@ -614,6 +621,66 @@ def _spin(geom: Any, body: str) -> tuple[Any, np.ndarray, np.ndarray] | tuple[No
     return j, np.asarray(o, float), np.asarray(ax, float) / np.linalg.norm(ax)
 
 
+def _clamp(sim: Any, geom: Any, body: str) -> list[str]:
+    """`fixed` nodes hold all three translations. settings.fixed_frame: cylindrical holds only settings.fixed_dofs (1 radial,
+    2 tangential, 3 axial about the body's rotating joint): [2, 3] lets a bore grow with its disc."""
+    frame = sim.settings.get("fixed_frame", "cartesian")
+    if frame == "cartesian":
+        return ["*BOUNDARY", "NFIXED,1,3"]
+    if frame != "cylindrical":
+        raise ValueError(f"settings.fixed_frame must be cartesian or cylindrical, not {frame!r}")
+    j, o, ax = _spin(geom, body)
+    if j is None:
+        raise ValueError(f"{body} turns on no rotating joint: a cylindrical clamp needs its axis")
+    dofs = sorted({int(d) for d in sim.settings.get("fixed_dofs", [1, 2, 3])})
+    if not dofs or any(d not in (1, 2, 3) for d in dofs):
+        raise ValueError("settings.fixed_dofs must be a nonempty subset of [1, 2, 3]")
+    a, b = o * MM, (o + ax) * MM
+    return (["*TRANSFORM, NSET=NFIXED, TYPE=C", ",".join(f"{x:.9e}" for x in (*a, *b)), "*BOUNDARY"]
+            + [f"NFIXED,{d},{d}" for d in dofs])
+
+
+def _drive_rpm(j: Any, case: Any) -> float | None:
+    """The case's own speed when the drive reads one from the case; otherwise the drive's reference speed."""
+    if j is None or j.drive is None:
+        return None
+    d = j.drive
+    if case is not None and d.case_value and d.case_value in case.values:
+        return float(case.values[d.case_value])
+    return d.speed
+
+
+def _peak_stress(mesh: Any, body: str, stress: dict[tuple[int, int], np.ndarray], fixed: np.ndarray,
+                 o: np.ndarray | None, ax: np.ndarray | None) -> dict[str, Any]:
+    """Peak integration-point von Mises over the body, and over the elements that touch no clamped node (a clamp is a stress
+    raiser of its own), with the element centroid of each peak."""
+    el, ids = mesh.elements[body], np.asarray(mesh.elem_ids[body])
+    index = {int(n): i for i, n in enumerate(mesh.ids)}
+    row = {int(e): k for k, e in enumerate(ids)}
+    clamped = np.isin(el, fixed).any(axis=1)
+    vm: dict[int, float] = {}
+    for (e, _), s in stress.items():
+        v = von_mises(s)
+        if v > vm.get(e, -1.0):
+            vm[e] = v
+
+    def site(e: int) -> dict[str, Any]:
+        c = mesh.nodes[[index[int(n)] for n in el[row[e]][:4]]].mean(axis=0)
+        out = {"von_mises_Pa": vm[e], "element": e, "centroid_mm": [float(x) for x in c]}
+        if o is not None:
+            w = c - o
+            out |= {"radius_mm": float(np.linalg.norm(w - (w @ ax) * ax)), "axial_mm": float(w @ ax)}
+        return out
+
+    out: dict[str, Any] = {}
+    if vm:
+        out["peak"] = site(max(vm, key=vm.get))
+        free = [e for e in vm if not clamped[row[e]]]
+        if free:
+            out["peak_away_from_clamp"] = site(max(free, key=vm.get))
+    return out
+
+
 def _nset(name: str, ids: np.ndarray) -> list[str]:
     return [f"*NSET, NSET={name}"] + [",".join(str(int(n)) for n in ids[i:i + 12]) for i in range(0, len(ids), 12)]
 
@@ -646,7 +713,7 @@ def _solid_deck(sim: Any, geom: Any, body: str, size: float, work: Path) -> tupl
         mesh = tet_mesh({body: geom.step(body)}, labels, size=size)
     fixed = _fixed_nodes(mesh, geom, body)
     deck = deck_mesh(mesh) + deck_material(body, _props(sim, body, ("density", "youngsModulus", "poissonRatio")))
-    deck += _nset("NFIXED", fixed) + ["*BOUNDARY", "NFIXED,1,3"]
+    deck += _nset("NFIXED", fixed) + _clamp(sim, geom, body)
     if cyc:
         # a clamped node cannot also be a dependent of the cyclic constraint; its independent partner is clamped too
         left = np.setdiff1d(mesh.face_nodes[f"{body}:{sector.CYCLIC_LEFT}"], fixed)
@@ -700,6 +767,9 @@ def _level_key(sim: Any, obs: list[Any], geom: Any, body: str, factor: float, rp
     if cyclic is not None:
         # Selection depends on the coarsest result, not just settings; retain its provenance on adoption too.
         spec["cyclic"] = cyclic
+    if sim.physics == "structural_static":
+        # a cylindrical clamp's nodes printed in their local frame were dropped before U went global
+        spec["outputs"] = "U global,S" if sim.settings.get("fixed_frame", "cartesian") != "cartesian" else "U,S"
     h.update(json.dumps(spec, sort_keys=True, default=str).encode())
     return h.hexdigest()
 
@@ -730,62 +800,86 @@ def structural_static(sim: Any, obs: list[Any], geom: Any, cases: dict[str, Any]
     if sim.settings.get("thermal_static", False):
         return structural_thermal(sim, obs, geom, cases)
     body = sim.bodies[0]
-    case = cases.get(sim.cases[0]) if sim.cases else None
     h0 = float(sim.settings.get("mesh_size_mm", 3.0))
     band = float(sim.settings.get("tip_band_mm", 0.5))
     levels: dict[str, list[float]] = {}
     runs = []
     j, o, ax = _spin(geom, body)
-    rpm = None
-    if j is not None and j.drive is not None:
-        rpm = j.drive.speed if j.drive.speed is not None else (case.values.get(j.drive.case_value) if case and j.drive.case_value else None)
+    first = cases.get(sim.cases[0]) if sim.cases else None
+    groups: dict[float | None, list[Any]] = {}
+    for ob in obs:
+        groups.setdefault(_drive_rpm(j, cases.get(ob.case) if ob.case is not None else first), []).append(ob)
+    if not groups:
+        groups[_drive_rpm(j, first)] = []
+    speeds = list(groups)
     for f in (lv.factor for lv in sim.levels()):
         work = geom.work_dir(sim.id) / f"level-{f:g}"
-        key = _level_key(sim, obs, geom, body, f, rpm)
+        key = _level_key(sim, obs, geom, body, f, speeds[0] if len(speeds) == 1 else speeds)
         done = _reused(geom, sim.id, work.name, key)
         if done is not None:
             runs.append({**done["run"], "reused": True})
             for k, v in done["values"].items():
                 levels.setdefault(k, []).append(v)
             continue
-        mesh, deck, fixed, cyc = _solid_deck(sim, geom, body, h0 * f, work)
+        mesh, base, fixed, cyc = _solid_deck(sim, geom, body, h0 * f, work)
         if len(fixed) == 0:
             return unavailable(f"{body} has no `fixed` boundary: the static problem is singular")
         solver = _solver(sim, len(mesh.nodes))
-        deck += ["*STEP", "*STATIC" + (f", SOLVER={solver}" if solver else "")]
-        if rpm:
-            w = rpm * 2 * math.pi / 60
-            deck += ["*DLOAD", f"{_set(body)},CENTRIF,{w * w:.9e},{o[0] * MM:.9e},{o[1] * MM:.9e},{o[2] * MM:.9e},{ax[0]:.9f},{ax[1]:.9f},{ax[2]:.9f}"]
-        for name, iv in sim.inputs.items():
-            if name.startswith("pressure."):
-                lab = name.split(".", 1)[1]
-                deck += ["*DLOAD"] + [f"{e},P{k},{float(iv.value):.9e}" for e, k in mesh.faces.get(f"{body}:{lab}", [])]
-        deck += ["*NODE PRINT, NSET=NALL", "U", "*END STEP"]
-        r = _execute(sim, work, deck)
-        runs.append({"level": f, "mesh": mesh.size, **_public(cyc), **r})
-        if not r["ok"]:
-            return failed(f"ccx failed: {r['log_tail'][-600:]}", runs=runs)
-        disp = parse_dat(work / "job.dat", "displacements")
-        u = next(iter(disp.values())) if disp else {}
-        mags = {n: float(np.linalg.norm(v[:3])) / MM for n, v in u.items()}
         vals: dict[str, float] = {}
-        for ob in obs:
-            if ob.quantity == "max_displacement":
-                vals[ob.id] = max(mags.values(), default=float("nan"))
-            elif ob.quantity == "displacement" and ob.location is not None:
-                p = np.asarray(ob.location, float)
-                if cyc:
-                    from opencad.sim.sector import into_sector
+        solves = []
+        for rpm, group in groups.items():
+            deck = base + ["*STEP", "*STATIC" + (f", SOLVER={solver}" if solver else "")]
+            if rpm:
+                w = rpm * 2 * math.pi / 60
+                deck += ["*DLOAD", f"{_set(body)},CENTRIF,{w * w:.9e},{o[0] * MM:.9e},{o[1] * MM:.9e},{o[2] * MM:.9e},{ax[0]:.9f},{ax[1]:.9f},{ax[2]:.9f}"]
+            for name, iv in sim.inputs.items():
+                if name.startswith("pressure."):
+                    lab = name.split(".", 1)[1]
+                    deck += ["*DLOAD"] + [f"{e},P{k},{float(iv.value):.9e}" for e, k in mesh.faces.get(f"{body}:{lab}", [])]
+            deck += ["*NODE PRINT, NSET=NALL, GLOBAL=YES", "U", f"*EL PRINT, ELSET={_set(body)}", "S", "*END STEP"]
+            sub = work if len(groups) == 1 else work / f"rpm-{rpm:g}"
+            r = _execute(sim, sub, deck)
+            solves.append({"rpm": rpm, "cases": sorted({str(ob.case) for ob in group}), **r})
+            if not r["ok"]:
+                runs.append({"level": f, "mesh": mesh.size, **_public(cyc), **solves[0], "solves": solves})
+                return failed(f"ccx failed: {r['log_tail'][-600:]}", runs=runs)
+            disp = parse_dat(sub / "job.dat", "displacements")
+            u = next(iter(disp.values())) if disp else {}
+            mags = {n: float(np.linalg.norm(v[:3])) / MM for n, v in u.items()}
+            stresses = parse_stresses(sub / "job.dat")
+            peaks = _peak_stress(mesh, body, stresses[max(stresses)] if stresses else {}, fixed, o, ax)
+            solves[-1]["stress"] = peaks
+            for ob in group:
+                if ob.quantity == "max_displacement":
+                    vals[ob.id] = max(mags.values(), default=float("nan"))
+                elif ob.quantity == "displacement" and ob.location is not None:
+                    p = np.asarray(ob.location, float)
+                    if cyc:
+                        from opencad.sim.sector import into_sector
 
-                    p = into_sector(p, cyc["_o"], cyc["_ax"], cyc["_angle"], cyc["_pitch"])
-                k = int(np.argmin(np.linalg.norm(mesh.nodes - p, axis=1)))
-                vals[ob.id] = mags.get(int(mesh.ids[k]), float("nan"))
-            elif ob.quantity == "tip_radial_displacement" and j is not None:
-                vals[ob.id] = tip_radial(mesh, u, o, ax, band)
+                        p = into_sector(p, cyc["_o"], cyc["_ax"], cyc["_angle"], cyc["_pitch"])
+                    k = int(np.argmin(np.linalg.norm(mesh.nodes - p, axis=1)))
+                    vals[ob.id] = mags.get(int(mesh.ids[k]), float("nan"))
+                elif ob.quantity == "tip_radial_displacement" and j is not None:
+                    vals[ob.id] = tip_radial(mesh, u, o, ax, band)
+                elif ob.quantity in ("max_von_mises", "max_von_mises_away_from_clamp") and peaks:
+                    scale = {"Pa": 1.0, "MPa": 1e-6}.get(ob.unit)
+                    if scale is None:
+                        raise ValueError(f"{ob.quantity} does not support unit {ob.unit!r}")
+                    site = peaks.get("peak" if ob.quantity == "max_von_mises" else "peak_away_from_clamp")
+                    if site is not None:
+                        vals[ob.id] = site["von_mises_Pa"] * scale
+        solves[0]["seconds"] = sum(s.get("seconds", 0.0) for s in solves)
+        runs.append({"level": f, "mesh": mesh.size, **_public(cyc), **solves[0], "solves": solves})
         for k, v in vals.items():
             levels.setdefault(k, []).append(v)
         _finish(work, key, vals, runs[-1])
-    notes = ["linear elastic, small displacement", "fixed boundaries clamp all three translations"]
+    clamp = ("fixed boundaries clamp all three translations" if sim.settings.get("fixed_frame", "cartesian") == "cartesian" else
+             f"fixed boundaries hold cylindrical components {sorted(set(map(int, sim.settings.get('fixed_dofs', [1, 2, 3]))))} "
+             "(1 radial, 2 tangential, 3 axial) about the rotating joint")
+    notes = ["linear elastic, small displacement", clamp,
+             "centrifugal speed is the operating case's own value (drive.case_value), else the drive's reference speed; one solve per distinct speed",
+             "von Mises at integration points (not extrapolated to nodes); max_von_mises_away_from_clamp excludes elements touching a clamped node"]
     if any(ob.quantity == "tip_radial_displacement" for ob in obs):
         notes.append(f"tip_radial_displacement: the largest outward radial displacement about the rotating joint's axis of the nodes within "
                      f"{band:g} mm of the body's outer radius")
@@ -1040,13 +1134,9 @@ def structural_thermal(sim: Any, obs: list[Any], geom: Any, cases: dict[str, Any
             raise KeyError(f"operating case {cid}")
         case = cases.get(cid)
         selected = [ob for ob in obs if ob.case == cid or ob.case is None]
-        rpm = None
-        if j is not None and j.drive is not None:
-            rpm = j.drive.speed
-            if rpm is None and j.drive.case_value:
-                if case is None or j.drive.case_value not in case.values:
-                    raise KeyError(f"centrifugal speed {j.drive.case_value}")
-                rpm = case.values[j.drive.case_value]
+        rpm = _drive_rpm(j, case)
+        if j is not None and j.drive is not None and rpm is None and j.drive.case_value:
+            raise KeyError(f"centrifugal speed {j.drive.case_value}")
         ladder = sim.levels()
         for li, lv in enumerate(ladder):
             work = geom.work_dir(sim.id) / (f"case-{ci}/level-{lv.factor:g}" if len(case_ids) > 1 else f"level-{lv.factor:g}")

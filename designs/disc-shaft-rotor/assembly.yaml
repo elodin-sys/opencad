@@ -1,0 +1,179 @@
+schema_version: 1
+kind: assembly
+name: disc-shaft-rotor
+intent: >-
+  Disc-and-shaft verification rotor from sources/disc-shaft-rotor-spec.md (authoritative): a solid steel shaft D20 x 800
+  turning about +z on a motor-driven revolute joint to the fixed frame, and a flat steel annular disc D280 / bore D20 x 10
+  thick rigid on it at midspan (faces z = 395 and 405), two separate solids. Predict the disc spin test at 10,000 rpm
+  (CalculiX static, bore held only axially and circumferentially: rim growth, bore growth, peak von Mises), the clamped
+  shaft's first and third natural frequencies (CalculiX modal) and the rotor's first and first forward-whirl critical
+  speeds on rigid undamped end bearings (reduced rotor dynamics, 0 to 6,000 rpm, maximum operating speed 3,000 rpm).
+units: {length: mm, angle: deg}
+frame:
+  origin: centre of the shaft's left end face (the spec's origin); the frame of the datum part (the fixed-frame proxy) and of the shaft at rest
+  axes: {x: "radial, completes the right-handed frame with y and z", y: "radial, perpendicular to x", z: "shaft axis, from the left end face (z = 0) toward the right end face (z = 800)"}
+  datums:
+    - {name: A, description: shaft left end face z = 0}
+    - {name: B, description: shaft axis x = y = 0}
+    - {name: C, description: disc mid-plane z = 400 (disc faces z = 395 and z = 405)}
+envelope: {min: [-140.0, -140.0, 0.0], max: [140.0, 140.0, 800.0], tolerance: 0.1}
+datum_part: frame
+parts:
+  - name: frame
+    kind: purchased
+    display: envelope
+    catalog: {name: frame, kind: box, min: [110.0, -10.0, 0.0], max: [140.0, 10.0, 10.0]}
+    description: >-
+      Fixed-frame proxy (the stationary reference the motor-driven shaftSpin joint turns against), not a physical part of the
+      rotor: a 30 x 20 x 10 box in its own frame, which is the assembly frame, inside the rotor's bounding box and clear of
+      both parts (100 from the shaft surface, 385 from the disc). No analysis uses it.
+  - name: shaft
+    kind: modelled
+    design: disc-shaft-rotor-shaft
+    intent: >-
+      Solid steel shaft in its own frame, which is the assembly frame: a plain solid cylinder of diameter shaftDiameter = 20
+      on the +z axis through the origin, from the left end face at z = 0 to the right end face at z = shaftLength = 800.
+      Plain flat end faces, no chamfers, fillets, steps, keyways or journals. Interfaces: its outer cylinder D20 carries the
+      disc bore with zero gap at z = 395..405 (midspan); both end faces are the clamped faces of the modal analysis and the
+      bearing stations (z = 0 and z = 800) of the rotor-dynamic analysis; it turns about +z through the origin.
+    material: steel
+    density_kg_m3: 7800.0
+  - name: disc
+    kind: modelled
+    design: disc-shaft-rotor-disc
+    intent: >-
+      Flat steel annular disc in its own frame: axis +z through the origin, mid-plane z = 0, flat faces at z = -5 and z = +5
+      (thickness discThickness = 10), outside diameter discOuterDiameter = 280, a plain through bore of diameter
+      discBoreDiameter = 20 on the axis. No hub, chamfers, fillets, holes or keyway. Interfaces: the bore D20 seats on the
+      shaft's D20 cylinder with zero gap (placed with its mid-plane at assembly z = 400, faces at z = 395 and 405); the bore
+      is the boundary held axially and circumferentially in the spin test; the outer rim D280 is where rim growth is measured.
+    material: steel
+    density_kg_m3: 7800.0
+parameters:
+  - {name: shaftDiameter, value: 20.0, unit: mm, provenance: stated, tolerance: 0.1, source: sources/disc-shaft-rotor-spec.md frame and geometry table, description: shaft outside diameter}
+  - {name: shaftLength, value: 800.0, unit: mm, provenance: stated, tolerance: 0.1, source: sources/disc-shaft-rotor-spec.md frame and geometry table, description: "shaft length, z 0 to 800"}
+  - {name: discOuterDiameter, value: 280.0, unit: mm, provenance: stated, tolerance: 0.1, source: sources/disc-shaft-rotor-spec.md frame and geometry table}
+  - {name: discBoreDiameter, value: 20.0, unit: mm, provenance: stated, tolerance: 0.1, source: sources/disc-shaft-rotor-spec.md frame and geometry table, description: zero-gap fit on the shaft}
+  - {name: discThickness, value: 10.0, unit: mm, provenance: stated, tolerance: 0.1, source: sources/disc-shaft-rotor-spec.md frame and geometry table}
+  - {name: discMidplaneZ, value: 400.0, unit: mm, provenance: derived, tolerance: 0.1, formula: "(395 + 405) / 2", source: sources/disc-shaft-rotor-spec.md frame and geometry table, description: "disc mid-plane in the assembly frame, the shaft's midspan shaftLength / 2"}
+joints:
+  - name: shaftSpin
+    kind: revolute
+    parent: frame
+    child: shaft
+    parent_frame: {origin: [0.0, 0.0, 0.0], axis: [0.0, 0.0, 1.0]}
+    child_frame: {origin: [0.0, 0.0, 0.0], axis: [0.0, 0.0, 1.0]}
+    drive: {kind: motor, speed: 1000.0, case_value: speedRpm, description: "motor-driven about +z; speed from the operating case's speedRpm (reference: running)"}
+    description: the shaft turns about +z on a revolute joint to the fixed frame
+  - name: discMount
+    kind: rigid
+    parent: shaft
+    child: disc
+    parent_frame: {origin: [0.0, 0.0, 400.0], axis: [0.0, 0.0, 1.0], ref: [1.0, 0.0, 0.0]}
+    child_frame: {origin: [0.0, 0.0, 0.0], axis: [0.0, 0.0, 1.0], ref: [1.0, 0.0, 0.0]}
+    description: disc rigid on the shaft, mid-plane at midspan z = 400
+boundaries:
+  - name: discBore
+    role: fixed
+    body: disc
+    select: cylinder
+    point: [0.0, 0.0, 400.0]
+    direction: [0.0, 0.0, 1.0]
+    radius: 10.0
+    area: {expected: 628.32, tolerance_rel: 0.01, provenance: derived, note: "pi x 20 x 10"}
+    description: "disc bore; spin test holds only its axial and circumferential displacement (cylindrical fixed_dofs [2, 3]), free to grow radially"
+  - name: shaftLeftEnd
+    role: fixed
+    body: shaft
+    select: plane
+    point: [0.0, 0.0, 0.0]
+    normal: [0.0, 0.0, -1.0]
+    area: {expected: 314.16, tolerance_rel: 0.01, provenance: derived, note: "pi x 10^2"}
+    description: shaft left end face, fully clamped in the modal analysis
+  - name: shaftRightEnd
+    role: fixed
+    body: shaft
+    select: plane
+    point: [0.0, 0.0, 800.0]
+    normal: [0.0, 0.0, 1.0]
+    area: {expected: 314.16, tolerance_rel: 0.01, provenance: derived, note: "pi x 10^2"}
+    description: shaft right end face, fully clamped in the modal analysis
+operating_cases:
+  - {id: spinTest, values: {speedRpm: 10000.0}, units: {speedRpm: rpm}, split: development, source: sources/disc-shaft-rotor-spec.md operating cases, description: disc spin test speed}
+  - {id: running, values: {speedRpm: 1000.0}, units: {speedRpm: rpm}, split: development, source: sources/disc-shaft-rotor-spec.md operating cases, description: running speed}
+observables:
+  - {id: rimGrowth, quantity: tip_radial_displacement, unit: mm, simulation: discSpin, case: spinTest, body: disc, averaging: maximum, description: "the disc's outer-rim radial growth about the shaft axis"}
+  - {id: boreGrowth, quantity: displacement, unit: mm, simulation: discSpin, case: spinTest, body: disc, location: [10.0, 0.0, 400.0], averaging: steady, description: "displacement magnitude at the point (10, 0, 400) on the disc bore: the bore's radial growth (axial and circumferential components held)"}
+  - {id: boreHoopStress, quantity: max_von_mises, unit: MPa, simulation: discSpin, case: spinTest, body: disc, averaging: maximum, description: "peak von Mises stress over the whole disc, bore included"}
+  - {id: shaftMode1, quantity: natural_frequency_1, unit: Hz, simulation: shaftModes, body: shaft, description: first natural frequency of the shaft with both end faces clamped}
+  - {id: shaftMode2, quantity: natural_frequency_3, unit: Hz, simulation: shaftModes, body: shaft, description: "third natural frequency of the clamped shaft: the second bending pair (each bending frequency is a degenerate pair)"}
+  - {id: firstCritical, quantity: first_critical_speed, unit: rpm, simulation: rotorCritical, description: first critical speed on rigid undamped end bearings}
+  - {id: forwardCritical, quantity: forward_critical_speed_1, unit: rpm, simulation: rotorCritical, description: first forward-whirl critical speed (the first forward-whirl 1x crossing)}
+simulations:
+  - id: discSpin
+    physics: structural_static
+    solver: calculix
+    cases: [spinTest]
+    bodies: [disc]
+    inputs:
+      disc.youngsModulus: {value: 2.0e11, unit: Pa, provenance: stated, source: sources/disc-shaft-rotor-spec.md material}
+      disc.poissonRatio: {value: 0.3, unit: "", provenance: stated, source: sources/disc-shaft-rotor-spec.md material}
+      disc.density: {value: 7800.0, unit: kg/m3, provenance: stated, source: sources/disc-shaft-rotor-spec.md material}
+    settings: {mesh_size_mm: 5.0, fixed_boundary: discBore, fixed_frame: cylindrical, fixed_dofs: [2.0, 3.0]}
+    refinement: [1.0, 0.7, 0.5]
+    outputs: [rimGrowth, boreGrowth, boreHoopStress]
+    description: >-
+      Disc spin test: the disc alone, centrifugal load only at the spinTest speed about the shaft joint's axis; the bore is
+      held against axial and circumferential motion only (free to expand radially), no other face held. Three-level ladder.
+  - id: shaftModes
+    physics: modal
+    solver: calculix
+    bodies: [shaft]
+    inputs:
+      shaft.youngsModulus: {value: 2.0e11, unit: Pa, provenance: stated, source: sources/disc-shaft-rotor-spec.md material}
+      shaft.poissonRatio: {value: 0.3, unit: "", provenance: stated, source: sources/disc-shaft-rotor-spec.md material}
+      shaft.density: {value: 7800.0, unit: kg/m3, provenance: stated, source: sources/disc-shaft-rotor-spec.md material}
+    settings: {mesh_size_mm: 4.0, modes: 10}
+    refinement: [1.0, 0.7, 0.5]
+    outputs: [shaftMode1, shaftMode2]
+    description: Shaft bending modes, the shaft alone with both end faces (shaftLeftEnd, shaftRightEnd) fully clamped, no loads. Three-level ladder.
+  - id: rotorCritical
+    physics: reduced
+    solver: reduced:rotordynamics
+    cases: [running]
+    bodies: [shaft, disc]
+    inputs:
+      shaft.density: {value: 7800.0, unit: kg/m3, provenance: stated, source: sources/disc-shaft-rotor-spec.md material}
+      shaft.youngsModulus: {value: 2.0e11, unit: Pa, provenance: stated, source: sources/disc-shaft-rotor-spec.md material}
+      shaft.poissonRatio: {value: 0.3, unit: "", provenance: stated, source: sources/disc-shaft-rotor-spec.md material}
+      disc.density: {value: 7800.0, unit: kg/m3, provenance: stated, source: sources/disc-shaft-rotor-spec.md material}
+      bearingLeft.stiffness: {value: 1.0e12, unit: N/m, provenance: stated, source: sources/disc-shaft-rotor-spec.md analysis 3}
+      bearingLeft.damping: {value: 0.0, unit: N s/m, provenance: stated, source: sources/disc-shaft-rotor-spec.md analysis 3 (undamped)}
+      bearingRight.stiffness: {value: 1.0e12, unit: N/m, provenance: stated, source: sources/disc-shaft-rotor-spec.md analysis 3}
+      bearingRight.damping: {value: 0.0, unit: N s/m, provenance: stated, source: sources/disc-shaft-rotor-spec.md analysis 3 (undamped)}
+    settings:
+      shaft: shaft
+      discs: '["disc"]'
+      bearings: '[{"name": "bearingLeft", "axial_mm": 0.0}, {"name": "bearingRight", "axial_mm": 800.0}]'
+      speed_range_rpm: [0.0, 6000.0]
+      max_speed_rpm: 3000.0
+      speed_key: speedRpm
+    outputs: [firstCritical, forwardCritical]
+    description: >-
+      Rotor critical speeds: the shaft with the disc, bearings at the two end faces (z 0 and z 800 from the shaftSpin
+      origin), each 1e12 N/m and undamped (rigid supports); speeds 0 to 6,000 rpm, maximum operating speed 3,000 rpm.
+acceptance:
+  bbox_tolerance: 0.1
+  clearances:
+    - {name: frameClearOfShaft, a: frame, b: shaft, min_gap: 50.0, description: the fixed-frame proxy never touches the rotor}
+    - {name: frameClearOfDisc, a: frame, b: disc, min_gap: 50.0}
+    - {name: discSeat, a: disc, b: shaft, min_gap: 0.0, max_gap: 0.01, interference_tolerance: 1.0, description: the disc bore seats on the shaft with zero gap}
+  motions:
+    - {name: oneRevolution, drive: shaftSpin, range: [0.0, 360.0], steps: 24, description: one revolution of the shaft; the disc turns with it}
+references:
+  - {path: sources/disc-shaft-rotor-spec.md, kind: text, role: authoritative, sha256: "014063adcde9072176adacc7de008bd7a0429543ae0e833fc99a9669e2ffade9"}
+open_questions:
+  - "The spec names a fixed frame but no fixed body, and a joint needs a parent body: a purchased 30 x 20 x 10 box proxy `frame` (display envelope, inside the rotor's bounding box, clear of both parts, used by no analysis) is the datum the shaftSpin joint turns against. It adds a third body to the solid count; no motor or bearing housing is modelled."
+  - "The spec's zero-gap bore fit is modelled as coincident cylinders (a seat), not as a bonded or press-fit contact; each analysis treats the bodies as the spec states (disc alone, shaft alone, rotor with a rigid disc)."
+  - "Mesh sizes (disc 5 mm, shaft 4 mm at level 1.0, ladder factors 1.0, 0.7, 0.5) and the modal mode count (10) are numerical settings chosen here, not stated by the spec."
+  - "The reduced rotor model treats the disc as a rigid disk from its mass properties (disc flexibility and gyroscopic stiffening as ROSS models them); the spec states no shear or rotary-inertia convention."

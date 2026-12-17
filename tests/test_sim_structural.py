@@ -289,3 +289,90 @@ def test_straightening_a_cut_face_node_moves_its_periodic_image():
     mesh = Mesh(order=2, nodes=np.vstack([bad, image]), ids=np.arange(1, 21), elements={"b": np.arange(1, 21).reshape(2, 10)})
     assert straighten_inverted(mesh, "b", periodic=(np.array([4]), np.array([14]), aff)) == 1
     assert np.allclose(mesh.nodes[4], [0.5, 0, 0]) and np.allclose(mesh.nodes[14], [5.5, 0, 0])
+
+
+def _disc_geom(tmp_path, monkeypatch, shape, drive):
+    """A shape spun about z on a joint with the given drive, clamped on its r = 5 mm bore."""
+    from build123d import export_step
+
+    from opencad.assembly.domains import face_table
+    from opencad.geomcheck.brep import read_step
+
+    step = tmp_path / "disc.step"
+    export_step(shape, str(step))
+    bore = next(r for r in face_table(read_step(step)) if r["type"] == "cylinder" and abs(r["radius"] - 5.0) < 1e-6)
+    rows = [{"label": "bore", "id": bore["id"], "centroid": bore["centroid"], "area": bore["area"]}]
+    joint = SimpleNamespace(name="spin", rotates=True, drive=drive)
+    monkeypatch.setattr(calculix, "_spin", lambda g, b: (joint, np.zeros(3), np.array([0.0, 0.0, 1.0])))
+
+    def work_dir(name):
+        (tmp_path / "sim" / name).mkdir(parents=True, exist_ok=True)
+        return tmp_path / "sim" / name
+
+    return SimpleNamespace(step=lambda b: step, boundaries=lambda b: {"faces": rows}, work_dir=work_dir,
+                           previous_dir=lambda name: tmp_path / "sim.prev" / name,
+                           contract=SimpleNamespace(boundaries=[SimpleNamespace(name="bore", role="fixed", body="disc")]))
+
+
+@pytest.mark.skipif(not calculix.available(), reason="ccx not installed")
+def test_each_static_observable_is_solved_at_its_own_case_speed(tmp_path, monkeypatch):
+    """axjet-v3: the drive's reference speed (44,000 rpm) was applied to the overspeed case (48,400 rpm). Linear centrifugal
+    displacement scales with the square of the speed, so the two cases must differ by (33/30)^2."""
+    from build123d import Box, Cylinder, Pos, Rot
+
+    wheel = Cylinder(20, 4) - Cylinder(5, 4)
+    for k in range(6):
+        wheel += Rot(0, 0, 60 * k + 30) * Pos(27, 0, 0) * Box(16, 2, 4)
+    geom = _disc_geom(tmp_path, monkeypatch, wheel, SimpleNamespace(speed=30000.0, case_value="speedRpm"))
+    cases = {"design": SimpleNamespace(values={"speedRpm": 30000.0}), "overspeed": SimpleNamespace(values={"speedRpm": 33000.0})}
+    inputs = {f"disc.{k}": SimpleNamespace(value=v) for k, v in (("density", RHO), ("youngsModulus", E), ("poissonRatio", NU))}
+    obs = [SimpleNamespace(id=f"{q}_{c}", quantity=q, unit=u, case=c, location=None)
+           for c in ("design", "overspeed") for q, u in (("tip_radial_displacement", "mm"), ("max_von_mises", "MPa"))]
+    sim = SimpleNamespace(id="spin", physics="structural_static", bodies=["disc"], cases=["design", "overspeed"], inputs=inputs,
+                          settings={"mesh_size_mm": 1.5, "cyclic_sectors": 6}, levels=lambda: [SimpleNamespace(factor=1.0)])
+    r = calculix.structural_static(sim, obs, geom, cases)
+    assert r["status"] == "ok", r
+    v = {k: o["value"] for k, o in r["observables"].items()}
+    for q in ("tip_radial_displacement", "max_von_mises"):
+        assert v[f"{q}_overspeed"] / v[f"{q}_design"] == pytest.approx(1.21, rel=1e-6), q
+    assert [s["rpm"] for s in r["runs"][0]["solves"]] == [30000.0, 33000.0]
+    assert all(s["stress"]["peak"]["von_mises_Pa"] > 0 for s in r["runs"][0]["solves"])
+
+
+@pytest.mark.skipif(not calculix.available(), reason="ccx not installed")
+@pytest.mark.parametrize("sectors", [0, 8])
+def test_a_bore_free_to_grow_matches_the_rotating_annular_disc(tmp_path, monkeypatch, sectors):
+    """Thin annulus a = 5, b = 20 mm, held only tangentially and axially on its bore: plane-stress rim growth
+    u(b) = b/E (3+v)/4 rho w^2 (a^2 + (1-v)/(3+v) b^2) and bore hoop stress (3+v)/4 rho w^2 (b^2 + (1-v)/(3+v) a^2)
+    (Timoshenko and Goodier, Theory of Elasticity, section 32)."""
+    from build123d import Cylinder
+
+    a, b, rpm = 5e-3, 20e-3, 30000.0
+    geom = _disc_geom(tmp_path, monkeypatch, Cylinder(20, 1) - Cylinder(5, 1), SimpleNamespace(speed=rpm, case_value=None))
+    inputs = {f"disc.{k}": SimpleNamespace(value=v) for k, v in (("density", RHO), ("youngsModulus", E), ("poissonRatio", NU))}
+    obs = [SimpleNamespace(id=q, quantity=q, unit=u, case=None, location=None)
+           for q, u in (("tip_radial_displacement", "mm"), ("max_von_mises", "Pa"))]
+    obs.append(SimpleNamespace(id="bore", quantity="displacement", unit="mm", case=None, location=[0.0, 5.0, 0.0]))
+    settings = {"mesh_size_mm": 0.6, "fixed_frame": "cylindrical", "fixed_dofs": [2, 3], **({"cyclic_sectors": sectors} if sectors else {})}
+    sim = SimpleNamespace(id=f"annulus-{sectors}", physics="structural_static", bodies=["disc"], cases=[], inputs=inputs,
+                          settings=settings, levels=lambda: [SimpleNamespace(factor=1.0)])
+    r = calculix.structural_static(sim, obs, geom, {})
+    assert r["status"] == "ok", r
+    w2 = (rpm * 2 * math.pi / 60) ** 2
+    k = (3 + NU) / 4 * RHO * w2
+    growth = b / E * k * (a * a + (1 - NU) / (3 + NU) * b * b) * 1e3
+    hoop = k * (b * b + (1 - NU) / (3 + NU) * a * a)
+    assert r["observables"]["tip_radial_displacement"]["value"] == pytest.approx(growth, rel=0.02)
+    assert r["observables"]["max_von_mises"]["value"] == pytest.approx(hoop, rel=0.05)
+    # the held bore nodes print in their cylindrical frame unless the deck asks for global output; every node must parse
+    assert r["observables"]["bore"]["value"] == pytest.approx(a * hoop / E * 1e3, rel=0.03)
+    work = tmp_path / "sim" / f"annulus-{sectors}" / "level-1"
+    assert len(next(iter(calculix.parse_dat(work / "job.dat", "displacements").values()))) == r["runs"][0]["mesh"]["nodes"]
+
+
+def test_parse_dat_keeps_nodes_printed_in_a_local_system(tmp_path):
+    dat = tmp_path / "job.dat"
+    dat.write_text(" displacements (vx,vy,vz) for set NALL and time  0.1000000E+01\n\n"
+                   "         1  2.1E-05 -4.3E-09 -1.6E-07\n         3  7.3E-06  0.0E+00  0.0E+00 L\n         4  2.0E-05  1.0E-06  0.0E+00\n")
+    block = next(iter(calculix.parse_dat(dat, "displacements").values()))
+    assert sorted(block) == [1, 3, 4] and block[3][0] == pytest.approx(7.3e-6)

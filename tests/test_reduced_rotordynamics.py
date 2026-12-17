@@ -291,3 +291,74 @@ def test_solver_exception_failed(monkeypatch):
     monkeypatch.setattr(rd, "build_rotor", crash)
     result = rd.run(simulation(elements=4), observables(), geometry({"shaft": cylinder(5, 1000)}), CASES)
     assert result["status"] == "failed" and "deliberate solver error" in result["error"]
+
+
+def overhung_case(points=13):
+    """A 10 mm shaft on bearings at 0 and 250 mm with a 120 x 20 mm disc overhung at 350 mm: a strongly gyroscopic rotor."""
+    width = 20.
+    sim = simulation(length=250., discs=["disk"], stiffness=1e7, damping=50., speed_max=60000., max_operating=30000.,
+                     elements=10, modes=4, points=points)
+    shapes = {"shaft": cylinder(10, 360), "disk": cylinder(60, width, 350 - width/2)}
+    return sim, geometry(shapes)
+
+
+def test_whirl_direction_matches_ross():
+    rs = rd._ross()
+    sim, geom = overhung_case()
+    values = {k: v.value for k, v in sim.inputs.items()}
+    disk = rd.measure_disk(geom.shape("disk"), "disk", np.zeros(3), np.array([0., 0., 1.]))
+    sections = rd.measure_sections(geom.shape("shaft"), np.zeros(3), np.array([0., 0., 1.]), [0., 250., disk.axial_m*1e3], elements=10)
+    rotor = rd.build_rotor(rs, "shaft", sections, [disk], json.loads(sim.settings["bearings"]), values)
+    spec = rd.Spectrum(rotor, 4)
+    rpm = 20000.
+    frequency, _, whirl = spec.full(rpm)
+    modal = rotor.run_modal(speed=rpm*math.pi/30, num_modes=16, sparse=False)
+    lateral = [(f, w) for f, w in zip(modal.wd/(2*math.pi), modal.whirl_direction()) if w in ("Forward", "Backward")]
+    for f, w in zip(frequency[:4], whirl[:4]):
+        ross_f, ross_w = min(lateral, key=lambda fw: abs(fw[0] - f))
+        assert ross_f == pytest.approx(f, rel=1e-4)
+        assert w == (1 if ross_w == "Forward" else -1)
+
+
+def test_forward_family_stiffens_and_its_critical_is_tracked():
+    sim, geom = overhung_case()
+    obs = [ObservableSpec.model_validate(d) for d in [
+        {"id": "fwd1", "quantity": "forward_critical_speed_1", "unit": "rpm"},
+        {"id": "bwd1", "quantity": "backward_critical_speed_1", "unit": "rpm"},
+        {"id": "fwdNat", "quantity": "forward_natural_frequency_2", "unit": "Hz", "case": "running"},
+        {"id": "bwdNat", "quantity": "backward_natural_frequency_2", "unit": "Hz", "case": "running"},
+        {"id": "campbell", "quantity": "campbell", "unit": "Hz"}]]
+    cases = {"running": OperatingCase.model_validate({"id": "running", "values": {"speedRpm": 30000.}})}
+    result = successful(sim, geom, obs, cases)
+    series = result["series"]["campbell"]
+    forward, backward = np.array(series["forward"]["mode_2"]), np.array(series["backward"]["mode_2"])
+    assert (np.diff(forward) > 0).all() and (np.diff(backward) < 0).all()  # gyroscopic stiffening and softening of the disc mode
+    o = result["observables"]
+    assert o["fwdNat"]["value"] > o["bwdNat"]["value"]
+    assert o["fwd1"]["value"] == result["critical_speeds_forward"][0]["rpm"]
+    assert o["bwd1"]["value"] == result["critical_speeds_backward"][0]["rpm"]
+    assert all(v in (-1, 0, 1) for mode in series["whirl"].values() for v in mode)
+
+
+def test_unbalance_response_matches_the_jeffcott_rotor():
+    """Massless shaft, 1 kg midspan disc, no damping: below resonance the disc orbit is e r^2 / (1 - r^2), r = Omega/omega_n."""
+    m, r = 1., .05
+    width = m / (7800*math.pi*r*r)
+    k = 48*210e9*(math.pi*.01**4/64)
+    critical = math.sqrt(k/m)*30/math.pi
+    sim = simulation(discs=["disk"], rho=0., elements=10, max_operating=critical/2, speed_max=critical, points=21)
+    e = 1e-5
+    sim.settings["unbalance"] = json.dumps([{"body": "disk", "kg_m": m*e}])
+    geom = geometry({"shaft": cylinder(5., 1000.), "disk": cylinder(r*1000, width*1000, 500-width*500)})
+    obs = [ObservableSpec.model_validate({"id": "orbit", "quantity": "max_unbalance_displacement", "unit": "mm"}),
+           ObservableSpec.model_validate({"id": "load", "quantity": "max_bearing_force", "unit": "N"})]
+    result = successful(sim, geom, obs)
+    assert result["observables"]["orbit"]["value"] == pytest.approx(e*.25/.75*1e3, rel=.01)
+    # each rigid bearing carries half the shaft spring force k x
+    assert result["observables"]["load"]["value"] == pytest.approx(k*e*.25/.75/2, rel=.02)
+    assert result["unbalance_response"]["at"]["max_unbalance_displacement"]["rpm"] == pytest.approx(critical/2)
+
+    sim.settings.pop("unbalance")
+    sim.settings["balance_grade_mm_s"] = 2.5
+    graded = successful(sim, geom, obs)["unbalance_response"]
+    assert graded["unbalance_kg_m"]["disk"] == pytest.approx(m * 2.5e-3 / (critical/2*math.pi/30), rel=.001)

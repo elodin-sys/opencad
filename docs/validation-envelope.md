@@ -1,6 +1,6 @@
 # Validation envelope
 
-Generated 2026-12-12T10:58:22Z by `python -m opencad.truth report`. Modelling backend: `build123d`. Every verdict below is a CAD-reconstruction verdict: agreement between the exported geometry and the pinned truth, by truth class. Nothing here is physical or engineering validation, and downstream targets (flow, distortion) are recorded, not scored.
+Generated 2026-12-17T04:59:22Z by `python -m opencad.truth report`. Modelling backend: `build123d`. Every verdict below is a CAD-reconstruction verdict: agreement between the exported geometry and the pinned truth, by truth class. Nothing here is physical or engineering validation, and downstream targets (flow, distortion) are recorded, not scored.
 
 ## Truth classes
 
@@ -19,6 +19,7 @@ Generated 2026-12-12T10:58:22Z by `python -m opencad.truth report`. Modelling ba
 | compound-train | C | validation | spec-only | build123d | 6 | 6 | 6 | PASS | 14/14 | - |
 | crank-slider | C | validation | spec-only | build123d | 6 | 6 | 6 | PASS | 9/9 | - |
 | disc-brake | B | validation | construction-steps | build123d | 2 | 2 | 0 | FAIL | 11/11 | - |
+| disc-shaft-rotor | C | validation | spec-only | build123d | 1 | 1 | 0 | FAIL | 6/7 | solid_count |
 | enclosure-base | B | validation | spec-and-views | freecad | 44 | 40 | 40 | PASS | 24/24 | - |
 | fan-01 | A | validation | supplied-cad | build123d | 3 | 3 | 0 | FAIL | 2/2 | - |
 | fda-pump | A | validation | supplied-cad | build123d | 5 | 5 | 0 | INCOMPLETE | 2/2 | - |
@@ -180,6 +181,24 @@ Pipeline gates: {'ok': True, 'summary': '13 pass, 0 fail, 1 n/a', 'failed': []}.
 Downstream targets (not scored by CAD): fade_margin_K = 600.0 K (braking power starts to fade above 600 K (text))
 
 Attempts: 2026-09-25T08:18 reached scored, scorecard FAIL; 2026-09-25T11:13 reached scored, scorecard FAIL
+
+### disc-shaft-rotor — spec-only
+
+Disc and shaft rotor: free-bore rotating disc, clamped shaft modes and the Jeffcott critical speed against closed-form solutions. Source: Analytic references (scripts/derive_disc_shaft_rotor_truth.py); Timoshenko and Goodier, Theory of Elasticity, 3rd ed., section 32; Blevins, Formulas for Natural Frequency and Mode Shape, table 8-1 (accessed 2026-12-16, spec v1).
+
+| check | kind | required | verdict | measured | expected / band |
+|---|---|---|---|---|---|
+| bbox_size | bbox_size | yes | PASS | [280.0, 280.0, 800.0] | [280.0, 280.0, 800.0] |
+| solid_count | solid_count | yes | FAIL | 3 | 2 |
+| shaft | solid | yes | PASS | {"volume": 251327.41228718346, "bbox_min": [-10.0, -10.0, 0.0], "bbox_max": [10.0, 10.0, 800.0], "center_of_mass": [-... |  |
+| disc | solid | yes | PASS | {"volume": 612610.5674500095, "bbox_min": [-140.0, -140.0, 395.0], "bbox_max": [140.0, 140.0, 405.0], "center_of_mass... |  |
+| shaft_body | cylinder | yes | PASS | {"center": [0.0, 0.0, 400.0], "direction": [0.0, 0.0, 1.0], "radius": 10.0, "length": 800.0, "kind": "pin"} | {"point": [0.0, 0.0, 200.0], "direction": [0.0, 0.0, 1.0], "radius": 10.0, "kind": "pin"} |
+| disc_rim | cylinder | yes | PASS | {"center": [0.0, 0.0, 400.0], "direction": [0.0, 0.0, 1.0], "radius": 140.0, "length": 10.0, "kind": "pin"} | {"point": [0.0, 0.0, 400.0], "direction": [0.0, 0.0, 1.0], "radius": 140.0, "kind": "pin"} |
+| disc_on_shaft | clearance | yes | PASS | {"gap": 0.0, "interference_volume": 0.0} | {"min_gap": 0.0, "max_gap": 0.05} |
+
+Pipeline gates: {'ok': False, 'summary': '10 pass, 2 fail, 3 n/a', 'failed': ['refinement', 'boundaries_complete']}. STEP sha256 `e2760fc864d1a51c`; manifest `9f5420362b37f43a`.
+
+Attempts: 2026-12-17T03:54 reached scored, scorecard FAIL
 
 ### enclosure-base — spec-and-views
 
@@ -1088,6 +1107,13 @@ Latest scorecard per machine case. `unresolved` predictions are not supported by
 | disc-brake | producedHeat | produced_heat | panicBrake | development | calculix | 6.75e+04 | 6.75e+04 | +0.0 % | - | - | PASS |
 | disc-brake | dissipatedHeat | dissipated_heat | panicBrake | development | calculix | 981.9 | 590 | +66.4 % | 4.355 | - | FAIL |
 | disc-brake | hotspotRadius | hotspot_radius | panicBrake | development | calculix | 113.5 | 132 | -14.0 % | 4.508 | - | FAIL |
+| disc-shaft-rotor | rimGrowth | tip_radial_displacement | spinTest | development | calculix | 0.02103 | 0.02103 | -0.0 % | - | yes | PASS |
+| disc-shaft-rotor | boreGrowth | displacement | spinTest | development | calculix | 0.006747 | 0.006923 | -2.5 % | - | yes | FAIL |
+| disc-shaft-rotor | boreHoopStress | max_von_mises | spinTest | development | calculix | 146.5 | 138.5 | +5.8 % | - | no | unresolved |
+| disc-shaft-rotor | shaftMode1 | natural_frequency_1 | - | development | calculix | 140.7 | 140.9 | -0.1 % | - | yes | PASS |
+| disc-shaft-rotor | shaftMode2 | natural_frequency_3 | - | development | calculix | 386.4 | 388.3 | -0.5 % | - | yes | PASS |
+| disc-shaft-rotor | firstCritical | first_critical_speed | - | development | reduced:rotordynamics | 1529 | 1530 | -0.1 % | - | - | PASS |
+| disc-shaft-rotor | forwardCritical | forward_critical_speed_1 | - | development | reduced:rotordynamics | 1530 | 1530 | -0.1 % | - | - | PASS |
 | fan-01 | dpts_q1403 | pressure_rise_total_to_static | q1403 | development | openfoam | 94.67 | 126.5 | -25.1 % | 5.053 | no | unresolved |
 | fan-01 | dpts_q1804 | pressure_rise_total_to_static | q1804 | held_out | openfoam | 84.11 | 63.95 | +31.5 % | 2.655 | - | FAIL |
 | fan-01 | dpts_q0994 | pressure_rise_total_to_static | q0994 | held_out | openfoam | 116 | 134.7 | -13.9 % | 6.663 | - | FAIL |
@@ -1171,12 +1197,17 @@ What a machine without truth data can quote for a prediction (`docs/validation-e
 
 | solver | quantity | points (dev / held-out) | machines | bias | spread | max abs error | max z | pass / fail / unresolved | mesh-resolved |
 |---|---|---|---|---|---|---|---|---|---|
+| calculix | displacement | 1 (1 / 0) | disc-shaft-rotor | -2.5 % | - | 2.5 % | - | 0 / 1 / 0 | 1 of 1 |
 | calculix | dissipated_heat | 1 (1 / 0) | disc-brake | +66.4 % | - | 66.4 % | 4.355 | 0 / 1 / 0 | 0 of 1 (1 without a ladder) |
 | calculix | hotspot_radius | 1 (1 / 0) | disc-brake | -14.0 % | - | 14.0 % | 4.508 | 0 / 1 / 0 | 0 of 1 (1 without a ladder) |
 | calculix | line_max_temperature | 1 (1 / 0) | disc-brake | +4.8 % | - | 4.8 % | 3.036 | 0 / 1 / 0 | 0 of 1 (1 without a ladder) |
 | calculix | max_temperature | 1 (1 / 0) | disc-brake | -1.3 % | - | 1.3 % | 0.8615 | 1 / 0 / 0 | 0 of 1 (1 without a ladder) |
+| calculix | max_von_mises | 1 (1 / 0) | disc-shaft-rotor | +5.8 % | - | 5.8 % | - | 0 / 0 / 1 | 0 of 1 |
+| calculix | natural_frequency_1 | 1 (1 / 0) | disc-shaft-rotor | -0.1 % | - | 0.1 % | - | 1 / 0 / 0 | 1 of 1 |
+| calculix | natural_frequency_3 | 1 (1 / 0) | disc-shaft-rotor | -0.5 % | - | 0.5 % | - | 1 / 0 / 0 | 1 of 1 |
 | calculix | produced_heat | 1 (1 / 0) | disc-brake | +0.0 % | - | 0.0 % | - | 1 / 0 / 0 | 0 of 1 (1 without a ladder) |
 | calculix | time_of_max_temperature | 1 (1 / 0) | disc-brake | -6.7 % | - | 6.7 % | 0.8 | 1 / 0 / 0 | 0 of 1 (1 without a ladder) |
+| calculix | tip_radial_displacement | 1 (1 / 0) | disc-shaft-rotor | -0.0 % | - | 0.0 % | - | 1 / 0 / 0 | 1 of 1 |
 | evaluator | joint_range | 3 (3 / 0) | crank-slider, four-bar, rack-pinion | -0.0 % | 0.0 % | 0.0 % | - | 3 / 0 / 0 | 0 of 3 (3 without a ladder) |
 | evaluator | joint_value | 4 (4 / 0) | compound-train, crank-slider, four-bar, planetary-set | +0.0 % | 0.0 % | 0.0 % | - | 4 / 0 / 0 | 0 of 4 (4 without a ladder) |
 | evaluator | point_x | 1 (1 / 0) | four-bar | - | - | - | - | 1 / 0 / 0 | 0 of 1 (1 without a ladder) |
@@ -1190,6 +1221,8 @@ What a machine without truth data can quote for a prediction (`docs/validation-e
 | reduced:reynolds_film | min_film_angle | 6 (1 / 5) | nottingham-bearing | +100.6 % | 111.3 % | 334.3 % | 6.312 | 2 / 4 / 0 | 0 of 6 (6 without a ladder) |
 | reduced:reynolds_film | min_film_thickness | 6 (1 / 5) | nottingham-bearing | +57.8 % | 12.7 % | 78.1 % | 8.603 | 0 / 6 / 0 | 0 of 6 (6 without a ladder) |
 | reduced:reynolds_film | pressure | 6 (3 / 3) | nottingham-bearing | +7.6 % | 7.2 % | 23.4 % | 5.439 | 2 / 4 / 0 | 0 of 6 (6 without a ladder) |
+| reduced:rotordynamics | first_critical_speed | 1 (1 / 0) | disc-shaft-rotor | -0.1 % | - | 0.1 % | - | 1 / 0 / 0 | 0 of 1 (1 without a ladder) |
+| reduced:rotordynamics | forward_critical_speed_1 | 1 (1 / 0) | disc-shaft-rotor | -0.1 % | - | 0.1 % | - | 1 / 0 / 0 | 0 of 1 (1 without a ladder) |
 | su2 | exit_flow_angle | 4 (2 / 2) | spleen-c1 | +1.1 % | 0.7 % | 1.7 % | 3.891 | 1 / 3 / 0 | 4 of 4 |
 | su2 | heat_transfer_coefficient | 2 (1 / 1) | ls-89 | - | - | - | 33.32 | 0 / 0 / 2 | 0 of 2 |
 | su2 | isentropic_efficiency | 3 (2 / 1) | rotor-37, stage-35 | -1.4 % | 0.7 % | 2.0 % | 2.653 | 2 / 1 / 0 | 3 of 3 |
@@ -1216,44 +1249,45 @@ Hosted runs only; score-only re-judgements are excluded. `first` is the first ho
 
 | case | arm | hosted runs | first PASS | final PASS | pipeline retries | mean s/run | worker s | worker cmds | engine calls | tool failures | blockout iters | worker s by role | backends | over-budget turns | evaluator s |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| bearing-housing | spec-and-views | 48 | yes | yes | 8 | 1209 | 153 | 8 | 4 | 0 | - | model 153 | cursor | 0 | 42 |
-| chiral-keyplate | text-only | 4 | yes | yes | 0 | 986 | 322 | 20 | 10 | 0 | 1 | blockout 185, model 137 | cursor | 0 | 29 |
-| compound-train | spec-only | 6 | yes | yes | 0 | 2252 | 0 | 0 | 0 | 0 | - | asm-draft 504, assemble 361 | cursor | 0 | 132 |
-| crank-slider | spec-only | 6 | yes | yes | 0 | 1697 | 0 | 0 | 0 | 0 | - | asm-draft 584, assemble 218 | cursor | 0 | 53 |
-| disc-brake | construction-steps | 2 | no | no | 0 | 1846 | 0 | 0 | 0 | 0 | - | asm-draft 1470, assemble 127 | cursor | 0 | 2952 |
-| enclosure-base | spec-and-views | 44 | yes | yes | 6 | 983 | 259 | 13 | 10 | 0 | - | correction 126, model 133 | cursor | 0 | 131 |
-| fan-01 | supplied-cad | 3 | no | no | 0 | 20169 | 0 | 0 | 0 | 0 | - | asm-draft 3539, assemble 3436 | cursor | 1 | 63648 |
-| fda-pump | supplied-cad | 5 | no | no | 0 | 4054 | 0 | 0 | 0 | 0 | - | asm-draft 1447, assemble 2150 | cursor | 1 | 60045 |
-| four-bar | spec-only | 6 | yes | yes | 0 | 1756 | 0 | 0 | 0 | 0 | - | asm-draft 678, assemble 309 | cursor | 0 | 66 |
-| fusion-01184-recon | renders-and-sheet | 4 | yes | yes | 1 | 1212 | 408 | 24 | 18 | 0 | 1 | blockout 194, model 214 | cursor | 0 | 41 |
-| fusion-12944-recon | renders-and-sheet | 5 | yes | no | 2 | 1991 | 2298 | 59 | 20 | 0 | 1 | blockout 272, correction 1483, model 998 | cursor | 1 | 416 |
-| fusion-13786-recon | renders-and-sheet | 4 | yes | yes | 2 | 975 | 544 | 16 | 16 | 0 | 1 | blockout 133, model 411 | cursor | 0 | 57 |
-| fusion-15317-recon | renders-and-sheet | 4 | yes | yes | 1 | 2876 | 876 | 26 | 15 | 0 | 1 | blockout 195, correction 134, model 547 | cursor | 0 | 110 |
-| fusion-16418-recon | renders-and-sheet | 4 | yes | yes | 3 | 2650 | 845 | 25 | 17 | 0 | 1 | blockout 236, correction 161, model 448 | cursor | 0 | 64 |
-| gear-pair | spec-only | 5 | yes | yes | 0 | 1170 | 863 | 16 | 16 | 0 | 1 | blockout 231, model 632 | cursor | 0 | 239 |
-| gear-train | spec-only | 7 | yes | yes | 0 | 2824 | 0 | 0 | 0 | 0 | - | asm-draft 600, assemble 219 | cursor | 0 | 71 |
-| ls-89 | supplied-cad | 4 | no | no | 0 | 2114 | 0 | 0 | 0 | 0 | - | asm-draft 796, assemble 630, correction 1424 | codex, cursor | 1 | 7936 |
-| nasa-atb-axisymmetric-bump | text-and-points | 4 | yes | yes | 0 | 1324 | 526 | 18 | 10 | 0 | 1 | blockout 234, model 292 | cursor | 0 | 34 |
-| nasa-backstep-driver-seegmiller | text-only | 6 | yes | yes | 0 | 1049 | 312 | 10 | 11 | 0 | 1 | blockout 226, model 86 | cursor | 0 | 25 |
-| nist-am-test-artifact | drawing-renders-sheet | 4 | yes | yes | 3 | 6484 | 868 | 15 | 11 | 0 | 1 | blockout 182, correction 382, model 304 | cursor | 0 | 58 |
-| nist-amb2022-01-bridge | drawing-only | 5 | no | yes | 1 | 637 | 446 | 15 | 11 | 0 | 1 | blockout 185, model 261 | cursor | 0 | 26 |
-| nist-amb2022-01-bridge | mesh-input | 4 | yes | yes | 0 | 1425 | 394 | 13 | 11 | 0 | 1 | blockout 172, model 222 | cursor | 0 | 27 |
-| nottingham-bearing | paper-text | 1 | no | no | 0 | 45 | 0 | 0 | 0 | 0 | - | asm-draft 605, assemble 891 | cursor | 0 | 100 |
-| peristaltic-pump | published-parts | 2 | no | no | 0 | 1574 | 0 | 0 | 0 | 0 | - | asm-draft 1484, assemble 1143, correction 1491 | codex, cursor | 0 | 820 |
-| planetary-set | spec-only | 6 | yes | yes | 0 | 2657 | 0 | 0 | 0 | 0 | - | asm-draft 892, assemble 229 | cursor | 0 | 183 |
-| prusa-mini-extruder-front | renders-and-sheet | 21 | no | yes | 18 | 6094 | 902 | 74 | 20 | 0 | 1 | blockout 520, correction 42324, integrate 1364, model 1952, module 9298, partition 1381, retry 627 | codex, cursor | 8 | 1026 |
-| prusa-mini-extruder-front-ecr1 | ecr1 | 0 | no | no | 0 | - | 902 | 74 | 20 | 0 | 1 | blockout 520, correction 42324, integrate 1364, model 1952, module 9298, partition 1381, retry 627 | codex, cursor | 8 | 1026 |
-| rack-pinion | spec-only | 6 | yes | yes | 0 | 1931 | 0 | 0 | 0 | 0 | - | asm-draft 646, assemble 161 | cursor | 0 | 60 |
-| rotor-37 | supplied-cad | 3 | no | no | 0 | 49114 | 0 | 0 | 0 | 0 | - | asm-draft 2062, assemble 1790 | codex, cursor | 0 | 146490 |
-| rpi5-enclosure | requirements | 5 | no | yes | 0 | 858 | 505 | 13 | 21 | 0 | 1 | blockout 195, ecr 428, model 310 | cursor | 0 | 125 |
-| rpi5-enclosure-ecr1 | ecr1 | 5 | no | yes | 0 | 274 | 505 | 13 | 21 | 0 | 1 | blockout 195, ecr 428, model 310 | cursor | 0 | 125 |
-| rpi5-enclosure-ecr2 | ecr2 | 4 | no | yes | 0 | 623 | 505 | 13 | 21 | 0 | 1 | blockout 195, ecr 428, model 310 | cursor | 0 | 125 |
-| rpi5-enclosure-ecr3 | ecr3 | 5 | yes | yes | 0 | 1068 | 505 | 13 | 21 | 0 | 1 | blockout 195, ecr 428, model 310 | cursor | 0 | 125 |
-| spleen-c1 | supplied-cad | 0 | no | no | 0 | - | 0 | 0 | 0 | 0 | - | assemble 177 | cursor | 0 | 4564 |
-| spleen-c1-blade | table-and-notes | 5 | no | yes | 0 | 1741 | 546 | 11 | 10 | 0 | 1 | blockout 312, model 234 | cursor | 0 | 101 |
-| stage-35 | supplied-cad | 3 | no | no | 0 | 17127 | 0 | 0 | 0 | 0 | - | asm-draft 1403, assemble 3290, correction 338 | codex, cursor | 0 | 74244 |
-| voron-sb-duct | renders-sections-sheet | 16 | no | yes | 15 | 10776 | 939 | 16 | 14 | 0 | 1 | blockout 213, correction 34995, integrate 419, model 1351, module 6151, partition 350 | cursor | 16 | 1498 |
-| voron-sb-duct-ecr1 | ecr1 | 0 | no | no | 0 | - | 939 | 16 | 14 | 0 | 1 | blockout 213, correction 34995, integrate 419, model 1351, module 6151, partition 350 | cursor | 16 | 1498 |
+| bearing-housing | spec-and-views | 48 | yes | yes | 8 | 1209 | 0 | 0 | 0 | 0 | - | - | - | 0 | 0 |
+| chiral-keyplate | text-only | 4 | yes | yes | 0 | 986 | 0 | 0 | 0 | 0 | - | - | - | 0 | 0 |
+| compound-train | spec-only | 6 | yes | yes | 0 | 2252 | 0 | 0 | 0 | 0 | - | - | - | 0 | 0 |
+| crank-slider | spec-only | 6 | yes | yes | 0 | 1697 | 0 | 0 | 0 | 0 | - | - | - | 0 | 0 |
+| disc-brake | construction-steps | 2 | no | no | 0 | 1846 | 0 | 0 | 0 | 0 | - | - | - | 0 | 0 |
+| disc-shaft-rotor | spec-only | 1 | no | no | 0 | 871 | 0 | 0 | 0 | 0 | - | asm-draft 225, assemble 55 | cursor | 0 | 500 |
+| enclosure-base | spec-and-views | 44 | yes | yes | 6 | 983 | 0 | 0 | 0 | 0 | - | - | - | 0 | 0 |
+| fan-01 | supplied-cad | 3 | no | no | 0 | 20169 | 0 | 0 | 0 | 0 | - | - | - | 0 | 0 |
+| fda-pump | supplied-cad | 5 | no | no | 0 | 4054 | 0 | 0 | 0 | 0 | - | - | - | 0 | 0 |
+| four-bar | spec-only | 6 | yes | yes | 0 | 1756 | 0 | 0 | 0 | 0 | - | - | - | 0 | 0 |
+| fusion-01184-recon | renders-and-sheet | 4 | yes | yes | 1 | 1212 | 0 | 0 | 0 | 0 | - | - | - | 0 | 0 |
+| fusion-12944-recon | renders-and-sheet | 5 | yes | no | 2 | 1991 | 0 | 0 | 0 | 0 | - | - | - | 0 | 0 |
+| fusion-13786-recon | renders-and-sheet | 4 | yes | yes | 2 | 975 | 0 | 0 | 0 | 0 | - | - | - | 0 | 0 |
+| fusion-15317-recon | renders-and-sheet | 4 | yes | yes | 1 | 2876 | 0 | 0 | 0 | 0 | - | - | - | 0 | 0 |
+| fusion-16418-recon | renders-and-sheet | 4 | yes | yes | 3 | 2650 | 0 | 0 | 0 | 0 | - | - | - | 0 | 0 |
+| gear-pair | spec-only | 5 | yes | yes | 0 | 1170 | 0 | 0 | 0 | 0 | - | - | - | 0 | 0 |
+| gear-train | spec-only | 7 | yes | yes | 0 | 2824 | 0 | 0 | 0 | 0 | - | - | - | 0 | 0 |
+| ls-89 | supplied-cad | 4 | no | no | 0 | 2114 | 0 | 0 | 0 | 0 | - | - | - | 0 | 0 |
+| nasa-atb-axisymmetric-bump | text-and-points | 4 | yes | yes | 0 | 1324 | 0 | 0 | 0 | 0 | - | - | - | 0 | 0 |
+| nasa-backstep-driver-seegmiller | text-only | 6 | yes | yes | 0 | 1049 | 0 | 0 | 0 | 0 | - | - | - | 0 | 0 |
+| nist-am-test-artifact | drawing-renders-sheet | 4 | yes | yes | 3 | 6484 | 0 | 0 | 0 | 0 | - | - | - | 0 | 0 |
+| nist-amb2022-01-bridge | drawing-only | 5 | no | yes | 1 | 637 | 0 | 0 | 0 | 0 | - | - | - | 0 | 0 |
+| nist-amb2022-01-bridge | mesh-input | 4 | yes | yes | 0 | 1425 | 0 | 0 | 0 | 0 | - | - | - | 0 | 0 |
+| nottingham-bearing | paper-text | 1 | no | no | 0 | 45 | 0 | 0 | 0 | 0 | - | - | - | 0 | 0 |
+| peristaltic-pump | published-parts | 2 | no | no | 0 | 1574 | 0 | 0 | 0 | 0 | - | - | - | 0 | 0 |
+| planetary-set | spec-only | 6 | yes | yes | 0 | 2657 | 0 | 0 | 0 | 0 | - | - | - | 0 | 0 |
+| prusa-mini-extruder-front | renders-and-sheet | 21 | no | yes | 18 | 6094 | 0 | 0 | 0 | 0 | - | - | - | 0 | 0 |
+| prusa-mini-extruder-front-ecr1 | ecr1 | 0 | no | no | 0 | - | 0 | 0 | 0 | 0 | - | - | - | 0 | 0 |
+| rack-pinion | spec-only | 6 | yes | yes | 0 | 1931 | 0 | 0 | 0 | 0 | - | - | - | 0 | 0 |
+| rotor-37 | supplied-cad | 3 | no | no | 0 | 49114 | 0 | 0 | 0 | 0 | - | - | - | 0 | 0 |
+| rpi5-enclosure | requirements | 5 | no | yes | 0 | 858 | 0 | 0 | 0 | 0 | - | - | - | 0 | 0 |
+| rpi5-enclosure-ecr1 | ecr1 | 5 | no | yes | 0 | 274 | 0 | 0 | 0 | 0 | - | - | - | 0 | 0 |
+| rpi5-enclosure-ecr2 | ecr2 | 4 | no | yes | 0 | 623 | 0 | 0 | 0 | 0 | - | - | - | 0 | 0 |
+| rpi5-enclosure-ecr3 | ecr3 | 5 | yes | yes | 0 | 1068 | 0 | 0 | 0 | 0 | - | - | - | 0 | 0 |
+| spleen-c1 | supplied-cad | 0 | no | no | 0 | - | 0 | 0 | 0 | 0 | - | - | - | 0 | 0 |
+| spleen-c1-blade | table-and-notes | 5 | no | yes | 0 | 1741 | 0 | 0 | 0 | 0 | - | - | - | 0 | 0 |
+| stage-35 | supplied-cad | 3 | no | no | 0 | 17127 | 0 | 0 | 0 | 0 | - | - | - | 0 | 0 |
+| voron-sb-duct | renders-sections-sheet | 16 | no | yes | 15 | 10776 | 0 | 0 | 0 | 0 | - | - | - | 0 | 0 |
+| voron-sb-duct-ecr1 | ecr1 | 0 | no | no | 0 | - | 0 | 0 | 0 | 0 | - | - | - | 0 | 0 |
 
 ## Calibration log
 
@@ -2084,3 +2118,5 @@ Hosted runs only; score-only re-judgements are excluded. `first` is the first ho
 - 2026-12-12 [fan-01] None. With attempt 1 (pressure rise resolved, torque divergent) and attempt 2 (torque resolved, pressure rise divergent), the q1403 ladder has not resolved both predictions in the two attempts the scratch plan allows (section 6: 'If that fails too, the held-out flows are not run; the result is reported as unresolved'). The held-out flows q1804 and q0994 are not run and no held-out value was produced or read. — Stop rule of the approved plan; truth sequestration of the held-out points is kept.
 - 2026-12-12 [fda-pump] None to the case, the contract or the scorer; pipeline-only surface fix (src/opencad/assembly/domains.py, src/opencad/sim/openfoam_cfmesh.py: weld skip on a closed surface, Allrun exit 4 when no attempt is Mesh OK under require_mesh_ok, cartesianMesh pinned to mesh_threads cores). — Phase D1 acceptance of the snappyHexMesh retirement plan: re-run of the frozen setup once on the corrected surface; the held-out points were not run or read before this run.
 - 2026-12-12 [babyjet-t1] Attempt 5's contract-only revision 1 re-applied per the owner's decision (A): designs/babyjet-t1/assembly.yaml = results/_spikes/amend/babyjet-t1-assembly-revision1.yaml (previous contract kept in designs/babyjet-t1/.amended/assembly-5): turbine-smoke-laminar mesher cfmesh, level_stationaryWalls 3, memory 64G / cap 96, mesh_processes, background_cells_max and the require_mesh_ok false override removed. annulus-mrf (OpenGrid) unchanged: harness geometry, key and remesh tiers 0 mismatches; the 12 sealed fingerprints of the exit_support_duct row (provenance hash of assembly.yaml) rebaselined in scratch/opengrid-regress/baseline.json (previous: baseline-pre-bjt1rev1.json). — Phase E of the snappyHexMesh retirement plan: no simulation may remain on the retired mesher.
+- 2026-12-16 [disc-shaft-rotor] Adapter fix, not tuning: structural_static prints *NODE PRINT with GLOBAL=YES, parse_dat drops a trailing 'L' flag instead of abandoning the block, and the reuse key changes for cylindrical-clamp levels only. Tests: a parse_dat unit test with a flagged row; the analytic annulus test now also checks bore growth and that every node parses. No reference, band, contract or ladder changed; the same contract is re-simulated and rescored. — Restore complete displacement output for a clamp the pipeline introduced on 16 December; the boreHoopStress corner singularity and the extra body are left as found.
+- 2026-12-16 [disc-shaft-rotor] None. Recorded as found. — The specification asks for the bore to be held axially; the drafted contract holds the whole bore face, which suppresses the bore's Poisson contraction (a plane-strain-like edge) and lowers bore growth relative to the free plane-stress closed form, and makes the bore edges singular for stress. A case that tests bore quantities needs a minimal rigid-body restraint in a new revision registered before its run; this case is not edited to pass.

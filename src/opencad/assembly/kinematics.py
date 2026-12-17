@@ -71,22 +71,57 @@ def _overlap(a: tuple[np.ndarray, np.ndarray], b: tuple[np.ndarray, np.ndarray],
     return bool(np.all(a[0] <= b[1] + margin) and np.all(b[0] <= a[1] + margin))
 
 
-def _eval_tasks(job: tuple[dict[str, str], list[tuple[int, str, str, list[float], list[float]]]]) -> list[tuple[int, str, str, float]]:
-    """Worker-process entry: read the bodies from BREP files (TopoDS shapes do not pickle) and compute common volumes."""
+def _eval_tasks(job: tuple[dict[str, str], list[tuple[int, str, str, list[float], list[float]]], float]) -> list[tuple[int, str, str, float]]:
+    """Worker-process entry: read the bodies from BREP files (TopoDS shapes do not pickle) and compute common volumes.
+    Pre-tessellates freeform/large bodies once per worker and mirrors `clearance()` by refining with localized B-rep
+    only when mesh overlap exceeds `interference_tol`."""
     from opencad.geomcheck import assembly as geo
     from opencad.geomcheck.gears import _read_brep
 
-    paths, tasks = job
+    paths, tasks, interference_tol = job
     shapes = {n: _read_brep(p) for n, p in paths.items()}
+    pair_route: dict[tuple[str, str], tuple[bool, float]] = {}
+    mesh_cache: dict[tuple[str, float], Any] = {}
     out = []
     for k, a, b, ma, mb in tasks:
-        va = moved(shapes[a], np.asarray(ma, float).reshape(4, 4))
-        vb = moved(shapes[b], np.asarray(mb, float).reshape(4, 4))
-        out.append((k, a, b, float(geo.common_volume(va, vb))))
+        key = (a, b) if a <= b else (b, a)
+        route = pair_route.get(key)
+        if route is None:
+            route = geo._mesh_route(shapes[a], shapes[b])
+            pair_route[key] = route
+        use_mesh, deflection = route
+        m_a = np.asarray(ma, float).reshape(4, 4)
+        m_b = np.asarray(mb, float).reshape(4, 4)
+        if use_mesh:
+            if (a, deflection) not in mesh_cache:
+                mesh_cache[(a, deflection)] = geo._mesh(shapes[a], deflection)
+            if (b, deflection) not in mesh_cache:
+                mesh_cache[(b, deflection)] = geo._mesh(shapes[b], deflection)
+            ta = mesh_cache[(a, deflection)].copy()
+            tb = mesh_cache[(b, deflection)].copy()
+            if not np.allclose(m_a, np.eye(4), atol=1e-12):
+                ta.apply_transform(m_a)
+            if not np.allclose(m_b, np.eye(4), atol=1e-12):
+                tb.apply_transform(m_b)
+            inter, mesh_common = geo._mesh_common(ta, tb)
+            if np.isfinite(inter) and (inter <= interference_tol or mesh_common is None):
+                out.append((k, a, b, float(inter)))
+                continue
+            va = moved(shapes[a], m_a)
+            vb = moved(shapes[b], m_b)
+            if np.isfinite(inter) and mesh_common is not None:
+                loc = geo._localized_common_volume(va, vb, mesh_common, deflection)
+                out.append((k, a, b, float(loc) if np.isfinite(loc) else float(inter)))
+                continue
+            out.append((k, a, b, float(geo._raw_common_volume(va, vb))))
+        else:
+            va = moved(shapes[a], m_a)
+            vb = moved(shapes[b], m_b)
+            out.append((k, a, b, float(geo._raw_common_volume(va, vb))))
     return out
 
 
-def interference(shapes: dict[str, Any], tasks: list[tuple[int, str, str, np.ndarray, np.ndarray]], workers: int | None = None) -> dict[tuple[int, str, str], float]:
+def interference(shapes: dict[str, Any], tasks: list[tuple[int, str, str, np.ndarray, np.ndarray]], workers: int | None = None, *, interference_tol: float = 1e-3) -> dict[tuple[int, str, str], float]:
     from opencad.geomcheck import assembly as geo
     from opencad.geomcheck.gears import _write_brep
 
@@ -105,7 +140,7 @@ def interference(shapes: dict[str, Any], tasks: list[tuple[int, str, str, np.nda
             _write_brep(shapes[n], Path(paths[n]))
         flat = [(k, a, b, ma.ravel().tolist(), mb.ravel().tolist()) for k, a, b, ma, mb in tasks]
         n = min(workers, len(flat))
-        jobs = [(paths, flat[i::n]) for i in range(n)]
+        jobs = [(paths, flat[i::n], float(interference_tol)) for i in range(n)]
         try:
             with ProcessPoolExecutor(max_workers=n, mp_context=pool_context()) as pool:
                 rows = [r for part in pool.map(_eval_tasks, jobs) for r in part]
@@ -134,7 +169,7 @@ def sweep(actx: AsmCtx, m: Any, placements: dict[str, np.ndarray], shapes: dict[
                 tasks.append((k, x, y, d[x], d[y]))
             else:
                 skipped += 1
-    vols = interference(shapes, tasks)
+    vols = interference(shapes, tasks, interference_tol=float(m.interference_tolerance))
     rows = []
     for k, (q, v) in enumerate(zip(qs, values)):
         inter = {f"{x}|{y}": vols.get((k, x, y), 0.0) for x, y in pairs}
@@ -360,8 +395,18 @@ def _gear_engagement(
     from opencad.geomcheck import assembly as geo
     from opencad.geomcheck.gears import _rotate
 
-    rest_inter = float(geo.common_volume(moving, fixed))
-    rest_gap = float(geo.min_distance(moving, fixed)) if rest_inter <= interference_tol else 0.0
+    use_mesh, deflection = geo._mesh_route(moving, fixed)
+    if use_mesh:
+        m_mov = geo._mesh(moving, deflection)
+        m_fix = geo._mesh(fixed, deflection)
+        rest_inter, _ = geo._mesh_common(m_mov, m_fix)
+        if not np.isfinite(rest_inter):
+            rest_inter = float(geo.common_volume(moving, fixed))
+        rest_gap = float(geo._mesh_distance(m_mov, m_fix, deflection)) if rest_inter <= interference_tol else 0.0
+    else:
+        m_mov = m_fix = None
+        rest_inter = float(geo.common_volume(moving, fixed))
+        rest_gap = float(geo.min_distance(moving, fixed)) if rest_inter <= interference_tol else 0.0
     if pitch_deg is not None and pitch_deg > 0:
         probes = [float(pitch_deg) * f for f in (0.5, 0.25, 0.75, 1.0)]
     else:
@@ -370,8 +415,17 @@ def _gear_engagement(
     for label, sign in (("positive", 1.0), ("negative", -1.0)):
         top_delta, top_deg = -math.inf, 0.0
         for deg in probes:
-            rot = _rotate(moving, origin.tolist(), axis.tolist(), math.radians(sign * deg))
-            delta = float(geo.common_volume(rot, fixed)) - rest_inter
+            if use_mesh and m_mov is not None and m_fix is not None:
+                import trimesh
+
+                m_rot = m_mov.copy()
+                rot_mat = trimesh.transformations.rotation_matrix(math.radians(sign * deg), axis.tolist(), origin.tolist())
+                m_rot.apply_transform(rot_mat)
+                vol, _ = geo._mesh_common(m_rot, m_fix)
+                delta = float(vol) - rest_inter if np.isfinite(vol) else -math.inf
+            else:
+                rot = _rotate(moving, origin.tolist(), axis.tolist(), math.radians(sign * deg))
+                delta = float(geo.common_volume(rot, fixed)) - rest_inter
             if delta > top_delta:
                 top_delta, top_deg = delta, sign * deg
             if delta > ENGAGEMENT_VOL_MIN:
@@ -484,16 +538,13 @@ def transmission(actx: AsmCtx, t: Any, placements: dict[str, np.ndarray], shapes
             out["axis_angle_deg"] = round(axis_angle, 3)
             ta, tb = _scan_teeth(ga, od, ad), _scan_teeth(gb, on, an)
             out["teeth"] = {na: ta, nb: tb}
-            if max(int(ta.get("teeth") or 0), int(tb.get("teeth") or 0)) < 2:
-                errors.append(
-                    f"no toothed gear profile on non-parallel pair {na} / {nb} "
-                    f"({axis_angle:.1f} deg axes; teeth {ta.get('teeth', 0)} / {tb.get('teeth', 0)})"
-                )
+            max_teeth = max(int(ta.get("teeth") or 0), int(tb.get("teeth") or 0))
             moving, fixed, mo, ma = (gb, ga, on, an) if fixed_member else (ga, gb, od, ad)
             n_mov = int((tb if fixed_member else ta).get("teeth") or 0)
             pitch = t.mesh.pitch_deg if t.mesh is not None else (360.0 / n_mov if n_mov >= 2 else None)
             eng = _gear_engagement(moving, fixed, mo, ma, pitch_deg=pitch, interference_tol=inter_tol)
             out["engagement"] = eng
+            coupled_ok = True
             if not eng["ok"]:
                 errors.append(
                     f"non-parallel gear pair {na} / {nb} ({axis_angle:.1f} deg axes) does not mechanically engage when driven body is held fixed "
@@ -502,11 +553,17 @@ def transmission(actx: AsmCtx, t: Any, placements: dict[str, np.ndarray], shapes
             elif t.mesh is None:
                 coupled = _coupled_check(ga, gb, od, ad, on, an, ratio=t.ratio, pitch_deg=pitch or 10.0, interference_tol=inter_tol)
                 out["coupled_check"] = coupled
-                if not coupled["ok"]:
+                coupled_ok = bool(coupled["ok"])
+                if not coupled_ok:
                     errors.append(
                         f"non-parallel gear pair {na} / {nb} jams or loses contact under coupled motion "
                         f"(max interference {coupled['max_interference']:.4g} mm3, gap {coupled['gap_min']:.4g}..{coupled['gap_max']:.4g} mm)"
                     )
+            if max_teeth < 1 or (max_teeth < 2 and not (eng["ok"] and coupled_ok)):
+                errors.append(
+                    f"no toothed gear profile on non-parallel pair {na} / {nb} "
+                    f"({axis_angle:.1f} deg axes; teeth {ta.get('teeth', 0)} / {tb.get('teeth', 0)})"
+                )
     elif {jd.kind, jn.kind} == {"revolute", "slider"}:
         pinion_name, rack_name = (na, nb) if jd.rotates else (nb, na)
         pinion, rack, (op, ap), slide = (ga, gb, (od, ad), an) if jd.rotates else (gb, ga, (on, an), ad)

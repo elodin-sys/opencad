@@ -13,7 +13,7 @@ from scipy import linalg, optimize
 
 from opencad.sim import failed, observable, unavailable
 
-DOC = """reduced:rotordynamics builds ROSS Timoshenko/Cowper shaft elements from placed solid sections and rigid disks from OCP mass properties. Settings: shaft (body), discs (body list), bearings ([{name, axial_mm}]; axial_mm is signed distance from the rotating joint origin), speed_range_rpm ([start, stop]), max_speed_rpm; optional shaft_elements=24, speed_points=41, modes=6, speed_key=speedRpm. Encode discs and bearings as JSON strings for the current Simulation.settings schema. Inputs: <shaft>.density (kg/m3), <shaft>.youngsModulus (Pa), optional <shaft>.poissonRatio (dimensionless, default 0.3), <disc>.density (kg/m3), <bearing>.stiffness (N/m), <bearing>.damping (N s/m), with independent absolute standard uncertainties. Quantities: first_critical_speed and second_critical_speed (rpm, distinct damped 1x intersections within the requested range), separation_margin ((first_critical_speed-max_speed_rpm)/max_speed_rpm, fraction), natural_frequency_<mode> (Hz, one-based frequency rank, damped at the operating case speed), campbell (series, rpm versus Hz, damped and zero-damping frequencies). ROSS equations and Cowper shear correction: https://ross.readthedocs.io/en/stable/references/generated/elements/ross.ShaftElement.html; disk convention: https://ross.readthedocs.io/en/stable/references/generated/elements/ross.DiskElement.html. No coefficients are fitted."""
+DOC = """reduced:rotordynamics builds ROSS Timoshenko/Cowper shaft elements from placed solid sections and rigid disks from OCP mass properties. Settings: shaft (body), discs (body list), bearings ([{name, axial_mm}]; axial_mm is signed distance from the rotating joint origin), speed_range_rpm ([start, stop]), max_speed_rpm; optional shaft_elements=24, speed_points=41, modes=6, speed_key=speedRpm. Encode discs and bearings as JSON strings for the current Simulation.settings schema. Inputs: <shaft>.density (kg/m3), <shaft>.youngsModulus (Pa), optional <shaft>.poissonRatio (dimensionless, default 0.3), <disc>.density (kg/m3), <bearing>.stiffness (N/m), <bearing>.damping (N s/m), with independent absolute standard uncertainties. Quantities: first_critical_speed and second_critical_speed (rpm, distinct damped 1x intersections within the requested range), separation_margin ((first_critical_speed-max_speed_rpm)/max_speed_rpm, fraction), natural_frequency_<mode> (Hz, one-based frequency rank, damped at the operating case speed), campbell (series, rpm versus Hz, damped and zero-damping frequencies, each reported mode's whirl +1 forward / -1 backward / 0 planar, and the forward and backward families), forward_critical_speed_<k> and backward_critical_speed_<k> (rpm, the k-th 1x crossing of that whirl family), forward_natural_frequency_<k> and backward_natural_frequency_<k> (Hz, k-th of that family at the case speed), max_unbalance_displacement (m or mm) and max_bearing_force (N) from settings.balance_grade_mm_s (ISO 21940-11 grade applied to every disc at max_speed_rpm) or settings.unbalance ([{body, kg_m}]), peak over 0..max_speed_rpm. ROSS equations and Cowper shear correction: https://ross.readthedocs.io/en/stable/references/generated/elements/ross.ShaftElement.html; disk convention: https://ross.readthedocs.io/en/stable/references/generated/elements/ross.DiskElement.html. No coefficients are fitted."""
 
 ASSUMPTIONS = [
     "Small linear lateral vibration of one rigidly connected rotating joint subtree; axial and torsional DOFs are excluded.",
@@ -24,7 +24,9 @@ ASSUMPTIONS = [
     "Each centered rigid disk has its measured centroidal polar inertia and the mean of its two diametral inertias; disk flexibility and imbalance forcing are excluded.",
     "Bearings have equal constant direct stiffness and damping in the two lateral directions, with no cross coupling or support inertia.",
     "Undamped frequencies are solved separately with bearing damping set to zero; damped frequencies are positive imaginary parts of poles divided by 2 pi.",
-    "Modes are ascending frequency ranks at each speed, including forward/backward pairs, not tracked physical mode identities; coincident critical speeds are merged.",
+    "natural_frequency_<k> and first/second_critical_speed are ascending frequency ranks at each speed, including forward/backward pairs, not tracked physical mode identities; coincident critical speeds are merged.",
+    "Whirl direction is the orbit sense of each mode's translational shape (forward: with the spin); forward_/backward_ quantities rank modes within one direction over max(modes, 12) retained modes, so a rank keeps its whirl family when frequencies cross.",
+    "Unbalance response is the steady synchronous solution of the full lateral matrices; unbalances act all in phase and in antiphase about their axial centroid, and the peak of both is reported.",
     "Critical speeds are bracketed 1x crossings in the supplied speed grid and refined with Brent's method; tangencies or multiple crossings inside a grid interval may need finer speed_points.",
     "The signed separation margin uses the first critical, including support modes; a negative margin is not an assessment of safe supercritical operation.",
     "Input standard uncertainties are independent and propagated by local finite differences in quadrature; geometry, model-form and discretisation uncertainties are not included.",
@@ -279,8 +281,13 @@ def build_rotor(rs, shaft, sections, disks, bearings, values):
     return rs.Rotor(shafts, lumps, supports)
 
 
+TRACKED_MODES = 12
+WHIRL_TOL = 0.05  # |orbit sense| below this (of the 0.5 a circular orbit gives) is planar: no whirl direction
+
+
 class Spectrum:
-    """Full lateral ROSS matrix eigenproblem, with exact massless static condensation."""
+    """Full lateral ROSS matrix eigenproblem, with exact massless static condensation. The lowest `modes` ranks are reported;
+    max(modes, 12) modes (as many as the rotor has) are retained with their whirl direction for forward/backward tracking."""
     def __init__(self, rotor, modes):
         self.modes = modes
         stride = rotor.number_dof
@@ -297,6 +304,9 @@ class Spectrum:
         rank = len(mass) - np.count_nonzero(massless)
         if rank < modes:
             raise MissingInput("not enough massive lateral DOFs for the requested modes")
+        self.track = min(max(modes, TRACKED_MODES), rank)
+        self.node_index = {int(n): i for i, n in enumerate(rotor.nodes)}
+        self.mass, self.stiff, self.damping, self.gyro = mass, stiff, damping, gyro
         # Reciprocal problem M v = mu K v: low frequencies correspond to large mu,
         # avoiding cancellation in omega^2 for very light shafts / stiff bearings.
         compliance, basis = linalg.eigh(mass, stiff, check_finite=True)
@@ -304,33 +314,80 @@ class Spectrum:
         if compliance[-1] <= 0:
             raise ValueError("nonpositive mass or unresolved ill-conditioned rotor eigenproblem")
         self.w0 = 1 / np.sqrt(compliance)
-        basis = basis / np.sqrt(compliance)[None, :]
-        self.c = basis.T @ damping @ basis
-        self.g = basis.T @ gyro @ basis
+        self.basis = basis / np.sqrt(compliance)[None, :]
+        self.c = self.basis.T @ damping @ self.basis
+        self.g = self.basis.T @ gyro @ self.basis
         self.cache = {}
 
-    def at(self, rpm, damped=True):
+    def full(self, rpm, damped=True):
+        """(frequency Hz, damping ratio, whirl) of the retained modes at one speed. Whirl is +1 forward (the orbit turns with
+        the spin, from +x toward +y), -1 backward, 0 planar (no gyroscopic splitting, e.g. at rest)."""
         key = (float(rpm), damped)
         if key in self.cache:
             return self.cache[key]
         damping = (self.c if damped else np.zeros_like(self.c)) + rpm*math.pi/30*self.g
+        n = self.track
         if not np.any(damping):
-            frequency = self.w0[:self.modes] / (2*math.pi)
-            ratio = np.zeros(self.modes)
+            frequency, ratio, whirl = self.w0[:n] / (2*math.pi), np.zeros(n), np.zeros(n, dtype=int)
         else:
             diagonal = np.diag(self.w0)
             state = np.block([[np.zeros_like(diagonal), diagonal], [-diagonal, -damping]])
-            poles = linalg.eigvals(state, check_finite=False)
-            oscillatory = poles[poles.imag > 1e-7]
-            if len(oscillatory) != len(self.w0):
+            poles, vectors = linalg.eig(state, check_finite=False)
+            keep = poles.imag > 1e-7
+            if np.count_nonzero(keep) != len(self.w0):
                 raise MissingInput("nonoscillatory/overdamped modes present; this adapter requires oscillatory lateral modes")
-            poles = oscillatory[np.argsort(oscillatory.imag)][:self.modes]
-            frequency = poles.imag / (2*math.pi)
-            ratio = -poles.real / abs(poles)
-        if len(frequency) < self.modes or not np.isfinite(frequency).all():
+            poles, vectors = poles[keep], vectors[:, keep]
+            order = np.argsort(poles.imag)[:n]
+            poles, vectors = poles[order], vectors[:, order]
+            frequency, ratio = poles.imag / (2*math.pi), -poles.real / abs(poles)
+            # the state is [W eta, eta'] in mass-normalised modal coordinates eta; u = basis eta
+            u = self.basis @ (vectors[:len(self.w0)] / self.w0[:, None])
+            x, y = u[0::4], u[1::4]
+            sense = np.sum((x * np.conj(y)).imag, axis=0) / np.maximum(np.sum(abs(x)**2 + abs(y)**2, axis=0), 1e-300)
+            whirl = np.where(sense > WHIRL_TOL, 1, np.where(sense < -WHIRL_TOL, -1, 0))
+        if len(frequency) < n or not np.isfinite(frequency).all():
             raise ValueError("not enough finite lateral modes")
-        self.cache[key] = (frequency, ratio)
-        return frequency, ratio
+        self.cache[key] = (frequency, ratio, whirl)
+        return self.cache[key]
+
+    def at(self, rpm, damped=True):
+        frequency, ratio, _ = self.full(rpm, damped)
+        return frequency[:self.modes], ratio[:self.modes]
+
+    def family(self, rpm, sense, damped=True):
+        """Ascending frequencies (Hz) of the forward (+1) or backward (-1) modes at one speed; at rest each degenerate pair is
+        split by the direction it takes at 1 rpm."""
+        frequency, _, whirl = self.full(rpm, damped)
+        if rpm < 1.0:
+            whirl = self.full(1.0, damped)[2]
+        return np.sort(frequency[whirl == sense])
+
+    def family_crossings(self, speeds, sense, damped=True):
+        """1x crossings of the forward or backward family, by family rank, over the speeds every grid point resolves."""
+        count = min(len(self.family(s, sense, damped)) for s in speeds)
+        roots = []
+        for k in range(count):
+            delta = np.array([self.family(s, sense, damped)[k] - s/60 for s in speeds])
+            for i in range(len(speeds) - 1):
+                if abs(delta[i]) < 1e-8:
+                    roots.append({"rpm": float(speeds[i]), "family_mode": k+1})
+                elif delta[i] * delta[i+1] < 0:
+                    root = optimize.brentq(lambda rpm, k=k: self.family(rpm, sense, damped)[k] - rpm/60,
+                                           speeds[i], speeds[i+1], xtol=1e-5, rtol=1e-10)
+                    roots.append({"rpm": float(root), "family_mode": k+1})
+        return sorted(roots, key=lambda r: r["rpm"])
+
+    def unbalance(self, rpm, forces):
+        """Steady synchronous response to rotating unbalance forces {node: kg m}, turning with the spin: displacement
+        amplitudes (m) per node."""
+        w = rpm*math.pi/30
+        rhs = np.zeros(len(self.mass), dtype=complex)
+        for node, u in forces.items():
+            i = 4*self.node_index[int(node)]
+            rhs[i], rhs[i+1] = u*w*w, -1j*u*w*w
+        z = self.stiff - w*w*self.mass + 1j*w*(self.damping + w*self.gyro)
+        x = linalg.solve(z, rhs)
+        return {node: max(abs(x[4*i]), abs(x[4*i+1])) for node, i in self.node_index.items()}
 
     def crossings(self, speeds, damped):
         frequency = np.array([self.at(s, damped)[0] for s in speeds])
@@ -384,6 +441,63 @@ def _values(sim, shaft, disks, bearings):
     return values
 
 
+def _unbalance_spec(settings, disks, values, maximum):
+    """Residual unbalance per disk (kg m): settings.unbalance [{body, kg_m}], or settings.balance_grade_mm_s G applied to every
+    disk as U = m G / Omega at max_speed_rpm (ISO 21940-11); None when neither is set."""
+    if settings.get("unbalance"):
+        rows = _list_setting(settings, "unbalance")
+        known = {d.body: d for d in disks}
+        if any(not isinstance(r, dict) or r.get("body") not in known or not math.isfinite(float(r.get("kg_m", math.nan))) for r in rows):
+            raise ValueError("unbalance entries must be {body: <disc>, kg_m: <finite>} on listed discs")
+        return {"source": "settings.unbalance", "per_disk": [(r["body"], float(r["kg_m"]), known[r["body"]].axial_m) for r in rows]}
+    if settings.get("balance_grade_mm_s") is not None:
+        grade = float(settings["balance_grade_mm_s"])
+        if not math.isfinite(grade) or grade <= 0:
+            raise ValueError("balance_grade_mm_s must be positive")
+        e = grade * 1e-3 / (maximum * math.pi / 30)
+        return {"source": f"ISO 21940-11 grade G{grade:g} at {maximum:g} rpm", "eccentricity_m": e,
+                "per_disk": [(d.body, d.volume_m3 * values[f"{d.body}.density"] * e, d.axial_m) for d in disks]}
+    return None
+
+
+def _unbalance_response(spectrum, rotor, bearings, values, spec, speeds, maximum, forward):
+    """Peak displacement over the rotor and peak bearing force from 0 to max_speed_rpm, at the grid and the forward critical
+    speeds, for the unbalances all in phase and split in antiphase about their axial centroid (cylindrical and conical)."""
+    disk_node = {d.tag: d.n for d in rotor.disk_elements}
+    bearing_node = {b.tag: b.n for b in rotor.bearing_elements}
+    rpms = sorted({float(s) for s in speeds if 0 < s <= maximum} | {r["rpm"] for r in forward if r["rpm"] <= maximum} | {maximum})
+    total = sum(abs(u) for _, u, _ in spec["per_disk"]) or 1.0
+    centre = sum(abs(u) * z for _, u, z in spec["per_disk"]) / total
+    patterns = {"in_phase": {b: 1.0 for b, _, _ in spec["per_disk"]},
+                "conical": {b: (1.0 if z >= centre else -1.0) for b, _, z in spec["per_disk"]}}
+    best = {"max_unbalance_displacement": 0.0, "max_bearing_force": 0.0}
+    where = {}
+    series = {}
+    for name, signs in patterns.items():
+        forces = {}
+        for body, u, _ in spec["per_disk"]:
+            forces[disk_node[body]] = forces.get(disk_node[body], 0.0) + signs[body] * u
+        rows = {"rpm": rpms, "max_displacement_m": [], "bearing_force_N": {b["name"]: [] for b in bearings}}
+        for rpm in rpms:
+            amp = spectrum.unbalance(rpm, forces)
+            node, disp = max(amp.items(), key=lambda kv: kv[1])
+            rows["max_displacement_m"].append(float(disp))
+            if disp > best["max_unbalance_displacement"]:
+                best["max_unbalance_displacement"] = float(disp)
+                where["max_unbalance_displacement"] = {"pattern": name, "rpm": rpm, "node": int(node)}
+            w = rpm * math.pi / 30
+            for b in bearings:
+                k, c = values[f'{b["name"]}.stiffness'], values[f'{b["name"]}.damping']
+                force = float(amp[bearing_node[b["name"]]] * math.hypot(k, w * c))
+                rows["bearing_force_N"][b["name"]].append(force)
+                if force > best["max_bearing_force"]:
+                    best["max_bearing_force"] = force
+                    where["max_bearing_force"] = {"pattern": name, "rpm": rpm, "bearing": b["name"]}
+        series[name] = rows
+    return {**best, "at": where, "source": spec["source"], "eccentricity_m": spec.get("eccentricity_m"),
+            "unbalance_kg_m": {b: u for b, u, _ in spec["per_disk"]}, "series": series}
+
+
 def run(sim: Any, obs: list[Any], geom: Any, cases: dict[str, Any]) -> dict[str, Any]:
     try:
         rs = _ross()
@@ -431,7 +545,7 @@ def run(sim: Any, obs: list[Any], geom: Any, cases: dict[str, Any]) -> dict[str,
                 raise MissingInput(f"{name} is not on the same rotating joint chain as {shaft}")
         disks = [measure_disk(geom.shape(d), d, origin, axis, axis_tol_mm=axis_tol_mm) for d in disc_names]
         segments: list[tuple[Any, tuple[float, float] | None, float | None]] = [(geom.shape(shaft), None, None)]
-        if "shaft_extensions" in settings and settings["shaft_extensions"]:
+        if settings.get("shaft_extensions"):
             exts = _list_setting(settings, "shaft_extensions")
             for ext in exts:
                 if not isinstance(ext, dict) or "body" not in ext:
@@ -449,7 +563,7 @@ def run(sim: Any, obs: list[Any], geom: Any, cases: dict[str, Any]) -> dict[str,
         case_speeds = {}
         speed_key = settings.get("speed_key", "speedRpm")
         for ob in obs:
-            if ob.quantity.startswith("natural_frequency_"):
+            if ob.quantity.startswith(("natural_frequency_", "forward_natural_frequency_", "backward_natural_frequency_")):
                 case = cases.get(ob.case)
                 if case is not None and speed_key in case.values:
                     rpm = float(case.values[speed_key])
@@ -459,27 +573,47 @@ def run(sim: Any, obs: list[Any], geom: Any, cases: dict[str, Any]) -> dict[str,
                         raise ValueError(f"case {ob.case}: {speed_key} must be in rpm")
                     case_speeds[ob.case] = rpm
 
+        unbalance_spec = _unbalance_spec(settings, disks, values, maximum)
+
         def evaluate(v):
-            spectrum = Spectrum(build_rotor(rs, shaft, sections, disks, bearings, v), modes)
+            rotor = build_rotor(rs, shaft, sections, disks, bearings, v)
+            spectrum = Spectrum(rotor, modes)
             damped = np.array([spectrum.at(s)[0] for s in speeds])
             undamped = np.array([spectrum.at(s, False)[0] for s in speeds])
             critical = spectrum.crossings(speeds, True)
             critical_u = spectrum.crossings(speeds, False)
+            families = {sense: spectrum.family_crossings(speeds, s) for sense, s in (("forward", 1), ("backward", -1))}
+            response = _unbalance_response(spectrum, rotor, bearings, v, unbalance_spec, speeds, maximum, families["forward"]) \
+                if unbalance_spec else None
             scalar = {}
             for ob in obs:
                 q = ob.quantity
+                rank = q.rsplit("_", 1)[-1]
+                k = int(rank) if rank.isdigit() else 0
                 if q in ("first_critical_speed", "second_critical_speed", "separation_margin"):
                     index = 1 if q == "second_critical_speed" else 0
                     val = critical[index]["rpm"] if len(critical) > index else None
                     scalar[ob.id] = (val/maximum - 1) if q == "separation_margin" and val is not None else val
+                elif q.startswith(("forward_critical_speed_", "backward_critical_speed_")):
+                    roots = families[q.split("_", 1)[0]]
+                    scalar[ob.id] = roots[k-1]["rpm"] if 1 <= k <= len(roots) else None
+                elif q.startswith(("forward_natural_frequency_", "backward_natural_frequency_")):
+                    fam = spectrum.family(case_speeds[ob.case], 1 if q.startswith("forward") else -1) if ob.case in case_speeds else []
+                    scalar[ob.id] = float(fam[k-1]) if 1 <= k <= len(fam) else None
                 elif q.startswith("natural_frequency_"):
-                    suffix = q.removeprefix("natural_frequency_")
-                    mode = int(suffix) if suffix.isdigit() else 0
-                    scalar[ob.id] = float(spectrum.at(case_speeds[ob.case])[0][mode-1]) if ob.case in case_speeds and 1 <= mode <= modes else None
+                    scalar[ob.id] = float(spectrum.at(case_speeds[ob.case])[0][k-1]) if ob.case in case_speeds and 1 <= k <= modes else None
+                elif q in ("max_unbalance_displacement", "max_bearing_force"):
+                    scalar[ob.id] = None if response is None else response[q]
                 else:
                     scalar[ob.id] = None
+            whirl = np.array([spectrum.full(max(s, 1.0))[2][:modes] for s in speeds])
+            fam_series = {}
+            for sense, s in (("forward", 1), ("backward", -1)):
+                count = min(len(spectrum.family(x, s)) for x in speeds)
+                fam_series[sense] = np.array([spectrum.family(x, s)[:count] for x in speeds])
             return {"scalars": scalar, "damped": damped, "undamped": undamped, "critical": critical, "undamped_critical": critical_u,
-                        "damping_ratio": np.array([spectrum.at(s)[1] for s in speeds])}
+                    "damping_ratio": np.array([spectrum.at(s)[1] for s in speeds]), "families": families, "whirl": whirl,
+                    "family_series": fam_series, "unbalance": response}
 
         result = evaluate(values)
         variance = {key: 0. for key in result["scalars"]}
@@ -498,10 +632,14 @@ def run(sim: Any, obs: list[Any], geom: Any, cases: dict[str, Any]) -> dict[str,
             else:
                 minus, width = evaluate({**values, key: value-h}), 2*h
             # If a crossing enters/leaves the range, local propagation cannot assert a finite uncertainty.
-            topology_changed = any(len(r["critical"]) != len(result["critical"]) for r in (plus, minus))
+            topology_changed = any(len(r["critical"]) != len(result["critical"])
+                                   or any(len(r["families"][f]) != len(result["families"][f]) for f in result["families"])
+                                   for r in (plus, minus))
             for ob in obs:
                 vp, vm = plus["scalars"][ob.id], minus["scalars"][ob.id]
-                if vp is None or vm is None or (topology_changed and ob.quantity in ("first_critical_speed", "second_critical_speed", "separation_margin")):
+                crossing = ob.quantity in ("first_critical_speed", "second_critical_speed", "separation_margin") \
+                    or ob.quantity.startswith(("forward_critical_speed_", "backward_critical_speed_"))
+                if vp is None or vm is None or (topology_changed and crossing):
                     variance[ob.id] = math.nan
                 else:
                     variance[ob.id] += ((vp-vm)/width*uncertainty)**2
@@ -514,10 +652,21 @@ def run(sim: Any, obs: list[Any], geom: Any, cases: dict[str, Any]) -> dict[str,
         series["u_input"] = {kind: {f"mode_{i+1}": np.sqrt(array[:, i]).tolist() for i in range(modes)}
                              for kind, array in series_variance.items()}
         series["damping_ratio"] = {f"mode_{i+1}": result["damping_ratio"][:, i].tolist() for i in range(modes)}
+        series["whirl"] = {f"mode_{i+1}": result["whirl"][:, i].tolist() for i in range(modes)}
+        for sense, array in result["family_series"].items():
+            series[sense] = {f"mode_{i+1}": array[:, i].tolist() for i in range(array.shape[1])}
         out = {}
-        expected_units = {"first_critical_speed": "rpm", "second_critical_speed": "rpm", "separation_margin": "1", "campbell": "Hz"}
+        expected_units = {"first_critical_speed": "rpm", "second_critical_speed": "rpm", "separation_margin": "1", "campbell": "Hz",
+                          "max_bearing_force": "N"}
         for ob in obs:
-            unit = "Hz" if ob.quantity.startswith("natural_frequency_") else expected_units.get(ob.quantity)
+            q = ob.quantity
+            unit = ("Hz" if "natural_frequency_" in q else "rpm" if q.startswith(("forward_critical_speed_", "backward_critical_speed_"))
+                    else expected_units.get(q))
+            if q == "max_unbalance_displacement" and ob.unit in ("m", "mm"):
+                unit = ob.unit
+                if ob.unit == "mm":
+                    result["scalars"][ob.id] = None if result["scalars"][ob.id] is None else result["scalars"][ob.id] * 1e3
+                    variance[ob.id] *= 1e6
             if unit is None or ob.unit not in ({"1", "", "fraction"} if unit == "1" else {unit}):
                 out[ob.id] = observable(None, ob.unit, case=ob.case, note=f"unsupported quantity/unit; expected {unit}")
             elif ob.quantity == "campbell":
@@ -533,7 +682,9 @@ def run(sim: Any, obs: list[Any], geom: Any, cases: dict[str, Any]) -> dict[str,
                 out[ob.id] = observable(val, ob.unit, case=ob.case, **extra)
         return {"status": "ok", "solver": {"name": "reduced:rotordynamics", "version": getattr(rs, "__version__", "unknown")},
                 "observables": out, "assumptions": ASSUMPTIONS, "critical_speeds": result["critical"],
-                "undamped_critical_speeds": result["undamped_critical"], "series": {"campbell": series},
+                "undamped_critical_speeds": result["undamped_critical"],
+                "critical_speeds_forward": result["families"]["forward"], "critical_speeds_backward": result["families"]["backward"],
+                "unbalance_response": result["unbalance"], "series": {"campbell": series},
                 "inputs_used": {"physical": {k: sim.inputs[k].model_dump() for k in values},
                                 "poisson_ratio": values.get(f"{shaft}.poissonRatio", .3),
                                 "joint": joint.name, "joint_origin_mm": origin.tolist(), "joint_axis": axis.tolist(),

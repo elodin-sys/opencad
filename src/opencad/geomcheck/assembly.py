@@ -66,12 +66,26 @@ def load_placed(path: Path, translate: list[float] | None = None, scale: float |
 
 # --- interference and gaps ---------------------------------------------------------------------
 
-def common_volume(a: TopoDS_Shape, b: TopoDS_Shape) -> float:
+def _raw_common_volume(a: TopoDS_Shape, b: TopoDS_Shape) -> float:
     op = BRepAlgoAPI_Common(a, b)
     op.Build()
     if not op.IsDone():
         return float("nan")
     return brep.volume(op.Shape())
+
+
+def common_volume(a: TopoDS_Shape, b: TopoDS_Shape, *, interference_tol: float = 1e-3) -> float:
+    use_mesh, deflection = _mesh_route(a, b)
+    if not use_mesh:
+        return _raw_common_volume(a, b)
+    ma, mb = _mesh(a, deflection), _mesh(b, deflection)
+    inter, mesh_common = _mesh_common(ma, mb)
+    if not np.isfinite(inter):
+        return _raw_common_volume(a, b)
+    if inter <= interference_tol or mesh_common is None:
+        return float(inter)
+    loc = _localized_common_volume(a, b, mesh_common, deflection)
+    return float(loc) if np.isfinite(loc) else float(inter)
 
 
 EXACT_DISTANCE_FACES = 100  # free-form turbomachinery rows can stall B-rep extrema well below 300 faces
@@ -80,11 +94,21 @@ EXACT_DISTANCE_FACES = 100  # free-form turbomachinery rows can stall B-rep extr
 def _mesh(shape: TopoDS_Shape, deflection: float) -> trimesh.Trimesh:
     import tempfile
 
+    from OCP.BRepTools import BRepTools
+
     from opencad.backends.local import write_stl
 
     with tempfile.TemporaryDirectory(prefix="opencad-dist-") as td:
-        path = write_stl(shape, Path(td) / "s.stl", deflection=deflection, angular=0.2)
-        return trimesh.load(path, force="mesh")
+        last: trimesh.Trimesh | None = None
+        for idx, (d, ang) in enumerate(((deflection, 0.2), (max(deflection, 0.02), 0.5), (max(deflection, 0.05), 0.5))):
+            if idx > 0:
+                BRepTools.Clean_s(shape)
+            path = write_stl(shape, Path(td) / f"s-{idx}.stl", deflection=d, angular=ang)
+            m = trimesh.load(path, force="mesh")
+            last = m
+            if getattr(m, "is_watertight", False):
+                return m
+        return last  # type: ignore[return-value]
 
 
 DISTANCE_SAMPLES = 2e4  # fixed face-interior sample budget per mesh and direction
@@ -153,7 +177,7 @@ def _localized_common_volume(
     b_local.Build()
     if not a_local.IsDone() or not b_local.IsDone():
         return float("nan")
-    return common_volume(a_local.Shape(), b_local.Shape())
+    return _raw_common_volume(a_local.Shape(), b_local.Shape())
 
 
 def _distance_complexity(shape: TopoDS_Shape) -> tuple[int, bool]:
