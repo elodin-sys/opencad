@@ -110,6 +110,21 @@ def source_size(target: Path) -> dict[str, Any] | None:
     return source_size_of(files)
 
 
+def complexity_line(brep_info: dict[str, Any]) -> str | None:
+    comp = brep_info.get("complexity")
+    if not isinstance(comp, dict):
+        return None
+    size_s = f"{comp['step_mb']:.2f} MB" if comp.get("step_mb") is not None else "n/a"
+    bs = int(comp.get("bspline_faces") or 0)
+    poles = int(comp.get("bspline_total_poles") or 0)
+    deg = int(comp.get("bspline_max_degree") or 0)
+    base = f"step: {size_s}, {brep_info.get('faces', 0)} faces ({bs} BSpline, {poles:,} poles, max deg {deg})"
+    warns = comp.get("warnings") or []
+    if warns:
+        return base + f"; WARN: {'; '.join(warns)} (Parasolid/vendor portal risk; fit smooth degree<=3 NURBS patches <=40k poles)"
+    return base
+
+
 def budget_lines(size: dict[str, Any] | None, rows: list[dict[str, Any]], *, cached: bool) -> list[str]:
     from opencad import resources
 
@@ -193,6 +208,8 @@ def run(target: Path, contract_path: Path | None, *, with_stl: bool = False, des
           f"volume={b['volume']:.3f} bbox={[round(v, 3) for v in b['bbox_min']]}..{[round(v, 3) for v in b['bbox_max']]} {counts}", flush=True)
     for line in budget_lines(size, rows, cached=bool(hits.get("step"))):
         print(line, flush=True)
+    if (cline := complexity_line(b)) is not None:
+        print(cline, flush=True)
     lines = [line for _, line in gates.inspection_items(out, c, only_failed=not show_all)] if show_all else gates.inspection_lines(out, c)
     if out["ok"]:
         print("every contract check passes on this STEP" + ("" if not out.get("mesh") else f"; STL watertight={out['mesh'].get('watertight')}"))

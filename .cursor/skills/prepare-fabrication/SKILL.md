@@ -77,11 +77,13 @@ Write `<results>/handoff/shopping-list.md`:
 
 ---
 
-## Phase 2 — Custom-Part DFM Triage & Analytic Reconstruction
+## Phase 2 — Custom-Part DFM Triage, STEP Portal-Readiness & Analytic Reconstruction
 
 Inspect every custom part STEP with OpenCascade (`solids == 1`, `BRepCheck_Analyzer`,
 surface-type histogram, bounding box, hole diameters, minimum internal corner radii, wall
-thicknesses, and mating clearances).
+thicknesses, mating clearances, and **STEP/NURBS portal-readiness metrics**: `step_mb`,
+`bspline_faces`, `bspline_total_poles`, `bspline_max_degree`, `degree1_strip_faces`, and
+`high_degree_dense_faces`).
 
 1. **Route each custom part to the right vendor bucket** (see [reference.md](reference.md)):
    - `handoff/fabrication/sendcutsend/`: Flat laser-cut aluminum/steel sheets (`>= 1" × 1"`),
@@ -93,7 +95,20 @@ thicknesses, and mating clearances).
      threads, micro-tooth gears/worms (`< 3.175 mm` tooth valley), internal snap-ring grooves,
      tight `H7`/`h6`/`g6`/`h8` fits, steel/bronze billets, and Wire-EDM internal D-bores or
      keyways.
-2. **If any custom part is a faceted mesh or violates DFM** (e.g., stepped plate better split
+2. **STEP / Parasolid portal-readiness triage (catch upload & analyzer stalls early):**
+   - Flag any custom STEP exceeding **`25 MB`** (hard block `> 100 MB`; Xometry rejects at
+     `150 MB` and its Parasolid `Analyzing Geometry...` engine hangs indefinitely on
+     pole-bloated models well under `150 MB`), **`> 50,000` total BSpline surface poles**,
+     **`> 50` dense degree-1 ruled polyline strips**, or **any BSpline face with `degree > 5`
+     and `> 1,000` poles** (e.g. lofting a dense polyline directly onto a circular arc).
+   - Do **not** rely on text-level STEP deduplication alone when pole counts exceed `50,000`
+     (Parasolid still has to analyze every surface pole). Refactor the part through
+     `python -m opencad correct <part>` (`cad-worker`) into smooth `degree <= 3` NURBS
+     patches targeting **`<= 10 MB`** STEP and **`<= 40,000` total BSpline poles** (keeping
+     all mating analytic interfaces untouched and tooth/working-surface error well below CNC
+     tolerance), then re-verify full assembly kinematics (`0.0 mm³` interference) before
+     copying into `sendcutsend/` or `general-cnc/`.
+3. **If any custom part is a faceted mesh or violates DFM** (e.g., stepped plate better split
    into a 2-layer laser-cut stack, overlapping elastomer gasket needing a cover rabbet,
    asymmetric O-ring groove, or friction-only shaft/gear needing a matching D-flat):
    - Reconstruct through the OpenCAD part pipeline (`cad-worker`, or `--worker codex` only if
@@ -129,8 +144,11 @@ handoff/fabrication/
 1. **Flat sheet/gasket DXFs:** Export 1:1 in millimetres on the true flat face; verify exact
    outer span, loop count, closed wires, and area against the 3D solid.
 2. **Machine-check every exported STEP** into `dfm-audit.json` (`solids`, `valid`, `size_mm`,
-   `size_in`, `volume_mm3`, `face_count`, `face_types`, `hole_diameters_mm`, `dxf` metrics).
-3. **Write `dfm-audit.md`** with vendor upload tables, automated DFM pass/fail notes, and a
+   `size_in`, `volume_mm3`, `face_count`, `face_types`, `hole_diameters_mm`, `step_mb`,
+   `bspline_faces`, `bspline_total_poles`, `bspline_max_degree`, `portal_ready`, and `dxf`
+   metrics — using `opencad.geomcheck.brep.step_complexity`).
+3. **Write `dfm-audit.md`** with vendor upload tables (including file size and BSpline/portal
+   readiness), automated DFM pass/fail notes, and a
    **Worst-Case Tolerance Stack-Up & Assembly Fit Risk Audit** evaluating every bearing seat,
    seal bore, dowel pin, gear center distance, and fastener thread engagement under vendor
    tolerances (e.g., SendCutSend `±0.005"` / `±0.127 mm`) with concrete bench mitigations

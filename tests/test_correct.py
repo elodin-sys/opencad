@@ -59,6 +59,25 @@ def test_correct_issues_improve_order_then_verifies(tmp_path: Path, monkeypatch)
     assert data["pipeline_code"] == 0 and data["phase"] == "done"
     assert calls == [(False, True, "verify", True)]
     assert (ctx.load_stage("model") or {}).get("corrections")[-1]["key"] == "improve-1"
+    assert (ctx.load_stage("plan") or {}).get("folded") is True
+
+
+def test_correct_handles_missing_previous_stl_without_crashing(tmp_path: Path, monkeypatch):
+    """When previous_stl is None (fresh checkout without export/*.stl) and a new STL appears, correct must not treat Path('') as a file."""
+    ctx = _ctx(tmp_path, monkeypatch)
+    with pytest.raises(worker.WorkerPending) as ei:
+        correct.run(ctx, note="compact step")
+    _finish_order(ei.value.order, agent_id="agent-9")
+
+    new_stl = ctx.results_dir / "export" / "demo.stl"
+    new_stl.parent.mkdir(parents=True, exist_ok=True)
+    new_stl.write_text("solid empty\nendsolid empty\n")
+
+    monkeypatch.setattr("opencad.stages.pipeline.run", lambda *a, **kw: 0)
+    data = correct.run(ctx, note="", cont=True)
+    assert data["pipeline_code"] == 0 and data["phase"] == "done"
+    assert "delta_vs_previous" not in data
+    assert (ctx.load_stage("plan") or {}).get("folded") is True
 
 
 def test_a_second_correction_after_a_codex_turn_gets_a_new_key(tmp_path: Path, monkeypatch):

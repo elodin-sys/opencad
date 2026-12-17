@@ -384,3 +384,34 @@ def test_a_cached_inspect_redraws_the_deviation_map_a_restart_cleaned(tmp_path, 
     (results / "deviation-map.png").unlink()
     again = inspect_stage.run(ctx)
     assert again["cached"] and again["deviation"]["map"] == first["deviation"]["map"] and (results / "deviation-map.png").exists()
+
+
+def test_step_complexity_and_quick_line(tmp_path):
+    from build123d import Box, Edge, Face
+
+    from opencad import quick
+    from opencad.backends.local import write_step
+    from opencad.geomcheck import brep
+
+    # Analytic box: portal_ready=True, zero BSpline poles, no warnings
+    box_step = write_step(Box(20, 20, 10).wrapped, tmp_path / "box.step")
+    info = brep.analyze_step(box_step)
+    comp = info["complexity"]
+    assert comp["portal_ready"] is True
+    assert comp["bspline_faces"] == 0 and comp["bspline_total_poles"] == 0 and comp["warnings"] == []
+    line = quick.complexity_line(info)
+    assert line is not None and line.startswith("step:") and "WARN:" not in line
+
+    # Dense polyline lofted directly to a circular arc triggers high-degree dense face warning
+    pts = [(float(i), 0.0, 0.0) for i in range(120)]
+    knots = [0, *range(len(pts)), len(pts) - 1]
+    poly = Edge.make_bspline(pts, knots, degree=1)
+    arc = Edge.make_three_point_arc((0.0, 0.0, 1.0), (60.0, 5.0, 1.0), (119.0, 0.0, 1.0))
+    face = Face.make_surface_from_curves(poly, arc)
+    bad_comp = brep.step_complexity(face.wrapped)
+    assert bad_comp["bspline_faces"] == 1
+    assert bad_comp["bspline_max_degree"] > brep.HIGH_DEGREE_WARN
+    assert bad_comp["high_degree_dense_faces"] == 1
+    assert bad_comp["portal_ready"] is False
+    bad_line = quick.complexity_line({"faces": 1, "complexity": bad_comp})
+    assert bad_line is not None and "WARN:" in bad_line

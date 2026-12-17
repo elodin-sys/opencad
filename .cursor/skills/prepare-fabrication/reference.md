@@ -30,6 +30,20 @@ Route parts here whenever they require any of:
 - **Protolabs Network** *(formerly Hubs — not in-house rapid CNC)*: Multi-process partner shops with strong `H7`/`g6` QC and DFM feedback.
 - **PCBWay CNC:** Best prototype value for small steel/bronze 5-axis + Wire-EDM parts; engineer-reviewed before payment (~8–14 days).
 
+### STEP / Parasolid Portal-Readiness Limits (All CNC Upload Files)
+
+Online instant-quote portals (Xometry `150 MB` upload cap, Protolabs Network, PCBWay) parse
+STEPs through Parasolid/Spatial feature recognizers. Dense ruled polyline strips or
+high-degree pole explosions stall `Analyzing Geometry...` indefinitely even below the file
+size cap:
+
+| Metric (`brep.step_complexity`) | Target | Triage Threshold | Root Cause & Fix |
+|---|---:|---:|---|
+| **STEP file size (`step_mb`)** | `<= 10 MB` | `> 25 MB` warn / `> 100 MB` block | Dense BSpline control grids; refactor via `opencad correct` into smooth cubic NURBS patches. |
+| **Total BSpline poles (`bspline_total_poles`)** | `<= 40,000` | `> 50,000` | Replace multi-row polyline grids (`N × 2` strips) with smooth `degree <= 3` NURBS patches (`Shell.make_loft` / cubic splines). |
+| **Dense degree-1 ruled strips (`degree1_strip_faces`)** | `0` | `> 50` | Never stitch swept/conjugate surfaces from dozens of degree-1 polylines; fit smooth cubic section wires instead. |
+| **High-degree dense faces (`high_degree_dense_faces`)** | `0` | `> 0` (`deg > 5` & `> 1,000` poles) | Lofting a dense polyline directly onto a circular arc elevates OpenCascade to degree 9 (`10k–50k+` poles/face); pair matching low-pole cubic splines on both boundaries. |
+
 ---
 
 ## 2. Recommended Material Pairings & Finishes

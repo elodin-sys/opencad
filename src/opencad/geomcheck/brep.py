@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from OCP.Bnd import Bnd_Box
+from OCP.BRep import BRep_Tool
 from OCP.BRepAdaptor import BRepAdaptor_Surface
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Common, BRepAlgoAPI_Section
 from OCP.BRepBndLib import BRepBndLib
@@ -14,14 +15,16 @@ from OCP.BRepCheck import BRepCheck_Analyzer
 from OCP.BRepClass3d import BRepClass3d_SolidClassifier
 from OCP.BRepGProp import BRepGProp
 from OCP.BRepTools import BRepTools
+from OCP.Geom import Geom_BSplineSurface
 from OCP.GeomAbs import GeomAbs_Cylinder, GeomAbs_Plane
 from OCP.gp import gp_Dir, gp_Pln, gp_Pnt
 from OCP.GProp import GProp_GProps
 from OCP.IFSelect import IFSelect_RetDone
 from OCP.STEPControl import STEPControl_Reader
 from OCP.TopAbs import TopAbs_EDGE, TopAbs_FACE, TopAbs_IN, TopAbs_ON, TopAbs_REVERSED, TopAbs_SOLID, TopAbs_WIRE
-from OCP.TopExp import TopExp_Explorer
+from OCP.TopExp import TopExp, TopExp_Explorer
 from OCP.TopoDS import TopoDS, TopoDS_Shape
+from OCP.TopTools import TopTools_IndexedMapOfShape
 
 
 class BrepError(RuntimeError):
@@ -456,6 +459,66 @@ def section(shape: TopoDS_Shape, axis: str, at: float, extent: float = 1e4) -> d
     return {"plane": axis, "at": at, "ok": True, "area": total, "loops": len(regions), "holes": holes, "regions": regions, "method": method}
 
 
+STEP_WARN_MB = 25.0
+BSPLINE_WARN_POLES = 50_000
+DEG1_STRIP_WARN = 50
+HIGH_DEGREE_WARN = 5
+HIGH_DEGREE_POLE_WARN = 1_000
+
+
+def step_complexity(shape: TopoDS_Shape, path: Path | None = None) -> dict[str, Any]:
+    """Measure STEP file size and BSpline surface complexity for vendor/Parasolid portal readiness."""
+    fmap = TopTools_IndexedMapOfShape()
+    TopExp.MapShapes_s(shape, TopAbs_FACE, fmap)
+    bspline_faces = 0
+    total_poles = 0
+    max_face_poles = 0
+    max_degree = 0
+    degree1_strips = 0
+    high_degree_dense = 0
+    for i in range(1, fmap.Extent() + 1):
+        face = TopoDS.Face(fmap.FindKey(i))
+        surf = BRep_Tool.Surface_s(face)
+        if not isinstance(surf, Geom_BSplineSurface):
+            continue
+        bspline_faces += 1
+        nu, nv = int(surf.NbUPoles()), int(surf.NbVPoles())
+        udeg, vdeg = int(surf.UDegree()), int(surf.VDegree())
+        poles = nu * nv
+        total_poles += poles
+        max_face_poles = max(max_face_poles, poles)
+        deg = max(udeg, vdeg)
+        max_degree = max(max_degree, deg)
+        if udeg == 1 and vdeg == 1 and (nu > 10 or nv > 10):
+            degree1_strips += 1
+        if deg > HIGH_DEGREE_WARN and poles > HIGH_DEGREE_POLE_WARN:
+            high_degree_dense += 1
+
+    step_bytes = int(path.stat().st_size) if path is not None and path.is_file() else None
+    step_mb = round(step_bytes / 1_000_000, 3) if step_bytes is not None else None
+    warnings: list[str] = []
+    if step_mb is not None and step_mb > STEP_WARN_MB:
+        warnings.append(f"STEP size {step_mb:.2f} MB > {STEP_WARN_MB:.0f} MB")
+    if total_poles > BSPLINE_WARN_POLES:
+        warnings.append(f"{total_poles:,} BSpline poles > {BSPLINE_WARN_POLES:,}")
+    if degree1_strips > DEG1_STRIP_WARN:
+        warnings.append(f"{degree1_strips} dense degree-1 ruled strips > {DEG1_STRIP_WARN}")
+    if high_degree_dense > 0:
+        warnings.append(f"{high_degree_dense} high-degree (>{HIGH_DEGREE_WARN}) dense (>{HIGH_DEGREE_POLE_WARN} poles) BSpline faces")
+    return {
+        "step_bytes": step_bytes,
+        "step_mb": step_mb,
+        "bspline_faces": bspline_faces,
+        "bspline_total_poles": total_poles,
+        "bspline_max_face_poles": max_face_poles,
+        "bspline_max_degree": max_degree,
+        "degree1_strip_faces": degree1_strips,
+        "high_degree_dense_faces": high_degree_dense,
+        "portal_ready": not warnings,
+        "warnings": warnings,
+    }
+
+
 def analyze_step(path: Path) -> dict[str, Any]:
     shape = read_step(path)
     sols = solids(shape)
@@ -472,5 +535,6 @@ def analyze_step(path: Path) -> dict[str, Any]:
         "bbox_min": lo,
         "bbox_max": hi,
         "bbox_size": [h - l for l, h in zip(lo, hi)],
+        "complexity": step_complexity(shape, path),
         **props,
     }

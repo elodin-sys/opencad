@@ -133,7 +133,10 @@ def run(ctx: Ctx, *, note: str = "", allow_retry: bool = True, cont: bool = Fals
         dump_json(state_path, data)
 
     from opencad.stages import pipeline
+    from opencad.stages import plan as plan_mod
 
+    if ctx.load_stage("plan") is None:
+        plan_mod.fold(ctx)
     if worker_state.load(ctx.results_dir) is not None:
         code = pipeline.run(ctx, cont=True)
     else:
@@ -141,8 +144,9 @@ def run(ctx: Ctx, *, note: str = "", allow_retry: bool = True, cont: bool = Fals
     data["pipeline_code"] = code
     data["phase"] = "done"
     new_stl = _current_stl(ctx)
-    prev = Path(data.get("previous_stl") or "")
-    if prev.exists() and new_stl is not None and new_stl.exists():
+    prev_raw = data.get("previous_stl")
+    prev = Path(prev_raw) if prev_raw else None
+    if prev is not None and prev.is_file() and new_stl is not None and new_stl.is_file():
         specs = ctx.contract.acceptance.symmetry
         plane, at = (specs[0].plane, specs[0].at) if specs else ("y", 0.0)
         data["delta_vs_previous"] = _delta_vs_previous(prev, new_stl, plane, at)
