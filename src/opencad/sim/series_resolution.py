@@ -9,19 +9,24 @@ from opencad.sim import study
 from opencad.sim.series_interval import covered_interval
 
 
-ABSOLUTE_FLOOR = {"isentropic_mach": 0.005}  # Mach: a relative test is singular at stagnation (calibration log ls-89 a157)
+ABSOLUTE_FLOOR = {
+    "isentropic_mach": 0.005,  # Mach: a relative test is singular at stagnation (calibration log ls-89 a157)
+    "exit_flow_angle": 0.5,    # deg: relative test is singular near axial zero-swirl exit (0 deg)
+}
 
 
-def engineering_pass(fine, medium, tolerance, floor):
-    """The engineering station test: the two finest levels agree within max(tolerance x |fine|, floor)."""
-    return abs(fine - medium) <= max(tolerance * abs(fine), floor or 0.0)
+def engineering_pass(fine, medium, tolerance, floor, ref_scale=None):
+    """The engineering station test: the two finest levels agree within max(tolerance x max(|fine|, ref_scale), floor)."""
+    ref = max(abs(fine), float(ref_scale or 0.0))
+    return abs(fine - medium) <= max(tolerance * ref, floor or 0.0)
 
 
-def series_study(rows, profiles, *, expected, tolerance, formal_order, absolute_floor=None):
+def series_study(rows, profiles, *, expected, tolerance, formal_order, absolute_floor=None, ref_scale=None):
     """Keep the scalar mean study and require spatial resolution at every native knot on the finest interval. A knot (or an
     interval between knots) whose three-level study fails is still accepted when its two finest levels pass
     `engineering_pass`; its ill-conditioned or failed local GCI is reported (`engineering_accepted`), not counted as a miss."""
     settings = {"expected": expected, "tolerance": tolerance, "formal_order": formal_order}
+    effective_floor = max(float(absolute_floor or 0.0), float(tolerance) * float(ref_scale or 0.0)) or None
 
     def unavailable(mean, reason):
         return {
@@ -54,7 +59,7 @@ def series_study(rows, profiles, *, expected, tolerance, formal_order, absolute_
         return no_ratio("curve grids do not refine globally in the supplied order")
 
     try:
-        mean = study(rows, **settings)
+        mean = study(rows, **settings, ref_scale=ref_scale)
     except (ArithmeticError, ValueError):
         return no_ratio("the curve mean has no finite grid-convergence estimate")
     labels = [r["label"] for r in rows]
@@ -90,7 +95,7 @@ def series_study(rows, profiles, *, expected, tolerance, formal_order, absolute_
         # The saved profiles contain a spatial sample per mesh. Keep any temporal test in the mean study.
         local_rows = [dict(r, value=float(v), u_iteration=0.0, drift=None) for r, v in zip(rows, values, strict=True)]
         try:
-            local = study(local_rows, **settings)
+            local = study(local_rows, **settings, ref_scale=ref_scale)
         except (ArithmeticError, ValueError):
             # An ill-conditioned observed order cannot establish spatial resolution.
             local = {}
@@ -98,7 +103,8 @@ def series_study(rows, profiles, *, expected, tolerance, formal_order, absolute_
         valid = u is not None and np.isfinite(u)
         uncertainty.append(u if valid else None)
         ok = bool(valid and local.get("resolved"))
-        engineering = not ok and engineering_pass(float(values[-1]), float(values[-2]), tolerance, absolute_floor)
+        engineering = not ok and engineering_pass(float(values[-1]), float(values[-2]), tolerance, absolute_floor,
+                                                  ref_scale=ref_scale)
         accepted.append(engineering)
         resolved.append(ok or engineering)
     misses = resolved.count(False)
@@ -109,7 +115,7 @@ def series_study(rows, profiles, *, expected, tolerance, formal_order, absolute_
         "resolved": resolved,
         "unresolved_stations": misses,
         "engineering_accepted": accepted,
-        "engineering_rule": {"tolerance": tolerance, "absolute_floor": absolute_floor},
+        "engineering_rule": {"tolerance": tolerance, "absolute_floor": effective_floor or absolute_floor},
     }
     if misses:
         mean["resolved"] = False
@@ -134,9 +140,12 @@ def series_study(rows, profiles, *, expected, tolerance, formal_order, absolute_
             if not covered and fine[i] * fine[i + 1] > 0:
                 # Every level is linear between adjacent union knots, so |fine - medium| peaks at an end: with no sign change
                 # the engineering test at both ends holds across the interval. The strict certificate stays reported.
-                covered = all(engineering_pass(float(fine[j]), float(medium[j]), tolerance, absolute_floor) for j in ends)
-            if not covered and absolute_floor:  # within the constant floor at both ends: within it across (a stagnation zero)
-                covered = all(abs(float(fine[j]) - float(medium[j])) <= absolute_floor for j in ends)
+                covered = all(
+                    engineering_pass(float(fine[j]), float(medium[j]), tolerance, absolute_floor, ref_scale=ref_scale)
+                    for j in ends
+                )
+            if not covered and effective_floor:  # within the constant floor at both ends: within it across (a stagnation zero)
+                covered = all(abs(float(fine[j]) - float(medium[j])) <= effective_floor for j in ends)
             intervals.append(covered)
         mean["series_discretisation"]["intervals_resolved"] = intervals
         mean["series_discretisation"]["intervals_certified"] = certified

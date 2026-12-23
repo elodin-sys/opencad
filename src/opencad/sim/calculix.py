@@ -170,7 +170,8 @@ def _solver(sim: Any, nodes: int = 0) -> str | None:
 
 
 def _execute(sim: Any, work: Path, deck: list[str]) -> dict[str, Any]:
-    kwargs = {"timeout": float(sim.settings.get("timeout_s", 7200))}
+    default_timeout = float(os.environ.get("OPENCAD_CCX_TIMEOUT_S", "14400"))
+    kwargs = {"timeout": float(sim.settings.get("timeout_s", default_timeout))}
     if _container_solver(sim):
         kwargs.update(solver="pardiso", image=str(sim.settings.get("image", PARDISO_IMAGE)), memory=sim.settings.get("memory"))
     return run_ccx(work, deck, **kwargs)
@@ -621,9 +622,11 @@ def _spin(geom: Any, body: str) -> tuple[Any, np.ndarray, np.ndarray] | tuple[No
     return j, np.asarray(o, float), np.asarray(ax, float) / np.linalg.norm(ax)
 
 
-def _clamp(sim: Any, geom: Any, body: str) -> list[str]:
+def _clamp(sim: Any, geom: Any, body: str, *, mesh: Any = None, fixed: np.ndarray | None = None, size: float | None = None) -> list[str]:
     """`fixed` nodes hold all three translations. settings.fixed_frame: cylindrical holds only settings.fixed_dofs (1 radial,
-    2 tangential, 3 axial about the body's rotating joint): [2, 3] lets a bore grow with its disc."""
+    2 tangential, 3 axial about the body's rotating joint): [2, 3] lets a bore grow with its disc. For static solves on a
+    radially-free bore (`1 not in dofs` and `3 in dofs`), axial DOF 3 is held on the bore's axial-midplane ring so the boss
+    can contract axially by Poisson's ratio without artificial end-of-bore shear singularities."""
     frame = sim.settings.get("fixed_frame", "cartesian")
     if frame == "cartesian":
         return ["*BOUNDARY", "NFIXED,1,3"]
@@ -636,8 +639,54 @@ def _clamp(sim: Any, geom: Any, body: str) -> list[str]:
     if not dofs or any(d not in (1, 2, 3) for d in dofs):
         raise ValueError("settings.fixed_dofs must be a nonempty subset of [1, 2, 3]")
     a, b = o * MM, (o + ax) * MM
-    return (["*TRANSFORM, NSET=NFIXED, TYPE=C", ",".join(f"{x:.9e}" for x in (*a, *b)), "*BOUNDARY"]
-            + [f"NFIXED,{d},{d}" for d in dofs])
+    lines = ["*TRANSFORM, NSET=NFIXED, TYPE=C", ",".join(f"{x:.9e}" for x in (*a, *b))]
+    mid_axial = (
+        sim.physics == "structural_static"
+        and 1 not in dofs
+        and 3 in dofs
+        and mesh is not None
+        and fixed is not None
+        and len(fixed) > 0
+    )
+    if mid_axial:
+        index = {int(n): i for i, n in enumerate(mesh.ids)}
+        coords = mesh.nodes[[index[int(n)] for n in fixed]]
+        zs = (coords - o) @ ax
+        span = float(zs.max() - zs.min())
+        if span > max(2.0, 2.0 * float(size or 1.0)):
+            z_mid = 0.5 * float(zs.min() + zs.max())
+            dz = np.abs(zs - z_mid)
+            # Pick a single interior bore node closest to the axial midplane and sector mid-angle:
+            # centrifugal loading has identically zero net axial force, so a single u_z = 0 node
+            # removes the axial rigid-body mode with zero reaction force and zero Poisson restraint,
+            # while staying strictly away from cyclic-symmetry cut faces.
+            rel = coords - o - np.outer(zs, ax)
+            ref = np.array([1.0, 0.0, 0.0]) if abs(ax[0]) < 0.9 else np.array([0.0, 1.0, 0.0])
+            e1 = np.cross(ax, ref)
+            e1 /= np.linalg.norm(e1)
+            e2 = np.cross(ax, e1)
+            ang_raw = np.arctan2(rel @ e2, rel @ e1)
+            a_mid = float(math.atan2(float(np.sin(ang_raw).mean()), float(np.cos(ang_raw).mean())))
+            r_mean = float(np.linalg.norm(rel, axis=1).mean()) or 1.0
+            scale = max(float(size or 1.0), 1e-3)
+            if int(sim.settings.get("cyclic_sectors") or 0) > 1:
+                da = np.abs(np.arctan2(np.sin(ang_raw - a_mid), np.cos(ang_raw - a_mid)))
+                score = (dz / scale) ** 2 + (r_mean * da / scale) ** 2
+                mid_nodes = fixed[[int(np.argmin(score))]]
+            else:
+                targets = (a_mid, a_mid + 2.0 * math.pi / 3.0, a_mid - 2.0 * math.pi / 3.0)
+                picks = []
+                for t_ang in targets:
+                    da = np.abs(np.arctan2(np.sin(ang_raw - t_ang), np.cos(ang_raw - t_ang)))
+                    score = (dz / scale) ** 2 + (r_mean * da / scale) ** 2
+                    picks.append(int(fixed[int(np.argmin(score))]))
+                mid_nodes = np.array(sorted(set(picks)), dtype=int)
+            lines += _nset("NFIXED_Z", mid_nodes)
+            lines.append("*BOUNDARY")
+            for d in dofs:
+                lines.append(f"{'NFIXED_Z' if d == 3 else 'NFIXED'},{d},{d}")
+            return lines
+    return lines + ["*BOUNDARY"] + [f"NFIXED,{d},{d}" for d in dofs]
 
 
 def _drive_rpm(j: Any, case: Any) -> float | None:
@@ -713,7 +762,7 @@ def _solid_deck(sim: Any, geom: Any, body: str, size: float, work: Path) -> tupl
         mesh = tet_mesh({body: geom.step(body)}, labels, size=size)
     fixed = _fixed_nodes(mesh, geom, body)
     deck = deck_mesh(mesh) + deck_material(body, _props(sim, body, ("density", "youngsModulus", "poissonRatio")))
-    deck += _nset("NFIXED", fixed) + _clamp(sim, geom, body)
+    deck += _nset("NFIXED", fixed) + _clamp(sim, geom, body, mesh=mesh, fixed=fixed, size=size)
     if cyc:
         # a clamped node cannot also be a dependent of the cyclic constraint; its independent partner is clamped too
         left = np.setdiff1d(mesh.face_nodes[f"{body}:{sector.CYCLIC_LEFT}"], fixed)
@@ -770,6 +819,9 @@ def _level_key(sim: Any, obs: list[Any], geom: Any, body: str, factor: float, rp
     if sim.physics == "structural_static":
         # a cylindrical clamp's nodes printed in their local frame were dropped before U went global
         spec["outputs"] = "U global,S" if sim.settings.get("fixed_frame", "cartesian") != "cartesian" else "U,S"
+        dofs = sorted({int(d) for d in sim.settings.get("fixed_dofs", [1, 2, 3])})
+        if sim.settings.get("fixed_frame", "cartesian") == "cylindrical" and 1 not in dofs and 3 in dofs:
+            spec["axial_clamp"] = "midplane_node_v3"
     h.update(json.dumps(spec, sort_keys=True, default=str).encode())
     return h.hexdigest()
 
@@ -847,7 +899,12 @@ def structural_static(sim: Any, obs: list[Any], geom: Any, cases: dict[str, Any]
             u = next(iter(disp.values())) if disp else {}
             mags = {n: float(np.linalg.norm(v[:3])) / MM for n, v in u.items()}
             stresses = parse_stresses(sub / "job.dat")
-            peaks = _peak_stress(mesh, body, stresses[max(stresses)] if stresses else {}, fixed, o, ax)
+            radially_free = (
+                sim.settings.get("fixed_frame", "cartesian") == "cylindrical"
+                and 1 not in {int(d) for d in sim.settings.get("fixed_dofs", [1, 2, 3])}
+            )
+            clamp_mask = np.array([], dtype=int) if radially_free else fixed
+            peaks = _peak_stress(mesh, body, stresses[max(stresses)] if stresses else {}, clamp_mask, o, ax)
             solves[-1]["stress"] = peaks
             for ob in group:
                 if ob.quantity == "max_displacement":

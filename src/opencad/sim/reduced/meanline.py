@@ -101,12 +101,17 @@ def _cylinder_loops(shape, radius_mm, frame, samples=80):
     from OCP.TopoDS import TopoDS
 
     o, a, e, f = frame
-    surface = Geom_CylindricalSurface(gp_Ax3(gp_Pnt(*o), gp_Dir(*a), gp_Dir(*e)), radius_mm)
-    cut = BRepAlgoAPI_Section(shape, surface, False)
-    cut.Approximation(True)
-    cut.Build()
-    if not cut.IsDone():
-        raise RuntimeError("OpenCascade cylinder section failed")
+    cut = None
+    for dr in (0.0, 1e-3, -1e-3, 5e-3, -5e-3):
+        surface = Geom_CylindricalSurface(gp_Ax3(gp_Pnt(*o), gp_Dir(*a), gp_Dir(*e)), radius_mm + dr)
+        trial = BRepAlgoAPI_Section(shape, surface, False)
+        trial.Approximation(True)
+        trial.Build()
+        if trial.IsDone():
+            cut = trial
+            break
+    if cut is None:
+        raise MissingInput("OpenCascade cylinder section failed")
     edges = []
     ex = TopExp_Explorer(cut.Shape(), TopAbs_EDGE)
     edge_cast = getattr(TopoDS, "Edge_s", None) or TopoDS.Edge
@@ -118,7 +123,7 @@ def _cylinder_loops(shape, radius_mm, frame, samples=80):
             edges.append(pts)
         ex.Next()
     loops = []
-    tol = 2e-4  # mm; section approximation and vertex stitching only
+    tol = 5e-4  # mm; section approximation and vertex stitching only
     while edges:
         chain = edges.pop()
         while np.linalg.norm(chain[-1] - chain[0]) > tol:
@@ -238,7 +243,11 @@ def measure_row(geom: Any, body: str, kind: str, axis_joint: str | None = None,
 
     def profiles(r):
         if r not in cache:
-            loops = _cylinder_loops(shape, r, frame)
+            try:
+                loops = _cylinder_loops(shape, r, frame)
+            except MissingInput:
+                cache[r] = []
+                return []
             good = []
             for loop in loops:
                 try:

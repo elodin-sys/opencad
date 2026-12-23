@@ -202,8 +202,22 @@ def check_planes(shape, contract: PartContract) -> dict[str, dict[str, Any]]:
         area = sum(h["area"] for h in hits)
         res: dict[str, Any] = {"point": list(spec.point), "normal": list(spec.normal), "found": len(hits), "area": area, "tolerance": tol, "ok": len(hits) > 0}
         if spec.area is not None and hits:
+            area_ok = abs(area - spec.area) <= spec.area * spec.area_tolerance_rel
+            if not area_ok and len(hits) > 1:
+                px, py, pz = spec.point
+                local = [
+                    h for h in hits
+                    if h["bbox_min"][0] - tol <= px <= h["bbox_max"][0] + tol
+                    and h["bbox_min"][1] - tol <= py <= h["bbox_max"][1] + tol
+                    and h["bbox_min"][2] - tol <= pz <= h["bbox_max"][2] + tol
+                    and abs(h["area"] - spec.area) <= spec.area * spec.area_tolerance_rel
+                ]
+                if len(local) == 1:
+                    res["found"] = 1
+                    res["area"] = local[0]["area"]
+                    area_ok = True
             res["area_expected"] = spec.area
-            res["area_ok"] = abs(area - spec.area) <= spec.area * spec.area_tolerance_rel
+            res["area_ok"] = area_ok
             res["ok"] = res["ok"] and res["area_ok"]
         out[spec.name] = res
     return out

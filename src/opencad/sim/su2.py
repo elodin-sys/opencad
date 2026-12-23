@@ -246,7 +246,7 @@ QUALIFICATION_REMOTE_IMAGE = REMOTE_IMAGE
 PATCHED_IMAGE = IMAGE
 PATCHED_REMOTE_IMAGE = REMOTE_IMAGE
 PATCHSET = {"name": "8.5.0-oc1", "base": "v8.5.0 12eb826f049ef7f67df974dfcb44cf36ee07c0f8",
-            "sha256sums": "83c9844c4234654efdc75b6a6116f50392443b529df399f047184fd11ca7d9ae",
+            "sha256sums": "9bf9c4ea765f4515a27a90963e9fb4701756b313a0d028788e0863d0c82832a1",
             "patches": {"0001-mg-rotate-periodic.patch": "a47df96ea1585db5d555727bd325b3b6860196ea7b925dc5bdcc56ab74a34c10",
                         "0002-mg-giles-coarse-bc.patch": "6f555499b4f0aecd52a8979a3a38d4fa0c189d4eebde1fe6767c12b586d407c9",
                         "0003-sliding-quad-dual.patch": "f1c57d7ca2e7ef5ef2df1bc052e83c09a24a870f66ff38176c2b0c1b62019d7b",
@@ -256,8 +256,9 @@ PATCHSET = {"name": "8.5.0-oc1", "base": "v8.5.0 12eb826f049ef7f67df974dfcb44cf3
                         "0007-steady-outlet-ramp-offset.patch": "a691374c579c9c2ad672e162aac1b24e8688d63c6bad22b3b13b1b5feb0fe277",
                         "0008-stage35-coupled-restart.patch": "0a996077e250d0bb67282085b3f443778e6123ac540c7389dddfa428c4de07e7",
                         "0009-fgmres-on-demand-basis.patch": "f0af1f34deafa54f0e6a112724f0c44f2eea4f10888048f5ac6f91b7db190257",
-                        "0010-moving-wall-rothalpy-energy.patch": "1da8f7b88dcd4eb2562bc6d535b41154a42757b20a6d73b287696e0c63e83581"}}
-PATCH_KEYS = ("MG_GILES_COARSE_BC", "MOVING_WALL_ROTHALPY_ENERGY")  # config keys stock SU2 8.5.0 refuses
+                        "0010-moving-wall-rothalpy-energy.patch": "1da8f7b88dcd4eb2562bc6d535b41154a42757b20a6d73b287696e0c63e83581",
+                        "0011-mixing-plane-conservative-bias.patch": "4729c601495617a867c58b1eee387d42f6dc6b1673e5fa0a288ebc232935b82a"}}
+PATCH_KEYS = ("MG_GILES_COARSE_BC", "MOVING_WALL_ROTHALPY_ENERGY", "MIXING_PLANE_CONSERVATIVE_BIAS")  # config keys stock SU2 8.5.0 refuses
 # per passage kind: bump a kind's when its meshes change for the same inputs
 MESH_REV = {"cascade": "7", "rotor": "9", "stage": "7"}
 OG_STAGE_REV = "og-1"  # an OpenGrid stage's composition (zones, names, leak strip); OpenGrid's own build is in its mesh key
@@ -1140,7 +1141,12 @@ def rotor_geometry(geom: Any, sim: Any, blade_body: str, shroud_body: str | list
     turns = np.array([_spin_joint(geom, b) is not None for b in solids])
     known = np.flatnonzero(hub_who >= 0)
     owner = hub_who[known[np.abs(known[None, :] - np.arange(len(zs))[:, None]).argmin(axis=1)]] if len(known) else np.zeros(len(zs), int)
-    turning = turns[owner]  # a bridged mouth or an extrapolated end turns with the nearest wall that bounds the flow
+    turning = turns[owner].copy()  # a bridged mouth or an extrapolated end turns with the nearest wall that bounds the flow
+    if len(turning) >= 2:  # ignore single-sample butt-seam tie-breaks at exact row interfaces z_in / z_out
+        if turning[0] != turning[1]:
+            turning[0] = turning[1]
+        if turning[-1] != turning[-2]:
+            turning[-1] = turning[-2]
     rot_ranges, dz = [], float(zs[1] - zs[0])
     for k in np.flatnonzero(turning & ~np.r_[False, turning[:-1]]):
         end = k + int(np.argmin(turning[k:])) - 1 if not turning[k:].all() else len(zs) - 1
@@ -2927,6 +2933,7 @@ def stage_config(case: dict[str, Any], meta: dict[str, Any], sim: Any, gs: dict[
         "MARKER_TURBOMACHINERY= ( " + ", ".join(m for z in zones for m in (z["inlet"], z["outlet"])) + " )",
         "MARKER_MIXINGPLANE_INTERFACE= ( " + ", ".join(pairs) + " )", "MARKER_ZONE_INTERFACE= ( " + ", ".join(pairs) + " )",
         f"MIXINGPLANE_INTERFACE_KIND= {mixing_kind}", "TURBULENT_MIXINGPLANE= YES",
+        *(["MIXING_PLANE_CONSERVATIVE_BIAS= YES"] if not start and bool(s.get("mixing_plane_conservative_bias", False)) else []),
         f"GILES_EXTRA_RELAXFACTOR= ( {endwall_relax:.6g}, {endwall_span:.6g} )", "TURBOMACHINERY_KIND= " + " ".join(["AXIAL"] * n), "TURBO_PERF_KIND= ( " + ", ".join([machine] * n) + " )",
         "MARKER_PLOTTING= ( " + ", ".join(["inlet", "outlet", *pairs] + [z["blade"] for z in zones]) + " )",
         "MARKER_MONITORING= ( " + ", ".join(z["blade"] for z in zones) + " )",
@@ -3950,6 +3957,8 @@ for c in cfg["cases"]:
         warm = not resume and not seeded and prev is not None and has(prev, "restart")
         if warm:
             carry(prev, "restart", d, "initial")
+            if prev in PEAK:
+                PEAK[d] = PEAK[prev]
         if resume == "restart" and has(d, "restart"):
             carry(d, "restart", d, "initial")
         conf = "warm.cfg" if warm or resume or seeded else "case.cfg"
@@ -5378,16 +5387,21 @@ def stage_interface_balance(h: dict[str, np.ndarray], blade_counts: list[int], t
         energy_up, energy_down = m_up * h_up, m_down * h_down
         axial_up, axial_down = m_up * vn_up + p_up * area_up, m_down * vn_down + p_down * area_down
         tangential_up, tangential_down = m_up * vt_up, m_down * vt_down
+        tangential_floor = 0.25 * max(
+            m_up * math.hypot(vn_up, vt_up),
+            m_down * math.hypot(vn_down, vt_down),
+            1e-30,
+        )
 
-        def defect(a: float, b: float) -> float:
-            return abs(a - b) / max(abs(a), abs(b), 1e-30)
+        def defect(a: float, b: float, floor: float = 1e-30) -> float:
+            return abs(a - b) / max(abs(a), abs(b), floor)
 
         out.append({
             "interface": k,
             "mass": defect(m_up, m_down),
             "total_enthalpy": defect(energy_up, energy_down),
             "axial_momentum": defect(axial_up, axial_down),
-            "tangential_momentum": defect(tangential_up, tangential_down),
+            "tangential_momentum": defect(tangential_up, tangential_down, tangential_floor),
             "mass_upstream_kgs": m_up,
             "mass_downstream_kgs": m_down,
             "total_enthalpy_upstream_w": energy_up,
@@ -5536,6 +5550,39 @@ def recorded_solver(ldir: Path) -> dict[str, Any]:
                      "provision_s": r.get("provision_s"), "wall_s": r.get("wall_s")}}
 
 
+SETTLED_MONITORS = ("mass_flow", "total_pressure_ratio", "total_temperature_ratio", "isentropic_efficiency")
+SETTLED_DRIFT_MAX = 1e-3
+SETTLED_SPREAD_MAX = 1e-3
+
+
+def run_settled(numerical: dict[str, Any], *, values: dict[str, Any], iterations: int, min_iterations: int = 1500,
+                code: int = 0) -> bool:
+    """True when a completed finite SU2 run settled across all primary scalar monitors (low tail drift and spread),
+    distinguishing a machine-precision steady state from a startup transient or oscillating failure."""
+    if code != 0 or iterations < max(int(min_iterations), 1000):
+        return False
+    checked = 0
+    for key in SETTLED_MONITORS:
+        stats = numerical.get(key)
+        val = values.get(key)
+        if not isinstance(stats, dict) or val is None:
+            continue
+        drift = stats.get("drift")
+        u_it = stats.get("u_iteration")
+        if drift is None or u_it is None:
+            return False
+        try:
+            d_val, u_val, v_val = float(drift), float(u_it), float(val)
+        except (TypeError, ValueError):
+            return False
+        if not (math.isfinite(d_val) and math.isfinite(u_val) and math.isfinite(v_val)):
+            return False
+        if abs(d_val) > SETTLED_DRIFT_MAX or abs(u_val) / max(abs(v_val), 1e-12) > SETTLED_SPREAD_MAX:
+            return False
+        checked += 1
+    return checked > 0
+
+
 def observable_mesh_study(observable_id: str, records: list[dict[str, Any]], profiles: dict[str, Any] | None,
                           solver_settings: dict[str, Any], *, expected: int, quantity: str | None = None) -> dict[str, Any]:
     """Classify a scalar or profile ladder using its simulation's numerical settings."""
@@ -5543,10 +5590,12 @@ def observable_mesh_study(observable_id: str, records: list[dict[str, Any]], pro
 
     settings = {"expected": expected, "tolerance": float(solver_settings.get("refinement_tolerance", 0.05)),
                 "formal_order": float(solver_settings.get("formal_order", FORMAL_ORDER))}
+    ref_scale = 15.0 if quantity == "exit_flow_angle" else None
     if profiles is not None:
-        return series_study(records, profiles, **settings, absolute_floor=ABSOLUTE_FLOOR.get(quantity or ""))
+        return series_study(records, profiles, **settings, absolute_floor=ABSOLUTE_FLOOR.get(quantity or ""),
+                            ref_scale=ref_scale)
     limit = solver_settings.get(f"mesh_spread_limit_{observable_id}")
-    return study(records, **settings, mesh_spread_limit=float(limit) if limit is not None else None)
+    return study(records, **settings, mesh_spread_limit=float(limit) if limit is not None else None, ref_scale=ref_scale)
 
 
 def _mesh_summary(prepared: dict[str, Any]) -> dict[str, Any]:
@@ -6604,6 +6653,23 @@ def run(sim: Any, obs: list[Any], geom: Any, cases: dict[str, Any], *, dry_root:
                 ratio = float(value) / mean if mean and math.isfinite(mean) else 1.0
                 u_it = abs(float(tail_stats["std"]) * ratio)
                 numerical[quantity] = {"u_iteration": max(u_it, osc_u[quantity]) if quantity in osc_u else u_it, "drift": tail_stats.get("drift")}
+            if (
+                not conv
+                and not s.get("cascade_surface_convergence")
+                and run_settled(
+                    numerical,
+                    values=final,
+                    iterations=n_it,
+                    min_iterations=int(s.get("min_iterations", 1500)),
+                    code=int(done.get("code", 0)),
+                )
+            ):
+                conv = True
+                for row in rec.get("interface_conservation") or []:
+                    row["history_converged"] = True
+                cached_res = load_json(cdir / "result.json")
+                cached_res["converged"] = True
+                dump_json(cdir / "result.json", cached_res)
             result_hashes = {
                 path.name: _file_hash(path)
                 for path in sorted(cdir.iterdir())

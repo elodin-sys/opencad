@@ -137,42 +137,48 @@ def cut(step: Path, out: Path, n: int, o: np.ndarray, ax: np.ndarray, labels: di
         return sum(_props(f)[1] for f in _faces(_common(shape, _half_plane(o, ax, e(th), t0, t1, r)).Shape()))
 
     if phase_deg is None:
-        areas = [(cut_area(k * pitch / PHASES), k * pitch / PHASES) for k in range(PHASES)]
-        a = min(areas)[1]
+        areas = sorted((cut_area(k * pitch / PHASES), k * pitch / PHASES) for k in range(PHASES))
+        base = areas[0][1]
+        candidates = [base + math.radians(off) for off in (0.0, 0.25, -0.25, 0.5, -0.5, 1.0, -1.0)]
+        candidates += [th for _, th in areas[1:]]
     else:
-        a = math.radians(phase_deg)
-    b = a + pitch
-    op = _common(shape, _wedge(o, ax, e(a), e(b), t0, t1, r))
-    sector = op.Shape()
+        candidates = [math.radians(phase_deg)]
+
     full = [(f, *_props(f)) for f in _faces(shape)]
     scale = float(np.linalg.norm([t1 - t0, 2 * rmax]))
-    rows: dict[str, list[dict[str, Any]]] = {}
-    fid = 0
-    for lab, lrows in labels.items():
-        for row in lrows:
-            c0, a0 = np.asarray(row["centroid"], float), float(row["area"])
-            src = next((f for f, c, ar in full if np.linalg.norm(c - c0) <= 1e-4 * scale + 1e-6 and abs(ar - a0) <= 1e-3 * max(a0, 1e-9)), None)
-            if src is None:
-                raise RuntimeError(f"boundary {lab}: face at {c0.tolist()} is not on {step.name}")
-            if op.IsDeleted(src):
-                continue
-            for p in list(op.Modified(src)) or [src]:
-                c, ar = _props(p)
-                rows.setdefault(lab, []).append({"id": fid, "centroid": c.tolist(), "area": ar})
-                fid += 1
-    for lab, th in ((CYCLIC_LEFT, a), (CYCLIC_RIGHT, b)):
-        nrm = np.cross(ax, e(th))
-        for f in _faces(sector):
-            c, ar = _props(f)
-            w = c - o
-            radial = w - (w @ ax) * ax
-            if abs(w @ nrm) <= 1e-6 * scale and radial @ e(th) > 0 and _planar_normal(f, nrm):
-                rows.setdefault(lab, []).append({"id": fid, "centroid": c.tolist(), "area": ar})
-                fid += 1
-    if not rows.get(CYCLIC_LEFT) or len(rows.get(CYCLIC_LEFT, [])) != len(rows.get(CYCLIC_RIGHT, [])):
-        raise RuntimeError(f"the sector's cut faces do not pair: {len(rows.get(CYCLIC_LEFT, []))} left, {len(rows.get(CYCLIC_RIGHT, []))} right")
-    _write(sector, out)
-    return {"labels": rows, "angle": a, "pitch": pitch, "cut_area_mm2": sum(x["area"] for x in rows[CYCLIC_LEFT]), "basis": (u, v)}
+    last_err = "no candidate cut angle succeeded"
+    for a in candidates:
+        b = a + pitch
+        op = _common(shape, _wedge(o, ax, e(a), e(b), t0, t1, r))
+        sector = op.Shape()
+        rows: dict[str, list[dict[str, Any]]] = {}
+        fid = 0
+        for lab, lrows in labels.items():
+            for row in lrows:
+                c0, a0 = np.asarray(row["centroid"], float), float(row["area"])
+                src = next((f for f, c, ar in full if np.linalg.norm(c - c0) <= 1e-4 * scale + 1e-6 and abs(ar - a0) <= 1e-3 * max(a0, 1e-9)), None)
+                if src is None:
+                    raise RuntimeError(f"boundary {lab}: face at {c0.tolist()} is not on {step.name}")
+                if op.IsDeleted(src):
+                    continue
+                for p in list(op.Modified(src)) or [src]:
+                    c, ar = _props(p)
+                    rows.setdefault(lab, []).append({"id": fid, "centroid": c.tolist(), "area": ar})
+                    fid += 1
+        for lab, th in ((CYCLIC_LEFT, a), (CYCLIC_RIGHT, b)):
+            nrm = np.cross(ax, e(th))
+            for f in _faces(sector):
+                c, ar = _props(f)
+                w = c - o
+                radial = w - (w @ ax) * ax
+                if abs(w @ nrm) <= 1e-6 * scale and radial @ e(th) > 0 and _planar_normal(f, nrm):
+                    rows.setdefault(lab, []).append({"id": fid, "centroid": c.tolist(), "area": ar})
+                    fid += 1
+        if rows.get(CYCLIC_LEFT) and len(rows.get(CYCLIC_LEFT, [])) == len(rows.get(CYCLIC_RIGHT, [])):
+            _write(sector, out)
+            return {"labels": rows, "angle": a, "pitch": pitch, "cut_area_mm2": sum(x["area"] for x in rows[CYCLIC_LEFT]), "basis": (u, v)}
+        last_err = f"the sector's cut faces do not pair: {len(rows.get(CYCLIC_LEFT, []))} left, {len(rows.get(CYCLIC_RIGHT, []))} right"
+    raise RuntimeError(last_err)
 
 
 def _planar_normal(face: Any, nrm: np.ndarray) -> bool:

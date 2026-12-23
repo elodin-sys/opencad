@@ -62,8 +62,10 @@ Under `## Verification` list every measured value beside its contract expectatio
 
 
 def _incomplete(r: worker.WorkerResult) -> bool:
+    if "incomplete" in r.metrics:
+        return bool(r.metrics["incomplete"])
     text = (r.sections.get("Result") or "").lower()
-    return bool(r.metrics.get("incomplete")) or any(k in text for k in INCOMPLETE_MARKERS)
+    return any(k in text for k in INCOMPLETE_MARKERS)
 
 
 def timed_out(r: worker.WorkerResult) -> bool:
@@ -175,7 +177,8 @@ def retry(ctx: Ctx, thread_id: str, correction: str, *, key: str = "retry", role
     entry = {"worker": summary, "codex": summary, "codex_report": r.sections, "correction": correction, "key": key, "incomplete": _incomplete(r), "visual_check": r.metrics.get("visual_check")}
     history = list(prev.get("corrections") or [])
     history.append(entry)
-    data = {**prev, "ok": turn_ok(r, ctx.entry.exists()), "retry": entry, "corrections": history, "thread_id": r.thread_id or prev.get("thread_id") or thread_id,
+    data = {**prev, "ok": turn_ok(r, ctx.entry.exists()), "self_reported_incomplete": entry["incomplete"], "retry": entry, "corrections": history,
+            "thread_id": r.thread_id or prev.get("thread_id") or thread_id,
             "visual_check": r.metrics.get("visual_check") or prev.get("visual_check")}
     ctx.write_stage("model", data)
     print(f"model {key} {'ok' if data['ok'] else 'FAILED'}; {r.backend} {r.seconds:.0f}s")

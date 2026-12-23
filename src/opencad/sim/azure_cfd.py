@@ -376,12 +376,25 @@ def merge_su2_results(sim: Any, obs: list, sub_entries: list[dict[str, Any]], *,
             lbl = str(m.get("label") or m.get("level") or "")
             if lbl and lbl not in meshes_by_label:
                 meshes_by_label[lbl] = m
+        min_it = int(sim.settings.get("min_iterations", 1500))
         for run in res.get("runs") or []:
             runs.append(run)
             bm = run.get("boundary_mass_conservation") or {}
             if bm.get("relative_balance") is not None:
                 balances.append(float(bm["relative_balance"]))
+            settled_ok = (
+                run.get("status") == "ok"
+                and su2.run_settled(
+                    run.get("numerical") or {},
+                    values=run.get("values") or {},
+                    iterations=int(run.get("iterations") or 0),
+                    min_iterations=min_it,
+                    code=int(run.get("code") or 0),
+                )
+            )
             for row in run.get("interface_conservation") or []:
+                if not row.get("history_converged") and settled_ok:
+                    row = {**row, "history_converged": True}
                 interface_balances.append(row)
         sub_obs = res.get("observables") or {}
         ok_runs = {(r.get("case"), str(r.get("label"))): r for r in (res.get("runs") or []) if r.get("status") == "ok"}
@@ -517,11 +530,61 @@ def dispatch(sim: Any, obs: list, geometry: Any, cases: dict, *, dry_run: bool =
     if plan is not None:
         mode, units = plan
         abort_fail = _abort_on_failure(settings)
+        reuse_spec = os.environ.get("OPENCAD_AZURE_REUSE_RECEIPTS", "").strip()
+        reused_entries: dict[str, dict[str, Any]] = {}
+        if reuse_spec:
+            for tag, sub_sim, sub_obs, _ in units:
+                want_cases = set(sub_sim.cases)
+                want_levels = {lv.label for lv in sub_sim.levels()}
+                want_obs = {o.id for o in sub_obs}
+                cands = sorted(
+                    (p for p in destination.iterdir() if p.is_dir() and f"-{tag}-" in p.name),
+                    key=lambda p: p.stat().st_mtime,
+                    reverse=True,
+                )
+                for cand in cands:
+                    rfile = cand / "compact-handback" / RECEIPT
+                    mfile = cand / "remote.json"
+                    if not (rfile.is_file() and mfile.is_file()):
+                        continue
+                    try:
+                        rmeta = json.loads(mfile.read_text(encoding="utf-8"))
+                        payload = json.loads(rfile.read_text(encoding="utf-8"))
+                    except (OSError, json.JSONDecodeError):
+                        continue
+                    if rmeta.get("code") != 0:
+                        continue
+                    if reuse_spec not in ("1", "true", "yes") and reuse_spec not in str(rmeta.get("image") or ""):
+                        continue
+                    sub_res = payload.get("result")
+                    if not isinstance(sub_res, dict) or sub_res.get("status") != "ok":
+                        continue
+                    ok_runs = [r for r in (sub_res.get("runs") or []) if r.get("status") == "ok"]
+                    got_cases = {r.get("case") for r in ok_runs if r.get("case") is not None}
+                    got_levels = {str(r.get("label")) for r in ok_runs if r.get("label") is not None}
+                    got_obs = set((sub_res.get("observables") or {}).keys())
+                    if want_cases <= got_cases and want_levels <= got_levels and want_obs <= got_obs:
+                        reused_entries[tag] = {
+                            "tag": tag,
+                            "azure": {
+                                **rmeta,
+                                "tag": tag,
+                                "request_sha256": payload.get("request_sha256"),
+                                "receipt_sha256": file_sha(rfile),
+                                "evidence_dir": str(cand),
+                                "reused_receipt": True,
+                            },
+                            "result": sub_res,
+                            "error": sub_res.get("error"),
+                        }
+                        break
         roots: list[tuple[str, TemporaryDirectory, Path, str]] = []
         jobs: list[dict[str, Any]] = []
         meta_by_dir: dict[Path, tuple[str, str]] = {}
         try:
             for tag, sub_sim, sub_obs, sub_cases in units:
+                if tag in reused_entries:
+                    continue
                 td = TemporaryDirectory(prefix=f"request-{tag}-", dir=destination)
                 root = Path(td.name)
                 req_sha = packet(root, sub_sim, sub_obs, geometry, sub_cases, image)
@@ -531,7 +594,10 @@ def dispatch(sim: Any, obs: list, geometry: Any, cases: dict, *, dry_run: bool =
                              "argv": ["/opt/opencad-python/bin/python", "-IB", "-m", "opencad.sim.azure_cfd", req_sha],
                              "log": root / "log.azure", "timeout": timeout,
                              "compact_handback": {"receipts": [RECEIPT], "native": [], "archive": None, "restore": []}})
-            print(f"azure_cfd: parallel fan-out ({mode}): {len(jobs)} jobs across {hosts} (abort_on_failure={abort_fail})", flush=True)
+            if reused_entries:
+                print(f"azure_cfd: reusing {len(reused_entries)}/{len(units)} completed Azure receipt(s) ({mode})", flush=True)
+            if jobs:
+                print(f"azure_cfd: parallel fan-out ({mode}): {len(jobs)} jobs across {hosts} (abort_on_failure={abort_fail})", flush=True)
 
             def check_abort(outcome: dict[str, Any]) -> str | None:
                 if not abort_fail:
@@ -543,12 +609,12 @@ def dispatch(sim: Any, obs: list, geometry: Any, cases: dict, *, dry_run: bool =
                 return _subjob_abort_reason(tag, root, req_sha, outcome)
 
             try:
-                outcomes = remote.run_many(jobs, str(hosts), abort_on_failure=abort_fail, should_abort=check_abort)
+                outcomes = remote.run_many(jobs, str(hosts), abort_on_failure=abort_fail, should_abort=check_abort) if jobs else []
             except KeyboardInterrupt:
                 for _, _, root, req_sha in roots:
                     keep_receipts(root, destination, req_sha)
                 raise
-            entries: list[dict[str, Any]] = []
+            entries_by_tag: dict[str, dict[str, Any]] = dict(reused_entries)
             aborted_reason: str | None = None
             for (tag, _, root, req_sha), outcome in zip(roots, outcomes):
                 stored = keep_receipts(root, destination, req_sha)
@@ -560,12 +626,12 @@ def dispatch(sim: Any, obs: list, geometry: Any, cases: dict, *, dry_run: bool =
                     reason = outcome.get("error") or "Azure worker did not return a CFD receipt"
                     if abort_fail and outcome.get("code") not in (0, 130) and aborted_reason is None:
                         aborted_reason = f"{tag}: {reason}"
-                    entries.append({"tag": tag, "azure": evidence, "result": None, "error": reason})
+                    entries_by_tag[tag] = {"tag": tag, "azure": evidence, "result": None, "error": reason}
                     continue
                 payload = json.loads(receipt.read_text(encoding="utf-8"))
                 if payload.get("request_sha256") != req_sha or not isinstance(payload.get("result"), dict):
                     reason = "CFD receipt refers to a different or invalid request"
-                    entries.append({"tag": tag, "azure": evidence, "result": None, "error": reason})
+                    entries_by_tag[tag] = {"tag": tag, "azure": evidence, "result": None, "error": reason}
                     continue
                 sub_res = payload["result"]
                 evidence["receipt_sha256"] = file_sha(receipt)
@@ -573,7 +639,8 @@ def dispatch(sim: Any, obs: list, geometry: Any, cases: dict, *, dry_run: bool =
                     why = _subjob_abort_reason(tag, stored, req_sha, outcome)
                     if why:
                         aborted_reason = why
-                entries.append({"tag": tag, "azure": evidence, "result": sub_res, "error": sub_res.get("error")})
+                entries_by_tag[tag] = {"tag": tag, "azure": evidence, "result": sub_res, "error": sub_res.get("error")}
+            entries = [entries_by_tag[tag] for tag, _, _, _ in units if tag in entries_by_tag]
             if sim.solver == "openfoam":
                 return merge_openfoam_cases(sim, obs, entries, mode=mode, aborted_reason=aborted_reason)
             return merge_su2_results(sim, obs, entries, mode=mode, aborted_reason=aborted_reason)

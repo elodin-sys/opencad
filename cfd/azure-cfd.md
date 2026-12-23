@@ -12,10 +12,10 @@ by immutable registry digest using `azure_worker_image` or `OPENCAD_AZURE_SU2_WO
 OpenFOAM routes mesh with OpenGrid (`blade_rows`) or cfMesh, so the OpenFOAM worker must carry cfMesh: build it with
 `docker/cfd-worker/cfmesh.Dockerfile` (which also strips `snappyHexMesh` and `snappyRefineMesh`), then overlay the current `src/opencad` with `docker/cfd-worker/stage-overlay.sh`
 and `overlay.Dockerfile` (the worker refuses a packet whose source revision differs from the image's). The image built
-from the current tree (12 Dec 2026, src `eaa3aca69d`, overlaid on `372b5ccd96` with `snappyHexMesh` removed, opt-in B-rep blade section cuts, and Codex worker resume/CLI fixes) is
-`opencadhpc65eca3.azurecr.io/cfd-worker-openfoam@sha256:79087af7d0f7ad66a2283ec992f7263856138fcd1e1c74925f45b4daaef38241`.
-The SU2 worker overlaid the same way, on the 12 Dec 2026 SU2 worker `cfd-worker-su2@sha256:8c2cb7fd1f8ed106a2526f0fc77b177f0daa304fa0e833b324d7f22cc15c83a0` (from 10 Dec `fc9cbda4b1`), is
-`opencadhpc65eca3.azurecr.io/cfd-worker-su2@sha256:c065063331ba7214e3711930ad7306768b677b5cbccc2466c962186c88e2f0c6`.
+from the current tree (17 Dec 2026, src `a1a854c3a2`, overlaid on `79087af7d0` with Workstream P gate hardening, B-rep curved-seat clearance, all-pairs interference sweep, verified non-gear `cam` + B-rep point anchoring, and `structural_criteria.py`, plus Stage B0 Tier-1/Tier-2 SU2 adapter fixes) is
+`opencadhpc65eca3.azurecr.io/cfd-worker-openfoam@sha256:b723e917d0a79bd130642399ec6da94f678b51895298511569f8b72ee75c6e63`.
+The SU2 worker overlaid the same way, carrying `su2:8.5.0-oc1-p11-amd64-v3@sha256:2c2106f48800967026529d79208e595f8caba0f9eae8e242a63282834e7e92c6` (SU2 `8.5.0-oc1` with patches `0001`–`0011`, adding opt-in `MIXING_PLANE_CONSERVATIVE_BIAS`), is
+`opencadhpc65eca3.azurecr.io/cfd-worker-su2@sha256:acbb976380e90d99c627cba31d38efafe669b2126e0e530b126228201f64f4cc`.
 Any later source change needs a new overlay of both.
 `--dry-run` lists the planned levels without generating a mesh or allocating a VM.
 `OPENCAD_LOCAL_CFD=1` instead runs the adapter's own local container path on this host or a Prism machine (approved for

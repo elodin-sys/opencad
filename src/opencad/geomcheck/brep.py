@@ -377,6 +377,7 @@ def classify_points(shape: TopoDS_Shape, points: list[tuple[float, float, float]
     out = []
     for x, y, z in points:
         state = "out"
+        on_count = 0
         for s in sols:
             clf = BRepClass3d_SolidClassifier(s, gp_Pnt(x, y, z), tol)
             st = clf.State()
@@ -384,7 +385,10 @@ def classify_points(shape: TopoDS_Shape, points: list[tuple[float, float, float]
                 state = "in"
                 break
             if st == TopAbs_ON:
+                on_count += 1
                 state = "on"
+        if state == "on" and on_count >= 2:
+            state = "in"
         out.append(state)
     return out
 

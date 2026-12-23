@@ -195,16 +195,49 @@ KINEMATIC = ("joint_value", "joint_range", "point_x", "point_y", "point_z")
 SERIES_STEP = 1.0  # deg or mm between the drive values of a kinematic series
 
 
+POINT_ON_BODY_TOL_MM = 0.25
+
+
 def measured_contract(a: Any, kin: dict[str, Any]) -> tuple[Any, str | None]:
-    """The contract with every transmission's declared ratio replaced by the evaluator's measurement (tooth counts, rack pitch)."""
+    """The contract with every gear transmission's declared ratio replaced by the evaluator's measurement (tooth counts, rack
+    pitch). Non-gear transmissions (cam, belt, chain, screw, linkage) have no gear teeth to count; once kinematics.json verifies
+    them (ok: True), their coupling ratio is carried through (or replaced by ratio_measured if present)."""
     trans = kin.get("transmissions") or {}
     out = []
     for t in a.transmissions:
-        m = (trans.get(t.name) or {}).get("ratio_measured")
-        if m is None:
+        entry = trans.get(t.name) or {}
+        m = entry.get("ratio_measured")
+        if m is not None:
+            out.append(t.model_copy(update={"ratio": float(m)}))
+        elif t.kind != "gear" and entry.get("ok"):
+            out.append(t)
+        else:
             return None, f"transmission {t.name} has no measured ratio"
-        out.append(t.model_copy(update={"ratio": float(m)}))
     return a.model_copy(update={"transmissions": out}), None
+
+
+def _brep_point_distance_mm(actx: AsmCtx, body: str, location: list[float] | tuple[float, ...]) -> float | None:
+    """Exact OpenCascade minimum distance (mm) from a rest-pose world point to `body`'s placed B-rep STEP, or None if unavailable."""
+    placed_step = getattr(actx, "placed_step", None)
+    if placed_step is None:
+        return None
+    step_path = placed_step(body)
+    if not step_path.exists():
+        return None
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
+    from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+    from OCP.gp import gp_Pnt
+
+    from opencad.geomcheck import brep
+
+    shape = brep.read_step(step_path)
+    raw = shape.wrapped if hasattr(shape, "wrapped") else shape
+    vtx = BRepBuilderAPI_MakeVertex(gp_Pnt(float(location[0]), float(location[1]), float(location[2]))).Vertex()
+    ext = BRepExtrema_DistShapeShape(vtx, raw)
+    ext.Perform()
+    if not ext.IsDone():
+        return None
+    return float(ext.Value())
 
 
 def _input(a: Any, o: Any) -> tuple[str | None, tuple[float, float] | None]:
@@ -243,22 +276,31 @@ def kinematic(actx: AsmCtx, o: Any, kin: dict[str, Any]) -> dict[str, Any]:
     if not all(info["ok"] for _, info in path):
         bad = next((q, info) for q, (_, info) in zip(qs, path) if not info["ok"])
         return {"status": "failed", "note": f"the mechanism does not solve at {drive} = {bad[0]:g} (closure {bad[1]['closure_mm']:.3g} mm, free {bad[1]['free']})"}
+    brep_dist: float | None = None
     if o.quantity.startswith("joint_"):
         ys = np.array([jm.displacement(a, placements, v, o.joint) for v, _ in path])
         if a.joint(o.joint).closure and a.joint(o.joint).rotates:
             ys = np.degrees(np.unwrap(np.radians(ys)))
     else:
+        brep_dist = _brep_point_distance_mm(actx, o.body, o.location)
+        if brep_dist is not None and brep_dist > POINT_ON_BODY_TOL_MM:
+            return {
+                "status": "failed",
+                "note": f"point {list(o.location)} lies {brep_dist:.3f} mm off exported B-rep body {o.body} (tol {POINT_ON_BODY_TOL_MM} mm)",
+                "brep_distance_mm": brep_dist,
+            }
         axis = "xyz".index(o.quantity[-1])
         rest = np.linalg.inv(placements[o.body])
         loc = np.array([*o.location, 1.0])
         ys = np.array([(jm.poses(a, placements, v)[o.body] @ rest @ loc)[axis] for v, _ in path])
     ys = ys[len(lead):]
-    src = f"kinematics: {drive} solved by continuation with measured transmission ratios"
+    src = f"kinematics: {drive} solved by continuation with measured/verified transmission ratios"
+    extra = {"brep_distance_mm": brep_dist} if brep_dist is not None else {}
     if o.quantity == "joint_range":
         return {"status": "ok", "value": float(ys.max() - ys.min()), "unit": o.unit, "source": src, "range": [float(ys.min()), float(ys.max())]}
     if o.at is not None:
-        return {"status": "ok", "value": float(ys[-1]), "unit": o.unit, "source": f"{src}, at {drive} = {o.at:g}"}
-    return {"status": "ok", "value": None, "series": {"x": qs[len(lead):], "y": ys.tolist()}, "unit": o.unit, "source": f"{src}, over motion {o.motion}"}
+        return {"status": "ok", "value": float(ys[-1]), "unit": o.unit, "source": f"{src}, at {drive} = {o.at:g}", **extra}
+    return {"status": "ok", "value": None, "series": {"x": qs[len(lead):], "y": ys.tolist()}, "unit": o.unit, "source": f"{src}, over motion {o.motion}", **extra}
 
 
 def load_placements(actx: AsmCtx) -> tuple[dict[str, np.ndarray], bool]:

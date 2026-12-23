@@ -16,8 +16,30 @@ from opencad.sim import MESHED
 RETRYABLE = ("bom_complete", "joint_fidelity", "clearances", "motion_clear", "fluid_domain", "export_agreement", "source_hygiene")
 
 
-def _g(id_: str, tier: str, title: str, ok: bool | None, evidence: list[str], failure_means: str, knob: str, details: Any = None) -> dict[str, Any]:
-    return {"id": id_, "tier": tier, "title": title, "ok": ok, "evidence": evidence, "failure_means": failure_means, "knob": knob, "details": details}
+def _g(
+    id_: str,
+    tier: str,
+    title: str,
+    ok: bool | None,
+    evidence: list[str],
+    failure_means: str,
+    knob: str,
+    details: Any = None,
+    *,
+    status: str | None = None,
+) -> dict[str, Any]:
+    resolved_status = status if status is not None else ("PASS" if ok is True else ("FAIL" if ok is False else "N/A"))
+    return {
+        "id": id_,
+        "tier": tier,
+        "title": title,
+        "ok": ok,
+        "status": resolved_status,
+        "evidence": evidence,
+        "failure_means": failure_means,
+        "knob": knob,
+        "details": details,
+    }
 
 
 def _resolution(name: str, st: dict[str, Any]) -> str:
@@ -123,9 +145,19 @@ def evaluate(actx: AsmCtx) -> dict[str, Any]:
                     "the placement transforms in the assembly source", {"failing": bad_j}))
     cl = ver.get("clearances") or {}
     bad_c = [n for n, c in cl.items() if not c.get("ok")]
-    gates.append(_g("clearances", "A", "Static clearances and seats at rest", (not bad_c) if cl else None,
-                    [f"{R}/verify.json clearances.<name>; failing: {bad_c or 'none'}"], "bodies interpenetrate or do not seat at rest",
-                    "the placement (or the part if its interface is wrong)", {"failing": bad_c}))
+    sweep = ver.get("undeclared_interferences")
+    overlaps = (sweep.get("overlaps") or []) if isinstance(sweep, dict) else []
+    sweep_ran = isinstance(sweep, dict) and (bool(overlaps) or sweep.get("pairs_total", 0) > 0 or sweep.get("ok") is False)
+    sweep_ok = (sweep.get("ok") is True and not overlaps) if isinstance(sweep, dict) else True
+    clearances_ok: bool | None = ((not bad_c) and sweep_ok) if (cl or sweep_ran) else None
+    overlap_summary = ", ".join(f"{o['a']}/{o['b']}={o['volume_mm3']:.4g}mm3" for o in overlaps) or "none"
+    clearance_evidence = [f"{R}/verify.json clearances.<name>; failing: {bad_c or 'none'}"]
+    if isinstance(sweep, dict):
+        clearance_evidence.append(f"{R}/verify.json undeclared_interferences.overlaps: {overlap_summary}")
+    gates.append(_g("clearances", "A", "Static clearances and seats at rest", clearances_ok,
+                    clearance_evidence, "bodies interpenetrate or do not seat at rest",
+                    "the placement (or the part if its interface is wrong)",
+                    {"failing": bad_c, "undeclared_overlaps": overlaps}))
     motions, trans = kin.get("motions") or {}, kin.get("transmissions") or {}
     bad_m = [n for n, m in motions.items() if not m.get("ok")] + [n for n, t in trans.items() if not t.get("ok")]
     gates.append(_g("motion_clear", "A", "Every drive moves through its range without interference; gears mesh; ratios match tooth counts",
@@ -151,22 +183,70 @@ def evaluate(actx: AsmCtx) -> dict[str, Any]:
                     agree_ok, [f"{R}/verify.json agreement.bodies.<body>.volume_rel/hausdorff_mm; envelope.max_error = {env.get('max_error')} (tol {env.get('tolerance')})"],
                     "a body was rebuilt, scaled or clipped instead of placed", "the assembly source (import, never rebuild)", None))
     obs = sim.get("observables") or {}
+    bounded_specs = [
+        o.id for o in (getattr(a, "observables", None) or [])
+        if o.min is not None or o.max is not None or o.expected is not None
+    ]
     reqs = {k: v["requirement"] for k, v in obs.items() if v.get("requirement")}
-    judged = {k: r for k, r in reqs.items() if r.get("ok") is not None}
-    undetermined = [k for k, r in reqs.items() if r.get("ok") is None and obs[k].get("status") == "ok"]
+    bounded_ids = list(dict.fromkeys([*bounded_specs, *reqs]))
+    missing_bounded = [
+        k for k in bounded_ids
+        if k not in obs or obs[k].get("status") != "ok" or obs[k].get("value") is None
+    ]
+    judged = {
+        k: reqs[k] for k in bounded_ids
+        if k not in missing_bounded and k in reqs and reqs[k].get("ok") is not None
+    }
+    undetermined = [
+        k for k in bounded_ids
+        if k not in missing_bounded and (reqs.get(k) or {}).get("ok") is None
+    ]
+    unmet = [k for k, r in judged.items() if not r["ok"]]
+    unavailable_obs = [k for k, v in obs.items() if v.get("status") != "ok"]
+    for k in missing_bounded:
+        if k not in unavailable_obs:
+            unavailable_obs.append(k)
 
     def _band(k: str) -> str:
-        lo, hi = reqs[k].get("value_band") or (None, None)
-        return f"{k}={obs[k].get('value'):.4g}" + (f" (band {lo:.4g}..{hi:.4g})" if lo is not None and lo != hi else "") if obs[k].get("value") is not None else f"{k}=-"
+        row = obs.get(k) or {}
+        req = reqs.get(k) or {}
+        lo, hi = req.get("value_band") or (None, None)
+        if row.get("status") == "ok" and row.get("value") is not None:
+            return f"{k}={row['value']:.4g}" + (f" (band {lo:.4g}..{hi:.4g})" if lo is not None and lo != hi else "")
+        return f"{k}=-"
+
+    if not sim or not bounded_ids:
+        perf_ok: bool | None = None
+        perf_status = "N/A"
+    elif unmet:
+        perf_ok = False
+        perf_status = "FAIL"
+    elif missing_bounded or undetermined:
+        perf_ok = False
+        perf_status = "INCOMPLETE"
+    else:
+        perf_ok = True
+        perf_status = "PASS"
+
+    perf_headline = f"{R}/simulate.json observables.<id>.requirement: " + (", ".join(_band(k) for k in bounded_ids) or "none declared")
+    if perf_status == "INCOMPLETE":
+        reasons = []
+        if missing_bounded:
+            reasons.append("missing predictions: " + ", ".join(missing_bounded))
+        if undetermined:
+            reasons.append("undetermined: " + ", ".join(undetermined))
+        perf_headline = f"INCOMPLETE ({'; '.join(reasons)}); " + perf_headline
 
     gates.append(_g("performance", "B", "Every predicted observable meets the requirement the sources state over its numerical band (value +- 2 u_numerical)",
-                    (all(r["ok"] for r in judged.values())) if judged else None,
-                    [f"{R}/simulate.json observables.<id>.requirement: " + ", ".join(_band(k) for k in reqs) or "none declared",
+                    perf_ok,
+                    [perf_headline,
                      "undetermined (the band straddles the requirement): " + (", ".join(undetermined) or "none"),
-                     "unavailable predictions: " + (", ".join(k for k, v in obs.items() if v.get("status") != "ok") or "none")],
+                     "missing bounded predictions: " + (", ".join(missing_bounded) or "none"),
+                     "unavailable predictions: " + (", ".join(unavailable_obs) or "none")],
                     "the machine does not do what the sources require at an operating case", "the design (a new change request), never the inputs",
-                    {"unmet": [k for k, r in judged.items() if not r["ok"]], "undetermined": undetermined,
-                     "unavailable": [k for k, v in obs.items() if v.get("status") != "ok"]}))
+                    {"verdict": perf_status, "unmet": unmet, "undetermined": undetermined,
+                     "missing": missing_bounded, "unavailable": unavailable_obs},
+                    status=perf_status))
     sims = sim.get("simulations") or {}
     cons = {f"{s}.{c}": v for s, r in sims.items() for c, v in (r.get("conservation") or {}).items()}
     gates.append(_g("conservation", "B", "Energy, mass and force balances of every analysis close within their tolerance", (all(v.get("ok") for v in cons.values())) if cons else None,
@@ -227,11 +307,21 @@ def evaluate(actx: AsmCtx) -> dict[str, Any]:
                     (not truth_refs and bool(hy.get("ok"))) if ver else None, [f"{R}/verify.json hygiene.truth_refs = {truth_refs}"],
                     "evaluator truth leaked into the design", "remove the reference", None))
     failed = [g["id"] for g in gates if g["ok"] is False]
+    incomplete = [g["id"] for g in gates if g.get("status") == "INCOMPLETE"]
+    hard_failed = [g for g in failed if g not in incomplete]
     passed = [g["id"] for g in gates if g["ok"] is True]
     na = [g["id"] for g in gates if g["ok"] is None]
     parts_ready = "parts_pass" in passed if expected_designs else ("supplied_inputs" in passed and not designs)
-    return {"ok": not failed and parts_ready and "bom_complete" in passed, "summary": f"{len(passed)} pass, {len(failed)} fail, {len(na)} n/a",
-            "passed": passed, "failed": failed, "not_applicable": na, "retryable_failed": [g for g in failed if g in RETRYABLE],
+    overall_ok = not failed and not incomplete and parts_ready and "bom_complete" in passed
+    verdict = "PASS" if overall_ok else ("INCOMPLETE" if incomplete and not hard_failed and parts_ready and "bom_complete" in passed else "FAIL")
+    summary = (
+        f"{len(passed)} pass, {len(hard_failed)} fail, {len(incomplete)} incomplete, {len(na)} n/a"
+        if incomplete
+        else f"{len(passed)} pass, {len(failed)} fail, {len(na)} n/a"
+    )
+    return {"ok": overall_ok, "verdict": verdict, "summary": summary,
+            "passed": passed, "failed": failed, "incomplete": incomplete, "not_applicable": na,
+            "retryable_failed": [g for g in failed if g in RETRYABLE],
             "tier_a_failed": [g["id"] for g in gates if g["ok"] is False and g["tier"] == "A"], "gates": gates}
 
 

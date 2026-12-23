@@ -20,6 +20,10 @@ variable remain inert by default.
 10. Add opt-in `MOVING_WALL_ROTHALPY_ENERGY` moving-wall energy formulation
     eliminating the discarded `u_grid · R_mom` work source and coupling the
     implicit moving-wall no-slip row (`Δ(ρu) = u_grid Δρ`).
+11. Add opt-in `MIXING_PLANE_CONSERVATIVE_BIAS` subtracting the ring
+    area-vs-mixed-out characteristic bias (`c_bias = L(V_area - V_mix)`) on
+    `MIXING_IN`/`MIXING_OUT` Giles BCs and computing the endwall relaxation ramp
+    width from true span height `(r_max - r_min) * spanPercent`.
 
 The outlet-ring selector is enabled only with
 `OPENGRID_STAGE35_RING_MODE=area`; `audit` records the decision without
@@ -27,4 +31,7 @@ changing it. Coupled restart checkpointing is controlled by the
 `SU2_RING_*` and `OPENCAD_SST_K_*` variables documented in
 `docker/su2/hb368/stage35-coupled-restart.md`. The moving-wall rothalpy energy
 formulation is enabled only with `MOVING_WALL_ROTHALPY_ENERGY= YES` (default
-`NO`) and leaves stationary walls (`|u_grid| = 0`) bit-for-bit unchanged.
+`NO`) and leaves stationary walls (`|u_grid| = 0`) bit-for-bit unchanged. The
+mixing-plane conservative bias is enabled only with
+`MIXING_PLANE_CONSERVATIVE_BIAS= YES` (default `NO`), leaving stock Giles
+behavior bit-for-bit unchanged when off.

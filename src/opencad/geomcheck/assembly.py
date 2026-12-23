@@ -125,11 +125,12 @@ def _surface_points(mesh: trimesh.Trimesh, count: int, seed: int) -> tuple[np.nd
     return np.vstack((sampled, vertices)), np.vstack((sampled_normals, vertex_normals))
 
 
-def _mesh_distance(ma: trimesh.Trimesh, mb: trimesh.Trimesh, deflection: float) -> float:
-    """Closest approach of two tessellations with bounded face-interior sampling and exact candidate refinement."""
+def _mesh_distance_with_witness(ma: trimesh.Trimesh, mb: trimesh.Trimesh, deflection: float) -> tuple[float, np.ndarray | None]:
+    """Closest approach of two tessellations plus the midpoint of the closest sampled pair."""
     from scipy.spatial import cKDTree
 
     best = float("inf")
+    witness: np.ndarray | None = None
     count = int(DISTANCE_SAMPLES)
     for seed, (src, dst) in enumerate(((ma, mb), (mb, ma))):
         src_points, src_normals = _surface_points(src, count, 2 * seed)
@@ -144,8 +145,29 @@ def _mesh_distance(ma: trimesh.Trimesh, mb: trimesh.Trimesh, deflection: float) 
             normal_distance,
             d0,
         )
-        best = min(best, float(candidates.min()))
-    return best
+        flat_idx = int(np.argmin(candidates))
+        cand_min = float(candidates.ravel()[flat_idx])
+        if cand_min < best:
+            best = cand_min
+            row_i, col_k = divmod(flat_idx, candidates.shape[1])
+            witness = 0.5 * (src_points[row_i] + dst_points[indices[row_i, col_k]])
+    return best, witness
+
+
+def _mesh_distance(ma: trimesh.Trimesh, mb: trimesh.Trimesh, deflection: float) -> float:
+    """Closest approach of two tessellations with bounded face-interior sampling and exact candidate refinement."""
+    return _mesh_distance_with_witness(ma, mb, deflection)[0]
+
+
+def fast_bbox(shape: TopoDS_Shape) -> tuple[list[float], list[float]]:
+    """Conservative axis-aligned bounding box via BRepBndLib.Add_s (fast on freeform B-spline faces)."""
+    from OCP.Bnd import Bnd_Box
+    from OCP.BRepBndLib import BRepBndLib
+
+    box = Bnd_Box()
+    BRepBndLib.Add_s(shape, box, False)
+    lo, hi = box.CornerMin(), box.CornerMax()
+    return [lo.X(), lo.Y(), lo.Z()], [hi.X(), hi.Y(), hi.Z()]
 
 
 def mesh_distance(a: TopoDS_Shape, b: TopoDS_Shape, deflection: float) -> float:
@@ -224,6 +246,79 @@ def _cylindrical_gaps(a: TopoDS_Shape, b: TopoDS_Shape) -> list[float]:
     return gaps
 
 
+_FREEFORM_SURFACES = (
+    GeomAbs_BSplineSurface,
+    GeomAbs_BezierSurface,
+    GeomAbs_OffsetSurface,
+    GeomAbs_OtherSurface,
+)
+
+
+def exact_min_distance(
+    a: TopoDS_Shape,
+    b: TopoDS_Shape,
+    *,
+    witness: np.ndarray | None = None,
+    stop_at: float = 1e-9,
+) -> float:
+    """Exact OpenCascade B-rep minimum distance via BRepExtrema_DistShapeShape with face-AABB branch-and-bound.
+
+    Conservative per-face AABBs (`BRepBndLib.Add_s`) bound every face pair from below so complex
+    or freeform bodies resolve curved contact seats accurately without evaluating all N x M pairs.
+    """
+    from OCP.TopAbs import TopAbs_FACE
+
+    fa = [TopoDS.Face(f) for f in brep._explore(a, TopAbs_FACE)]
+    fb = [TopoDS.Face(f) for f in brep._explore(b, TopAbs_FACE)]
+    if not fa or not fb:
+        return float("nan")
+    free_a = np.array([BRepAdaptor_Surface(f).GetType() in _FREEFORM_SURFACES for f in fa], dtype=bool)
+    free_b = np.array([BRepAdaptor_Surface(f).GetType() in _FREEFORM_SURFACES for f in fb], dtype=bool)
+    if len(fa) + len(fb) <= EXACT_DISTANCE_FACES and not (free_a.any() or free_b.any()):
+        d = BRepExtrema_DistShapeShape(a, b)
+        d.Perform()
+        return float(d.Value()) if d.IsDone() else float("nan")
+
+    ba = np.array([fast_bbox(f) for f in fa], dtype=float)
+    bb = np.array([fast_bbox(f) for f in fb], dtype=float)
+    diff1 = ba[:, None, 0, :] - bb[None, :, 1, :]
+    diff2 = bb[None, :, 0, :] - ba[:, None, 1, :]
+    lb = np.linalg.norm(np.maximum(0.0, np.maximum(diff1, diff2)), axis=-1)
+    ii, jj = np.indices(lb.shape)
+    ii, jj = ii.ravel(), jj.ravel()
+    lb_flat = lb.ravel()
+    is_free = (free_a[ii] | free_b[jj]).astype(int)
+    if witness is not None:
+        w = np.asarray(witness, dtype=float)
+        da = np.linalg.norm(np.maximum(0.0, np.maximum(ba[:, 0, :] - w, w - ba[:, 1, :])), axis=-1)
+        db = np.linalg.norm(np.maximum(0.0, np.maximum(bb[:, 0, :] - w, w - bb[:, 1, :])), axis=-1)
+        wdist = da[ii] + db[jj]
+    else:
+        wdist = np.zeros_like(lb_flat)
+    touching = (lb_flat <= 1e-4).astype(int)
+    tier = 1 - touching
+    order = np.lexsort((wdist, is_free, np.where(touching == 1, 0.0, lb_flat), tier))
+
+    best = float("inf")
+    found = False
+    for idx in order:
+        i, j = int(ii[idx]), int(jj[idx])
+        if found and lb[i, j] >= best - 1e-9:
+            if tier[idx] == 1:
+                break
+            continue
+        d = BRepExtrema_DistShapeShape(fa[i], fb[j])
+        d.Perform()
+        if d.IsDone():
+            val = float(d.Value())
+            if not found or val < best:
+                best = val
+                found = True
+                if best <= stop_at:
+                    return 0.0
+    return best if found else float("nan")
+
+
 def min_distance(a: TopoDS_Shape, b: TopoDS_Shape) -> float:
     use_mesh, deflection = _mesh_route(a, b)
     if use_mesh:
@@ -235,22 +330,48 @@ def min_distance(a: TopoDS_Shape, b: TopoDS_Shape) -> float:
 
 def clearance(a: TopoDS_Shape, b: TopoDS_Shape, *, min_gap: float = 0.0, max_gap: float | None = None, interference_tol: float = 1e-3) -> dict[str, Any]:
     """No interference (common volume below tol) and, when asked, a gap band between two bodies."""
-    use_mesh, deflection = _mesh_route(a, b)
+    a_faces, a_freeform = _distance_complexity(a)
+    b_faces, b_freeform = _distance_complexity(b)
+    has_freeform = a_freeform or b_freeform
+    lo, hi = np.min([fast_bbox(a)[0], fast_bbox(b)[0]], axis=0), np.max([fast_bbox(a)[1], fast_bbox(b)[1]], axis=0)
+    deflection = max(0.01, 5e-5 * float(np.linalg.norm(hi - lo)))
+    use_mesh = a_faces + b_faces > EXACT_DISTANCE_FACES or has_freeform
     gap_method = "brep"
     if use_mesh:
         ma, mb = _mesh(a, deflection), _mesh(b, deflection)
-        inter, mesh_common = _mesh_common(ma, mb)
-        if inter > interference_tol and mesh_common is not None:
-            inter = _localized_common_volume(a, b, mesh_common, deflection)
-        gap = _mesh_distance(ma, mb, deflection) if inter <= interference_tol else 0.0
-        gap_method = "mesh"
-        cylindrical = _cylindrical_gaps(a, b)
-        if cylindrical:
-            candidate = min(cylindrical, key=lambda value: abs(value - gap))
-            if abs(candidate - gap) <= max(0.05, 2 * deflection):
-                gap, gap_method = candidate, "cylinder"
+        mesh_inter, mesh_common = _mesh_common(ma, mb)
+        if not np.isfinite(mesh_inter):
+            inter = _raw_common_volume(a, b)
+            mesh_overlapped = False
+        else:
+            inter = float(mesh_inter)
+            mesh_overlapped = inter > interference_tol
+            if mesh_overlapped and mesh_common is not None:
+                loc = _localized_common_volume(a, b, mesh_common, deflection)
+                inter = float(loc) if np.isfinite(loc) else inter
+        if inter <= interference_tol:
+            gap, witness = _mesh_distance_with_witness(ma, mb, deflection)
+            gap_method = "mesh"
+            cylindrical = _cylindrical_gaps(a, b)
+            if cylindrical:
+                candidate = min(cylindrical, key=lambda value: abs(value - gap))
+                if abs(candidate - gap) <= max(0.05, 2 * deflection):
+                    gap, gap_method = candidate, "cylinder"
+            if (
+                max_gap is not None
+                and gap_method != "cylinder"
+                and ((gap > max_gap + 1e-6) or mesh_overlapped or not has_freeform)
+            ):
+                # Curved seats (cylindrical, conical, toroidal, or pads on curved shells) can show
+                # polygonal STL sagitta/sampling gaps up to ~0.5 mm even at exact 0.000 mm B-rep contact,
+                # or inward chord crossings hiding a real gap. Refine with exact B-rep distance.
+                exact = exact_min_distance(a, b, witness=witness)
+                if np.isfinite(exact):
+                    gap, gap_method = exact, "brep"
+        else:
+            gap = 0.0
     else:
-        inter = common_volume(a, b)
+        inter = _raw_common_volume(a, b)
         gap = min_distance(a, b) if inter <= interference_tol else 0.0
     ok = inter <= interference_tol and gap >= min_gap - 1e-6 and (max_gap is None or gap <= max_gap + 1e-6)
     return {
@@ -371,6 +492,75 @@ def ball_closing(solid: np.ndarray, r_vox: int) -> np.ndarray:
 FILL_LEAK_RATIO = 0.8
 
 
+def _rasterize_filled(mesh: trimesh.Trimesh, pitch: float) -> tuple[np.ndarray, np.ndarray]:
+    """Anisotropic triangle-to-voxel surface rasterizer + 6-connected interior fill.
+
+    Avoids trimesh's isotropic `voxelize_subdivide` (which crashes at `max_iter=10` on long smooth
+    cylinders and spikes RAM to tens of GB on dense annular shells).
+    """
+    from scipy.ndimage import binary_fill_holes
+
+    lo, hi = np.asarray(mesh.bounds[0], float), np.asarray(mesh.bounds[1], float)
+    origin = lo.copy()
+    shape = np.maximum(1, np.ceil((hi - lo) / pitch).astype(int) + 1)
+    grid = np.zeros(tuple(int(x) for x in shape), dtype=bool)
+    tris = np.asarray(mesh.triangles, float)
+    if len(tris) == 0:
+        return grid, origin
+    inv_pitch = 1.0 / pitch
+    step = 0.45 * pitch
+    v0 = tris[:, 0, :]
+    e1 = tris[:, 1, :] - v0
+    e2 = tris[:, 2, :] - v0
+    l1 = np.linalg.norm(e1, axis=1)
+    l2 = np.linalg.norm(e2, axis=1)
+    # Ensure e1 is the shorter edge so outer loops stay minimal
+    swap = l1 > l2
+    if np.any(swap):
+        e1[swap], e2[swap] = e2[swap].copy(), e1[swap].copy()
+        l1[swap], l2[swap] = l2[swap].copy(), l1[swap].copy()
+    n1 = np.maximum(1, np.ceil(l1 / step).astype(int))
+    n2 = np.maximum(1, np.ceil(l2 / step).astype(int))
+    max_idx = shape - 1
+
+    # Fast vectorized path for small triangles (n1 <= 4 and n2 <= 4)
+    small = (n1 <= 4) & (n2 <= 4)
+    if np.any(small):
+        us, vs = [], []
+        for i in range(5):
+            u = i / 4.0
+            for j in range(5 - i):
+                us.append(u)
+                vs.append(j / 4.0)
+        u_arr = np.asarray(us, float)[None, :, None]
+        v_arr = np.asarray(vs, float)[None, :, None]
+        s_v0 = v0[small][:, None, :]
+        s_e1 = e1[small][:, None, :]
+        s_e2 = e2[small][:, None, :]
+        # Process in chunks to cap peak memory
+        chunk = 16384
+        for start in range(0, len(s_v0), chunk):
+            pts = s_v0[start:start + chunk] + u_arr * s_e1[start:start + chunk] + v_arr * s_e2[start:start + chunk]
+            idx = np.clip(np.rint((pts - origin) * inv_pitch).astype(np.intp), 0, max_idx)
+            grid[idx[..., 0], idx[..., 1], idx[..., 2]] = True
+
+    # Anisotropic edge-stepped path for large triangles
+    for k in np.flatnonzero(~small):
+        p0, a_vec, b_vec = v0[k], e1[k], e2[k]
+        na, nb = int(n1[k]), int(n2[k])
+        for i in range(na + 1):
+            u = i / na
+            m = max(1, int(np.ceil((1.0 - u) * nb)))
+            v_vals = np.linspace(0.0, 1.0 - u, m + 1)[:, None]
+            pts = (p0 + u * a_vec) + v_vals * b_vec
+            idx = np.clip(np.rint((pts - origin) * inv_pitch).astype(np.intp), 0, max_idx)
+            grid[idx[:, 0], idx[:, 1], idx[:, 2]] = True
+
+    padded = np.pad(grid, 1, constant_values=False)
+    filled = binary_fill_holes(padded)[1:-1, 1:-1, 1:-1]
+    return filled, origin
+
+
 @functools.lru_cache(maxsize=4)
 def _closed_grid(mesh_key: tuple[str, int, int], pitch: float, seal_radius: float | None, pad_voxels: int) -> tuple[np.ndarray, np.ndarray, np.ndarray, float | None, dict[str, Any]]:
     """(voxel solid before closing, after closing, world origin of voxel (0,0,0), effective seal mm, fill integrity), shared by every passage of one part.
@@ -381,15 +571,13 @@ def _closed_grid(mesh_key: tuple[str, int, int], pitch: float, seal_radius: floa
     mesh = trimesh.load(mesh_key[0], force="mesh")
     if isinstance(mesh, trimesh.Scene):
         mesh = trimesh.util.concatenate(list(mesh.geometry.values()))
-    vg = mesh.voxelized(pitch).fill()
-    solid = vg.matrix.copy()
+    solid, origin = _rasterize_filled(mesh, pitch)
     mesh_volume = float(abs(mesh.volume))
     fill_volume = float(solid.sum()) * pitch ** 3
     ratio = fill_volume / mesh_volume if mesh_volume > 0 else None
     open_edges = int((np.bincount(mesh.edges_unique_inverse) == 1).sum())
     fill = {"watertight": bool(mesh.is_watertight), "open_edges": open_edges, "mesh_volume": mesh_volume, "fill_volume": fill_volume, "fill_ratio": ratio,
             "leak": bool(ratio is not None and ratio < FILL_LEAK_RATIO)}
-    origin = np.asarray(vg.transform[:3, 3], float)  # world position of voxel (0,0,0) centre
     # pad so the exterior is connected around the part (and the closing has room to work)
     pad = max(pad_voxels, int(np.ceil((seal_radius or 0) / pitch)) + 2)
     solid = np.pad(solid, pad, constant_values=False)

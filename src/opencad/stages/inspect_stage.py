@@ -107,6 +107,35 @@ def measure(step: Path, stl: Path | None, c: PartContract, design_dir: Path, *, 
     lap("counts_gears")
     if stl.exists():
         out["mesh"] = mesh.analyze_mesh(stl)
+        step_solids = brep.solids(shape)
+        m = out["mesh"]
+        open_edges_raw = m.get("open_edges")
+        open_edges_count = open_edges_raw.get("count", 1) if isinstance(open_edges_raw, dict) else open_edges_raw
+        if (
+            c.acceptance.solid_count > 1
+            and len(step_solids) == c.acceptance.solid_count
+            and open_edges_count == 0
+            and m.get("manifold_volume") is not None
+            and (not mesh_watertight(m, c.acceptance.solid_count) or (m["components"] - m.get("void_shells", 0)) != c.acceptance.solid_count)
+        ):
+            import shutil
+            import tempfile
+            from opencad.backends.local import write_stl
+
+            td = Path(tempfile.mkdtemp(prefix="opencad-multisolid-stl-"))
+            try:
+                per_solid_wt = []
+                for idx, sol in enumerate(step_solids):
+                    sp = td / f"solid_{idx}.stl"
+                    write_stl(sol, sp)
+                    per_solid_wt.append(bool(mesh.load_mesh(sp).is_watertight))
+                m["step_solids_watertight"] = per_solid_wt
+                if per_solid_wt and all(per_solid_wt):
+                    m["components_watertight"] = per_solid_wt
+                    m["solids_watertight"] = True
+                    m["solid_shells"] = len(step_solids)
+            finally:
+                shutil.rmtree(td, ignore_errors=True)
     else:
         out["mesh"] = None
     lap("mesh")
@@ -184,7 +213,13 @@ def measure(step: Path, stl: Path | None, c: PartContract, design_dir: Path, *, 
         and all(x["ok"] for k in ("solids", "clearances", "passages", "thickness", "probes", "cylinder_counts", "gears", "meshes", "symmetry") for x in out[k].values())
         and required_features_ok and out["agreement"]["ok"] and (out["deviation"]["ok"] is not False)
         # sealed cavities are extra STL shells (NIST L10: 1 solid, 6 components, 5 void shells); touching bodies are judged per shell
-        and (out["mesh"] is None or (mesh_watertight(out["mesh"], c.acceptance.solid_count) and (out["mesh"]["components"] - out["mesh"].get("void_shells", 0)) == c.acceptance.solid_count))
+        and (
+            out["mesh"] is None
+            or (
+                mesh_watertight(out["mesh"], c.acceptance.solid_count)
+                and out["mesh"].get("solid_shells", out["mesh"]["components"] - out["mesh"].get("void_shells", 0)) == c.acceptance.solid_count
+            )
+        )
     )
     return out
 

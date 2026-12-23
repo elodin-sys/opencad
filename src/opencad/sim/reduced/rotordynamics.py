@@ -545,6 +545,7 @@ def run(sim: Any, obs: list[Any], geom: Any, cases: dict[str, Any]) -> dict[str,
                 raise MissingInput(f"{name} is not on the same rotating joint chain as {shaft}")
         disks = [measure_disk(geom.shape(d), d, origin, axis, axis_tol_mm=axis_tol_mm) for d in disc_names]
         segments: list[tuple[Any, tuple[float, float] | None, float | None]] = [(geom.shape(shaft), None, None)]
+        ext_ranges: dict[str, list[tuple[float, float]]] = {}
         if settings.get("shaft_extensions"):
             exts = _list_setting(settings, "shaft_extensions")
             for ext in exts:
@@ -556,9 +557,38 @@ def run(sim: Any, obs: list[Any], geom: Any, cases: dict[str, Any]) -> dict[str,
                 zb = (float(ext["z_min_mm"]), float(ext["z_max_mm"])) if "z_min_mm" in ext and "z_max_mm" in ext else None
                 rmax = float(ext["max_radius_mm"]) if ext.get("max_radius_mm") is not None else None
                 segments.append((geom.shape(eb), zb, rmax))
+                if zb is not None:
+                    ext_ranges.setdefault(eb, []).append((zb[0] * 1e-3, zb[1] * 1e-3))
         sections = measure_composite_sections(segments, origin, axis,
                                               [b["axial_mm"] for b in bearings] + [d.axial_m*1e3 for d in disks],
                                               elements, axis_tol_mm=axis_tol_mm)
+        if ext_ranges:
+            # Conserve mass/inertia: subtract any shaft-extension core annulus already carried by ShaftElements from matching Disks.
+            rho_shaft = values[f"{shaft}.density"]
+            adjusted_disks: list[Disk] = []
+            for d in disks:
+                ranges = ext_ranges.get(d.body)
+                if not ranges:
+                    adjusted_disks.append(d)
+                    continue
+                rho_scale = rho_shaft / values[f"{d.body}.density"] if values.get(f"{d.body}.density") else 1.0
+                v_sub = ip_sub = id_sub = 0.0
+                for sec in sections:
+                    zm = 0.5 * (sec.left_m + sec.right_m)
+                    if any(z0 - 1e-6 <= zm <= z1 + 1e-6 for z0, z1 in ranges):
+                        length = sec.right_m - sec.left_m
+                        ro, ri = sec.outer_radius_m, sec.inner_radius_m
+                        vol = math.pi * (ro**2 - ri**2) * length
+                        v_sub += vol * rho_scale
+                        ip_sub += 0.5 * vol * (ro**2 + ri**2) * rho_scale
+                        dz = zm - d.axial_m
+                        id_sub += vol * ((ro**2 + ri**2) / 4.0 + length**2 / 12.0 + dz**2) * rho_scale
+                rem_v = max(0.0, d.volume_m3 - v_sub)
+                rem_ip = max(0.0, d.polar_volume_m5 - ip_sub)
+                rem_id = max(0.0, d.diametral_volume_m5 - id_sub)
+                if rem_v > 1e-10:
+                    adjusted_disks.append(Disk(d.body, d.axial_m, rem_v, rem_ip, rem_id, d.centroid_mm))
+            disks = adjusted_disks
         speeds = np.linspace(*span, points)
         case_speeds = {}
         speed_key = settings.get("speed_key", "speedRpm")

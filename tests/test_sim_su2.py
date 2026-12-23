@@ -187,7 +187,7 @@ def test_every_default_uses_one_patch_set_and_a_patch_key_refuses_an_unqualified
     assert su2.patchset_of(su2.REMOTE_IMAGE) == su2.PATCHSET == su2.patchset_of(su2.IMAGE)
     assert su2.patchset_of("registry.example/cfd-worker-su2@sha256:" + "a" * 64) == su2.PATCHSET
     assert su2.patchset_of("registry.example/su2:stock") is None
-    assert len(su2.PATCHSET["patches"]) == 10
+    assert len(su2.PATCHSET["patches"]) == 11
     _, plain = su2.method_metadata(_sim(), "rotor", su2.REMOTE_IMAGE)
     model, notes = su2.method_metadata(_sim(multigrid=3), "rotor", su2.PATCHED_REMOTE_IMAGE)
     assert "8.5.0-oc1" in model and len(notes) == len(plain) + 1

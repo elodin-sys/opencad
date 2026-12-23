@@ -1,0 +1,238 @@
+diff --git a/Common/include/CConfig.hpp b/Common/include/CConfig.hpp
+index 92e54b5..d27e00a 100644
+--- a/Common/include/CConfig.hpp
++++ b/Common/include/CConfig.hpp
+@@ -1123,6 +1123,7 @@ private:
+   bool RampMotionFrame;             /*!< \brief option for ramping up or down the motion Frame values */
+   bool RampOutlet;                  /*!< \brief option for ramping up or down the outlet values */
+   bool MovingWallRothalpyEnergy;    /*!< \brief eliminate discarded moving-wall momentum residual from wall energy equation */
++  bool MixingPlaneConservativeBias; /*!< \brief center MIXING_IN/OUT Giles characteristics on ring area mean and fix spanwise endwall ramp */
+   bool RampMUSCL;
+   bool RampRotatingFrame;           /*!< \brief option for ramping up or down the motion Frame values */
+   bool RampTranslationFrame;        /*!< \brief option for ramping up or down the outlet values */
+@@ -5254,6 +5255,9 @@ public:
+   /*! Whether moving heat-flux walls eliminate u_grid . R_mom from the wall energy equation. */
+   bool GetMoving_Wall_Rothalpy_Energy(void) const { return MovingWallRothalpyEnergy; }
+ 
++  /*! Whether MIXING_IN/OUT Giles BCs subtract the ring area-vs-mixed-out characteristic bias and use true span length for endwall ramp. */
++  bool GetMixing_Plane_Conservative_Bias(void) const { return MixingPlaneConservativeBias; }
++
+   /*! First absolute update for a resumed steady Giles pressure ramp; defaults to zero. */
+   unsigned long GetSteadyOutletRampOffset() const;
+ 
+diff --git a/Common/src/CConfig.cpp b/Common/src/CConfig.cpp
+index 462cdc5..6556e9a 100644
+--- a/Common/src/CConfig.cpp
++++ b/Common/src/CConfig.cpp
+@@ -1692,6 +1692,7 @@ void CConfig::SetConfig_Options() {
+   /*!\brief RAMP_OUTLET\n DESCRIPTION: option to ramp up or down the Giles outlet value*/
+   addBoolOption("RAMP_OUTLET", RampOutlet, false);
+   addBoolOption("MOVING_WALL_ROTHALPY_ENERGY", MovingWallRothalpyEnergy, false);
++  addBoolOption("MIXING_PLANE_CONSERVATIVE_BIAS", MixingPlaneConservativeBias, false);
+   all_options.emplace(kSteadyOutletRampOffset, true);
+   option_map.emplace(kSteadyOutletRampOffset, new CSteadyOutletRampOffset);
+   rampOutletCoeff[0] = 100000.0; rampOutletCoeff[1] = 1.0; rampOutletCoeff[2] = 1000.0;
+diff --git a/SU2_CFD/include/solvers/CEulerSolver.hpp b/SU2_CFD/include/solvers/CEulerSolver.hpp
+index 79edfac..7044a13 100644
+--- a/SU2_CFD/include/solvers/CEulerSolver.hpp
++++ b/SU2_CFD/include/solvers/CEulerSolver.hpp
+@@ -124,6 +124,7 @@ protected:
+   vector<su2activematrix> AverageTurboVelocity;
+   vector<su2activematrix> OldAverageTurboVelocity;
+   vector<su2activematrix> ExtAverageTurboVelocity;
++  vector<su2activematrix> AreaAverageTurboVelocity;
+   su2activematrix AveragePressure;
+   su2activematrix OldAveragePressure;
+   su2activematrix RadialEquilibriumPressure;
+@@ -131,6 +132,8 @@ protected:
+   su2activematrix AverageDensity;
+   su2activematrix OldAverageDensity;
+   su2activematrix ExtAverageDensity;
++  su2activematrix AreaAveragePressure;
++  su2activematrix AreaAverageDensity;
+   su2activematrix AverageNu;
+   su2activematrix AverageKine;
+   su2activematrix AverageOmega;
+diff --git a/SU2_CFD/src/solvers/CEulerSolver.cpp b/SU2_CFD/src/solvers/CEulerSolver.cpp
+index aa5243f..f9e09d4 100644
+--- a/SU2_CFD/src/solvers/CEulerSolver.cpp
++++ b/SU2_CFD/src/solvers/CEulerSolver.cpp
+@@ -488,6 +488,7 @@ void CEulerSolver::InitTurboContainers(CGeometry *geometry, CConfig *config){
+   AverageTurboVelocity.resize(nMarker);
+   OldAverageTurboVelocity.resize(nMarker);
+   ExtAverageTurboVelocity.resize(nMarker);
++  AreaAverageTurboVelocity.resize(nMarker);
+   AverageFlux.resize(nMarker);
+   SpanTotalFlux.resize(nMarker);
+   AveragePressure.resize(nMarker,nSpanWiseSections+1) = su2double(0.0);
+@@ -497,6 +498,8 @@ void CEulerSolver::InitTurboContainers(CGeometry *geometry, CConfig *config){
+   AverageDensity = AveragePressure;
+   OldAverageDensity = AveragePressure;
+   ExtAverageDensity = AveragePressure;
++  AreaAveragePressure = AveragePressure;
++  AreaAverageDensity = AveragePressure;
+   AverageNu = AveragePressure;
+   AverageKine = AveragePressure;
+   AverageOmega = AveragePressure;
+@@ -509,6 +512,7 @@ void CEulerSolver::InitTurboContainers(CGeometry *geometry, CConfig *config){
+     AverageTurboVelocity[iMarker].resize(nSpanWiseSections+1,nDim) = su2double(0.0);
+     OldAverageTurboVelocity[iMarker].resize(nSpanWiseSections+1,nDim) = su2double(0.0);
+     ExtAverageTurboVelocity[iMarker].resize(nSpanWiseSections+1,nDim) = su2double(0.0);
++    AreaAverageTurboVelocity[iMarker].resize(nSpanWiseSections+1,nDim) = su2double(0.0);
+     AverageFlux[iMarker].resize(nSpanWiseSections+1,nVar) = su2double(0.0);
+     SpanTotalFlux[iMarker].resize(nSpanWiseSections+1,nVar) = su2double(0.0);
+   }
+@@ -6329,7 +6333,7 @@ void CEulerSolver::BC_Giles(CGeometry *geometry, CSolver **solver_container, CNu
+   S_boundary       = new su2double[8];
+ 
+   su2double  AvgMach , *cj, GilesBeta, *delta_c, **R_Matrix, *deltaprim, **R_c_inv,**R_c, alphaIn_BC, gammaIn_BC = 0,
+-      P_Total, T_Total, Enthalpy_BC, Entropy_BC, *R, *c_avg,*dcjs, Beta_inf2, c2js_Re, c3js_Re, cOutjs_Re, avgVel2 =0.0;
++      P_Total, T_Total, Enthalpy_BC, Entropy_BC, *R, *c_avg,*c_bias,*dcjs, Beta_inf2, c2js_Re, c3js_Re, cOutjs_Re, avgVel2 =0.0;
+ 
+   long freq;
+ 
+@@ -6341,12 +6345,14 @@ void CEulerSolver::BC_Giles(CGeometry *geometry, CSolver **solver_container, CNu
+   R_c_inv       = new su2double*[nVar-1];
+   R             = new su2double[nVar-1];
+   c_avg         = new su2double[nVar];
++  c_bias        = new su2double[nVar];
+   dcjs          = new su2double[nVar];
+ 
+   for (iVar = 0; iVar < nVar; iVar++)
+   {
+     R_Matrix[iVar] = new su2double[nVar];
+     c_avg[iVar]    =  0.0;
++    c_bias[iVar]   =  0.0;
+     dcjs[iVar]     =  0.0;
+   }
+   for (iVar = 0; iVar < nVar-1; iVar++)
+@@ -6365,7 +6371,9 @@ void CEulerSolver::BC_Giles(CGeometry *geometry, CSolver **solver_container, CNu
+     spanPercent     = config->GetExtraRelFacGiles(1);
+     Turbo_Flag      = config->GetMarker_All_TurbomachineryFlag(val_marker);
+     SpanWiseValues  = geometry->GetSpanWiseValue(Turbo_Flag);
+-    deltaSpan       = SpanWiseValues[nSpanWiseSections-1]*spanPercent;
++    deltaSpan       = (config->GetMixing_Plane_Conservative_Bias()
++                       ? (SpanWiseValues[nSpanWiseSections-1] - SpanWiseValues[0])
++                       : SpanWiseValues[nSpanWiseSections-1])*spanPercent;
+     coeffrelfacAvg  = (relfacAvgCfg - extrarelfacAvg)/deltaSpan;
+   }
+ 
+@@ -6410,6 +6418,7 @@ void CEulerSolver::BC_Giles(CGeometry *geometry, CSolver **solver_container, CNu
+ 
+     kend     = geometry->GetnFreqSpan(val_marker, iSpan);
+     kend_max = geometry->GetnFreqSpanMax(config->GetMarker_All_TurbomachineryFlag(val_marker));
++    for (iVar = 0; iVar < nVar; iVar++) c_bias[iVar] = 0.0;
+     conv_numerics->GetRMatrix(AverageSoundSpeed, AverageDensity[val_marker][iSpan], R_Matrix);
+ 
+     switch(config->GetKind_Data_Giles(Marker_Tag)){
+@@ -6546,6 +6555,19 @@ void CEulerSolver::BC_Giles(CGeometry *geometry, CSolver **solver_container, CNu
+       GetFluidModel()->SetTDState_Prho(AveragePressure[val_marker][iSpan], AverageDensity[val_marker][iSpan]);
+       AverageSoundSpeed = GetFluidModel()->GetSoundSpeed();
+       conv_numerics->GetCharJump(AverageSoundSpeed, AverageDensity[val_marker][iSpan], deltaprim, c_avg);
++      if (config->GetMixing_Plane_Conservative_Bias() && AreaAverageDensity[val_marker][iSpan] > 0.0 && AreaAveragePressure[val_marker][iSpan] > 0.0) {
++        su2double deltaprim_bias[MAXNVAR] = {0.0};
++        deltaprim_bias[0] = AreaAverageDensity[val_marker][iSpan] - AverageDensity[val_marker][iSpan];
++        deltaprim_bias[1] = AreaAverageTurboVelocity[val_marker][iSpan][0] - AverageTurboVelocity[val_marker][iSpan][0];
++        deltaprim_bias[2] = AreaAverageTurboVelocity[val_marker][iSpan][1] - AverageTurboVelocity[val_marker][iSpan][1];
++        if (nDim == 2) {
++          deltaprim_bias[3] = AreaAveragePressure[val_marker][iSpan] - AveragePressure[val_marker][iSpan];
++        } else {
++          deltaprim_bias[3] = AreaAverageTurboVelocity[val_marker][iSpan][2] - AverageTurboVelocity[val_marker][iSpan][2];
++          deltaprim_bias[4] = AreaAveragePressure[val_marker][iSpan] - AveragePressure[val_marker][iSpan];
++        }
++        conv_numerics->GetCharJump(AverageSoundSpeed, AverageDensity[val_marker][iSpan], deltaprim_bias, c_bias);
++      }
+       if (watched) {
+         trace.emit(call, iSpan, "MIX_INPUT", deltaprim[0], deltaprim[1], deltaprim[2], deltaprim[3], deltaprim[4],
+                    AverageTurboVelocity[val_marker][iSpan][1], AverageTurboVelocity[val_marker][iSpan][2]);
+@@ -6782,13 +6804,13 @@ void CEulerSolver::BC_Giles(CGeometry *geometry, CSolver **solver_container, CNu
+           }
+         }
+         /* --- Impose Inlet BC Reflecting--- */
+-        delta_c[0] = relfacAvg*c_avg[0] + relfacFou*dcjs[0];
+-        delta_c[1] = relfacAvg*c_avg[1] + relfacFou*dcjs[1];
+-        delta_c[2] = relfacAvg*c_avg[2] + relfacFou*dcjs[2];
++        delta_c[0] = c_bias[0] + relfacAvg*c_avg[0] + relfacFou*dcjs[0];
++        delta_c[1] = c_bias[1] + relfacAvg*c_avg[1] + relfacFou*dcjs[1];
++        delta_c[2] = c_bias[2] + relfacAvg*c_avg[2] + relfacFou*dcjs[2];
+         if (nDim == 2){
+           delta_c[3] = cj[3];
+         }else{
+-          delta_c[3] = relfacAvg*c_avg[3] + relfacFou*dcjs[3];
++          delta_c[3] = c_bias[3] + relfacAvg*c_avg[3] + relfacFou*dcjs[3];
+           delta_c[4] = cj[4];
+         }
+         break;
+@@ -6859,11 +6881,11 @@ void CEulerSolver::BC_Giles(CGeometry *geometry, CSolver **solver_container, CNu
+         delta_c[1] = cj[1];
+         delta_c[2] = cj[2];
+         if (nDim == 2){
+-          delta_c[3] = relfacAvg*c_avg[3] + relfacFou*dcjs[3];
++          delta_c[3] = c_bias[3] + relfacAvg*c_avg[3] + relfacFou*dcjs[3];
+         }
+         else{
+           delta_c[3] = cj[3];
+-          delta_c[4] = relfacAvg*c_avg[4] + relfacFou*dcjs[4];
++          delta_c[4] = c_bias[4] + relfacAvg*c_avg[4] + relfacFou*dcjs[4];
+           if (witness) trace.emit(call, iSpan, "OUT_PRE", delta_c[4]);
+         }
+ 
+@@ -7059,6 +7081,7 @@ void CEulerSolver::BC_Giles(CGeometry *geometry, CSolver **solver_container, CNu
+   delete [] R_c_inv;
+   delete [] R;
+   delete [] c_avg;
++  delete [] c_bias;
+   delete [] dcjs;
+ 
+   delete [] AverageTurboMach;
+@@ -9363,7 +9386,7 @@ void CEulerSolver::TurboAverageProcess(CSolver **solver, CGeometry *geometry, CC
+ 
+   for (auto iSpan= 0; iSpan < nSpanWiseSections + 1; iSpan++){
+     su2double TotalDensity{0}, TotalPressure{0}, TotalNu{0}, TotalOmega{0}, TotalKine{0}, TotalVelocity[MAXNDIM],
+-              TotalAreaDensity{0}, TotalAreaPressure{0}, TotalAreaNu{0}, TotalAreaOmega{0}, TotalAreaKine{0}, TotalAreaVelocity[MAXNDIM],
++              TotalAreaDensity{0}, TotalAreaPressure{0}, TotalAreaNu{0}, TotalAreaOmega{0}, TotalAreaKine{0}, TotalAreaVelocity[MAXNDIM], TotalAreaTurboVelocity[MAXNDIM],
+               TotalMassDensity{0}, TotalMassPressure{0}, TotalMassNu{0}, TotalMassOmega{0}, TotalMassKine{0}, TotalMassVelocity[MAXNDIM];
+ 
+     su2double TotalFluxes[MAXNVAR];
+@@ -9373,6 +9396,7 @@ void CEulerSolver::TurboAverageProcess(CSolver **solver, CGeometry *geometry, CC
+     for (auto iDim=0u; iDim<nDim; iDim++) {
+       TotalVelocity[iDim]     = 0.0;
+       TotalAreaVelocity[iDim] = 0.0;
++      TotalAreaTurboVelocity[iDim] = 0.0;
+       TotalMassVelocity[iDim] = 0.0;
+     }
+ 
+@@ -9408,6 +9432,7 @@ void CEulerSolver::TurboAverageProcess(CSolver **solver, CGeometry *geometry, CC
+       for (auto iDim = 0u; iDim < nDim; iDim++) {
+         TotalVelocity[iDim] += Velocity[iDim];
+         TotalAreaVelocity[iDim] += Area*Velocity[iDim];
++        TotalAreaTurboVelocity[iDim] += Area*TurboVelocity[iDim];
+         TotalMassVelocity[iDim] += Area*(Density*TurboVelocity[0] )*Velocity[iDim];
+       }
+ 
+@@ -9504,6 +9529,7 @@ void CEulerSolver::TurboAverageProcess(CSolver **solver, CGeometry *geometry, CC
+     Allreduce_inplace(nVar, TotalFluxes);
+     Allreduce_inplace(nDim, TotalVelocity);
+     Allreduce_inplace(nDim, TotalAreaVelocity);
++    Allreduce_inplace(nDim, TotalAreaTurboVelocity);
+     Allreduce_inplace(nDim, TotalMassVelocity);
+ 
+     delete [] buffer;
+@@ -9680,6 +9706,17 @@ void CEulerSolver::TurboAverageProcess(CSolver **solver, CGeometry *geometry, CC
+               for(auto iDim = 0u; iDim < nDim;iDim++)
+                 OldAverageTurboVelocity[iMarker][iSpan][iDim] = AverageTurboVelocity[iMarker][iSpan][iDim];
+             }
++            if (TotalArea > 0.0 && !nanSolution && !negSolution && !belowMachLimit && !useRingArea) {
++              AreaAverageDensity[iMarker][iSpan] = TotalAreaDensity / TotalArea;
++              AreaAveragePressure[iMarker][iSpan] = TotalAreaPressure / TotalArea;
++              for (auto iDim = 0u; iDim < nDim; iDim++)
++                AreaAverageTurboVelocity[iMarker][iSpan][iDim] = TotalAreaTurboVelocity[iDim] / TotalArea;
++            } else {
++              AreaAverageDensity[iMarker][iSpan] = AverageDensity[iMarker][iSpan];
++              AreaAveragePressure[iMarker][iSpan] = AveragePressure[iMarker][iSpan];
++              for (auto iDim = 0u; iDim < nDim; iDim++)
++                AreaAverageTurboVelocity[iMarker][iSpan][iDim] = AverageTurboVelocity[iMarker][iSpan][iDim];
++            }
+ 
+             /*--- to avoid back flow ---*/
+             if (AverageTurboVelocity[iMarker][iSpan][0] < 0.0){

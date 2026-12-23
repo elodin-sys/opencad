@@ -93,7 +93,12 @@ def evaluate(ctx: Ctx) -> dict[str, Any]:
     # older inspect.json without the key is not a failure (fixtures); a present table is gated
     sym_tbl = ins.get("symmetry")
     sym_fail = [k for k, v in (sym_tbl or {}).items() if not v.get("ok")] if sym_tbl is not None else []
-    worker_incomplete = bool(mdl.get("self_reported_incomplete"))
+    corrs = mdl.get("corrections") or []
+    last_metrics = ((corrs[-1].get("worker") or {}).get("metrics") or {}) if corrs else {}
+    if "incomplete" in last_metrics:
+        worker_incomplete = bool(last_metrics["incomplete"])
+    else:
+        worker_incomplete = bool(mdl.get("self_reported_incomplete"))
     ev4 = [f"{R}/inspect.json features: {len(feats) - len(req_fail) - len(opt_fail)}/{len(feats)} ok; failed required {req_fail}; failed optional {opt_fail}; unverified {unverified}",
            f"sections failed {sec_fail}; faces failed {face_fail}; cylinders failed {cyl_fail}; planes failed {plane_fail}; dimensions failed {dim_fail}",
            "multi-body/interior failed: " + ", ".join(f"{k} {v}" for k, v in multi_fail.items() if v) if any(multi_fail.values()) else "multi-body/interior checks: all ok or none declared"]
@@ -183,7 +188,8 @@ def evaluate(ctx: Ctx) -> dict[str, Any]:
     step = exp.get("files", {}).get("step", {})
     mesh_ = ins.get("mesh") or {}
     voids = mesh_.get("void_shells") or 0
-    mesh_ok = not mesh_ or (mesh_watertight(mesh_, c.acceptance.solid_count) and (mesh_.get("components", 0) - voids) == c.acceptance.solid_count)
+    solid_shells = mesh_.get("solid_shells") if mesh_.get("step_solids_watertight") else (mesh_.get("components", 0) - voids)
+    mesh_ok = not mesh_ or (mesh_watertight(mesh_, c.acceptance.solid_count) and solid_shells == c.acceptance.solid_count)
     stl = exp.get("files", {}).get("stl")
     # determinism is checked by export.finalize after the retry decision: None = pending (not a failure), False = fails
     ok9 = None if not exp else bool(step.get("deterministic") is not False and step and stl and ins.get("valid") and ins.get("solid_count", {}).get("ok") and mesh_ok)

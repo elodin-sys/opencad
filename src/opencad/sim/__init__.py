@@ -48,13 +48,15 @@ def tail(y: Any, frac: float = TAIL) -> dict[str, Any]:
     return {"mean": mean, "std": float(last.std()), "drift": drift, "samples": n, "last": float(y[-1])}
 
 
-def gci(values: list[float], ratios: list[float], formal_order: float = FORMAL_ORDER) -> dict[str, Any]:
+def gci(values: list[float], ratios: list[float], formal_order: float = FORMAL_ORDER, *,
+        ref_scale: float | None = None) -> dict[str, Any]:
     """Grid-convergence index of the finest of two or three solutions ordered coarse to fine (Celik et al. 2008, J. Fluids Eng. 130,
     078001), relative to it; ratios[i] = h_i / h_(i+1). Three monotone solutions give the observed order (used up to the formal
     order), the Richardson value and Fs 1.25; a pair, or three that oscillate or diverge, give Fs 3 at the formal order on the larger
-    change."""
+    change. Optional `ref_scale` sets a positive reference denominator floor for signed near-zero observables (e.g. swirl angles near 0 deg)."""
     f1, f2 = values[-1], values[-2]
-    ref, e21, r21 = abs(f1) or 1.0, f2 - f1, ratios[-1]
+    ref = max(abs(f1), float(ref_scale or 0.0)) or 1.0
+    e21, r21 = f2 - f1, ratios[-1]
     if min(ratios[-2:]) <= 1.0 + 1e-9:
         return {"convergence": "degenerate", "order": None, "fs": None, "gci": None, "extrapolated": None}
     if abs(e21) <= 1e-12 * ref:
@@ -90,7 +92,7 @@ def ratio(coarse: dict[str, Any], fine: dict[str, Any]) -> tuple[float, str]:
 
 
 def study(rows: list[dict[str, Any]], *, expected: int, tolerance: float, formal_order: float = FORMAL_ORDER,
-          mesh_spread_limit: float | None = None) -> dict[str, Any]:
+          mesh_spread_limit: float | None = None, ref_scale: float | None = None) -> dict[str, Any]:
     """Numerical uncertainty of one prediction over its mesh ladder. `rows` are the finished levels coarse to fine, each with factor,
     regions, value and optionally cells, u_iteration (the tail spread) and drift. Resolved: every requested level finished, the finest
     three converge monotonically (or two differ little: Fs 3; or three oscillate or diverge with relative spread below
@@ -109,14 +111,15 @@ def study(rows: list[dict[str, Any]], *, expected: int, tolerance: float, formal
                 "unresolved_because": [f"{len(rows)} of {expected} mesh levels finished"]}
     use = rows[-3:]
     steps = [ratio(a, b) for a, b in pairwise(use)]
-    g = gci([r["value"] for r in use], [s[0] for s in steps], formal_order)
-    u_d = g["gci"] * (abs(use[-1]["value"]) or 1.0) if g["gci"] is not None else None
+    ref = max(abs(use[-1]["value"]), float(ref_scale or 0.0)) or 1.0
+    g = gci([r["value"] for r in use], [s[0] for s in steps], formal_order, ref_scale=ref_scale)
+    u_d = g["gci"] * ref if g["gci"] is not None else None
     why = []
     if len(rows) < expected:
         why.append(f"{expected - len(rows)} of {expected} mesh levels did not finish")
     # For a tight nonmonotone ladder, the Fs-3 GCI on the larger change still determines the uncertainty.
     vals = [r["value"] for r in use]
-    span = (max(vals) - min(vals)) / (abs(vals[-1]) or 1.0)
+    span = (max(vals) - min(vals)) / ref
     limit = tolerance / 10 if mesh_spread_limit is None else mesh_spread_limit
     if mesh_spread_limit is not None:
         if not math.isfinite(limit) or limit <= 0:
@@ -127,14 +130,14 @@ def study(rows: list[dict[str, Any]], *, expected: int, tolerance: float, formal
         why.append(f"the finest levels are {g['convergence']}" + (" (a step does not add cells)" if g["convergence"] == "degenerate" else ""))
     if g["gci"] is not None and g["gci"] > tolerance:
         why.append(f"GCI {g['gci']:.3g} > {tolerance:g}")
-    drifting = [r["label"] for r in use if r.get("drift") is not None and r["drift"] > max(DRIFT_MAX, (r.get("u_iteration") or 0.0) / (abs(r["value"]) or 1.0))]
+    drifting = [r["label"] for r in use if r.get("drift") is not None and r["drift"] > max(DRIFT_MAX, (r.get("u_iteration") or 0.0) / (max(abs(r["value"]), float(ref_scale or 0.0)) or 1.0))]
     if drifting:
         why.append(f"the iteration mean still trends at levels {drifting}: it moved more than its own spread (and {DRIFT_MAX:g}) between the last two fifths")
     if any(kind == "regional" for _, kind in steps):
         why.append("a finest step refines only inside regions: the rest of the mesh is not assessed there")
     u_num = math.hypot(u_d, u_it) if u_d is not None else u_it or None
-    if u_num is not None and u_d is not None and u_num / (abs(use[-1]["value"]) or 1.0) > tolerance >= g["gci"]:
-        why.append(f"u_numerical {u_num / (abs(use[-1]['value']) or 1.0):.3g} of the value > {tolerance:g} (the iteration spread)")
+    if u_num is not None and u_d is not None and u_num / ref > tolerance >= g["gci"]:
+        why.append(f"u_numerical {u_num / ref:.3g} of the value > {tolerance:g} (the iteration spread)")
     return {**out, **g, "ratios": [s[0] for s in steps], "steps": [s[1] for s in steps], "u_discretisation": u_d,
             "u_numerical": u_num, "resolved": not why, "unresolved_because": why}
 
