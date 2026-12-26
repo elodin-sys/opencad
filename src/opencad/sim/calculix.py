@@ -57,7 +57,13 @@ DOC = """`calculix` — physics thermal_transient | structural_static | modal (g
   max_von_mises_away_from_clamp (excluding elements touching a clamped node), Pa or MPa, at integration points; each run records
   both peaks and their element centroids. Settings: mesh_size_mm, solver, timeout_s (per ccx run, default 7200);
   fixed_frame: cylindrical with fixed_dofs (1 radial, 2 tangential, 3 axial about the rotating joint) holds only those components,
-  e.g. [2, 3] for a bore free to grow.
+  e.g. [2, 3] for a bore free to grow. settings.supports {<fixed boundary>: {dofs, toward, half_angle_deg, line}} holds each
+  boundary its own way in that frame, for a hinge that turns and a roller that carries on a line: dofs as above (3 only on the
+  face's axial middle), toward [x, y, z] with half_angle_deg keeps the nodes on that side of the axis (the loaded side of a
+  bore), line near | far keeps the edge of the face nearest to or farthest from the axis, spread: true holds the face's mean
+  instead of its nodes, one mean on each side of its axial middle: a load spread evenly over a narrow contact that may still
+  tilt. A line is a logarithmic singularity whose displacement grows with every finer mesh; a spread contact settles. Every
+  fixed boundary must be listed.
 - modal: as structural_static without loads; settings.modes; quantities natural_frequency_<k> (Hz).
 - Both: settings.cyclic_sectors N models one of N identical sectors about the body's rotating joint (a blisk: N blades) with
   *CYCLIC SYMMETRY MODEL, cut where a half-plane crosses the least material (settings.cyclic_phase_deg fixes the angle); a static
@@ -69,6 +75,18 @@ DOC = """`calculix` — physics thermal_transient | structural_static | modal (g
   reuse keys include the selected range. natural_frequency_k counts the whole wheel's modes among the solved diameters."""
 
 DOC += """
+- structural_static, also with thermal_static: settings.stress_at integration_points (default) | surface says where max_von_mises and
+  max_von_mises_away_from_clamp are read. The integration points lie inside the elements, so under a surface with a steep gradient they
+  read low, by less on a finer mesh. surface carries each element's stress components from its integration points to its nodes, averages
+  them over the elements that share a node (across a cyclic cut too) and takes the largest von Mises of the averaged components; a
+  mid-edge node lies between two corners and never exceeds both. Away from the clamp: no node of an element that touches a clamped node.
+  The run then records both peaks, their places and reading_depth_mm, how far the integration point lies under the surface. The deck is
+  the same for both, so a finished level is read again from its job.inp and job.dat, not solved again. Creep screens keep to the
+  integration points.
+- settings.surface_mesh {<boundary>: {size_mm: h}} (static and modal): elements of size h at refinement factor 1 on that named
+  boundary, growing to mesh_size_mm away from it; the ladder refines both together. For a fillet or bore that the general mesh is too
+  coarse to resolve. Name the face the peak lies on or beside.
+- pressure.<boundary> with cyclic_sectors: the load is the pressure on the whole ring, F / A for a ring that carries F.
 - structural_static with settings.thermal_static: true: one full body; steady conduction followed by small-strain static elasticity.
   Inputs <body>.conductivity (W/mK), youngsModulus (Pa), poissonRatio (1), thermalExpansion (1/K), referenceTemperature (K);
   temperature.<boundary> (K), or filmCoefficient.<boundary> (W/m2K) and sinkTemperature.<boundary> (K). Unspecified faces are insulated.
@@ -177,6 +195,9 @@ def _execute(sim: Any, work: Path, deck: list[str]) -> dict[str, Any]:
     return run_ccx(work, deck, **kwargs)
 
 
+AZURE_IMAGE = os.environ.get(  # the PARDISO image without its built-in limit of four threads
+    "OPENCAD_FEA_AZURE_IMAGE",
+    "opencadhpc65eca3.azurecr.io/calculix-pardiso@sha256:204c93577ff4a8d3eea2623c29db52e467c39adb4c08203550bf3f4a0e41f34c")
 FEA_MEMORY_CAP_GB = float(os.environ.get("OPENCAD_FEA_MEMORY_CAP_GB", "40.0"))  # this host's container budget
 
 
@@ -193,17 +214,36 @@ def _deck_nodes(deck: list[str]) -> int:
     return n
 
 
-def _container_memory_gb(nodes: int) -> float:
+def _needed_gb(nodes: int) -> float:
     """PARDISO's factor of a solid mesh grows about as nodes^(4/3); 88.6 k C3D8I nodes failed in 2 GB and solved in 4 GB, so
-    the request is half again that estimate, at least 8 GB and at most the host's budget."""
-    return min(FEA_MEMORY_CAP_GB, max(8.0, float(math.ceil(1.5 * 4.0 * (max(nodes, 1) / 88.6e3) ** (4 / 3)))))
+    the request is half again that estimate, at least 8 GB."""
+    return max(8.0, float(math.ceil(1.5 * 4.0 * (max(nodes, 1) / 88.6e3) ** (4 / 3))))
+
+
+def _container_memory_gb(nodes: int) -> float:
+    return min(FEA_MEMORY_CAP_GB, _needed_gb(nodes))
+
+
+def _run_remote(work: Path, hosts: str, timeout: float) -> dict[str, Any]:
+    """One deck on one whole Azure machine, for meshes whose factor does not fit this host. The deck stays here; results and log come back."""
+    from opencad.sim import remote
+
+    threads = "MKL_NUM_THREADS=64 CCX_NPROC_EQUATION_SOLVER=64 OMP_NUM_THREADS=64 CCX_NPROC_RESULTS=32 CCX_NPROC_STIFFNESS=32 OPENBLAS_NUM_THREADS=1"
+    (work / "run.sh").write_text(f"set -e\ncd /case\nulimit -s unlimited\nexport {threads}\nexec ccx -i job\n", encoding="utf-8")
+    quiet = {"preprocess_s": timeout, "first_iteration_s": timeout, "no_progress_s": timeout}  # ccx is silent while it factorises
+    job = {"case_dir": work, "image": AZURE_IMAGE, "argv": ["bash", "/case/run.sh"], "cpus": None, "memory": None, "timeout": timeout,
+           "log": work / "ccx.log", "pull": ["job.dat", "job.frd", "job.sta", "job.cvg"], "exclude": ["job.inp"],
+           "monitor": {"solver": "calculix", "simulation": work.name}, "watchdog": quiet}
+    out = remote.run_many([job], hosts)[0]
+    host = out.get("host") or {}
+    return {k: out.get(k) for k in ("code", "runtime", "image", "digest", "command")} | {"log": str(work / "ccx.log"), "host": {k: host.get(k) for k in ("region", "size", "vm")}}
 
 
 def run_ccx(work: Path, deck: list[str], *, timeout: float = 7200, solver: str | None = None,
             image: str = PARDISO_IMAGE, memory: str | None = None) -> dict[str, Any]:
     """Keep every deck and log; the PARDISO image runs through the container runtime with the host's threads and a memory
     request from the deck's size (`memory` overrides it; a run killed for memory is retried once at twice the request, up to
-    the cap) and records its digest."""
+    the cap) and records its digest. With OPENCAD_FEA_HOSTS set (an Azure host spec), a deck that needs more than the cap goes there."""
     work.mkdir(parents=True, exist_ok=True)
     (work / "job.inp").write_text("\n".join(deck) + "\n", encoding="utf-8")
     (work / "job.dat").unlink(missing_ok=True)
@@ -215,8 +255,14 @@ def run_ccx(work: Path, deck: list[str], *, timeout: float = 7200, solver: str |
         if str(solver).lower() == "pardiso":
             from opencad.sim import runtime
 
-            gb = _container_memory_gb(_deck_nodes(deck))
-            for _ in range(2):
+            nodes = _deck_nodes(deck)
+            gb = _container_memory_gb(nodes)
+            hosts = os.environ.get("OPENCAD_FEA_HOSTS", "").strip()
+            remote = bool(hosts) and _needed_gb(nodes) > FEA_MEMORY_CAP_GB
+            if remote:
+                extra = _run_remote(work, hosts, timeout)
+                code = extra["code"]
+            for _ in range(0 if remote else 2):
                 request = memory or f"{gb:g}G"
                 extra = runtime.run(image, ["ccx", "-i", "job"], mounts={work.resolve(): "/work"}, workdir="/work",
                                     env=env, timeout=timeout, log=work / "ccx.log", platform="linux/amd64",
@@ -613,6 +659,107 @@ def _fixed_nodes(mesh: Any, geom: Any, body: str) -> np.ndarray:
     return np.unique(np.concatenate([mesh.face_nodes.get(f"{body}:{lab}", np.array([], int)) for lab in labs])) if labs else np.array([], int)
 
 
+def _supports(sim: Any, geom: Any, body: str, mesh: Any) -> dict[str, tuple[np.ndarray, list[int]]]:
+    """settings.supports resolved on a mesh: per fixed boundary the held nodes and their cylindrical components."""
+    spec = sim.settings["supports"]
+    labs = {lab for lab, r in _roles(geom, body).items() if r == "fixed"}
+    if set(spec) != labs:
+        raise ValueError(f"settings.supports names {sorted(spec)}; the fixed boundaries of {body} are {sorted(labs)}")
+    if sim.settings.get("cyclic_sectors"):
+        raise ValueError("settings.supports does not combine with settings.cyclic_sectors")
+    j, o, ax = _spin(geom, body)
+    if j is None:
+        raise ValueError(f"{body} turns on no rotating joint: settings.supports needs its axis")
+    index = {int(n): i for i, n in enumerate(mesh.ids)}
+    out = {}
+    for lab, how in spec.items():
+        if unknown := set(how) - {"dofs", "toward", "half_angle_deg", "line", "spread"}:
+            raise ValueError(f"settings.supports.{lab}: unknown {sorted(unknown)}")
+        dofs = sorted({int(d) for d in how.get("dofs", [])})
+        if not dofs or any(d not in (1, 2, 3) for d in dofs):
+            raise ValueError(f"settings.supports.{lab}.dofs must be a nonempty subset of [1, 2, 3]")
+        nodes = np.unique(mesh.face_nodes[f"{body}:{lab}"])
+        rel = mesh.nodes[[index[int(n)] for n in nodes]] - o
+        rel = rel - np.outer(rel @ ax, ax)
+        r = np.linalg.norm(rel, axis=1)
+        keep = np.ones(len(nodes), bool)
+        if "toward" in how:
+            side = np.asarray(how["toward"], float)
+            side = side - (side @ ax) * ax
+            side /= np.linalg.norm(side)
+            keep &= np.degrees(np.arccos(np.clip(rel @ side / r, -1.0, 1.0))) <= float(how.get("half_angle_deg", 90.0))
+        if how.get("spread") and (dofs == [3] or 3 in dofs or "toward" in how or "line" in how):
+            raise ValueError(f"settings.supports.{lab}: spread takes the whole face and holds components 1 and 2 only")
+        if "line" in how:
+            if how["line"] not in ("near", "far"):
+                raise ValueError(f"settings.supports.{lab}.line must be near or far")
+            edge = r.min() if how["line"] == "near" else r.max()
+            keep &= np.abs(r - edge) < 1e-3
+        if not keep.any():
+            raise ValueError(f"settings.supports.{lab} keeps no node")
+        out[lab] = (nodes[keep], dofs)
+    return out
+
+
+def _support_note(sim: Any) -> str:
+    parts = []
+    for lab, how in sim.settings["supports"].items():
+        where = " as the mean of each half" if how.get("spread") else f" on the {how['line']} edge" if "line" in how else f" within {how.get('half_angle_deg', 90)} degrees of {how['toward']}" if "toward" in how else ""
+        parts.append(f"{lab}{where} holds {sorted(how['dofs'])}")
+    return "supports in cylindrical components (1 radial, 2 tangential, 3 axial) about the rotating joint: " + "; ".join(parts)
+
+
+def _support_lines(sim: Any, geom: Any, body: str, mesh: Any, size: float) -> list[str]:
+    """*BOUNDARY lines of settings.supports; the axial component is held on a face's axial middle only, so that nothing is squeezed."""
+    _, o, ax = _spin(geom, body)
+    a, b = o * MM, (o + ax) * MM
+    index = {int(n): i for i, n in enumerate(mesh.ids)}
+    lines, bounds = ["*TRANSFORM, NSET=NFIXED, TYPE=C", ",".join(f"{x:.9e}" for x in (*a, *b))], []
+    for k, (lab, (nodes, dofs)) in enumerate(_supports(sim, geom, body, mesh).items()):
+        if sim.settings["supports"][lab].get("spread"):
+            lines += _mean_equations(mesh, body, lab, dofs, o, ax)
+            continue
+        lines += _nset(f"NSUP{k}", nodes)
+        bounds += [f"NSUP{k},{d},{d}" for d in dofs if d != 3]
+        if 3 in dofs:
+            z = (mesh.nodes[[index[int(n)] for n in nodes]] - o) @ ax
+            off = np.abs(z - 0.5 * (z.min() + z.max()))
+            lines += _nset(f"NSUP{k}Z", nodes[off <= max(off.min() + 1e-6, 0.25 * size)])
+            bounds.append(f"NSUP{k}Z,3,3")
+    return lines + (["*BOUNDARY", *bounds] if bounds else [])
+
+
+def _mean_equations(mesh: Any, body: str, lab: str, dofs: list[int], o: np.ndarray, ax: np.ndarray) -> list[str]:
+    """*EQUATION per component and per half of a face along the axis: its mean displacement under an even pressure is zero. The
+    weights are the nodal shares of that pressure, a third of a quadratic face's area at each mid-edge node and none at its corners."""
+    from opencad.sim.mesh import TET10_EDGES, TET_FACES
+
+    mids = {tuple(sorted((a, b))): m for a, b, m in TET10_EDGES}
+    row = {int(e): r for r, e in enumerate(mesh.elem_ids[body])}
+    index = {int(n): i for i, n in enumerate(mesh.ids)}
+    share: dict[int, float] = {}
+    for e, k in mesh.faces[f"{body}:{lab}"]:
+        el, corner = mesh.elements[body][row[int(e)]], TET_FACES[int(k) - 1]
+        p = mesh.nodes[[index[int(el[c])] for c in corner]]
+        area = float(np.linalg.norm(np.cross(p[1] - p[0], p[2] - p[0]))) / 2
+        for i, j in ((0, 1), (1, 2), (0, 2)):
+            n = int(el[mids[tuple(sorted((corner[i], corner[j])))]])
+            share[n] = share.get(n, 0.0) + area / 3
+    nodes = np.array(sorted(share))
+    z = (mesh.nodes[[index[int(n)] for n in nodes]] - o) @ ax
+    z -= 0.5 * (z.min() + z.max())
+    lines = []
+    for side in (-1, 1):
+        half = nodes[side * z > 1e-6]
+        if len(half) == 0:
+            raise ValueError(f"settings.supports.{lab}: spread needs mid-edge nodes on both sides of the face's axial middle")
+        half = half[np.argsort([-share[int(n)] for n in half], kind="stable")]
+        for d in dofs:
+            terms = [f"{int(n)},{d},{share[int(n)] / share[int(half[0])]:.9e}" for n in half]
+            lines += ["*EQUATION", str(len(terms)), *(",".join(terms[i:i + 4]) for i in range(0, len(terms), 4))]
+    return lines
+
+
 def _spin(geom: Any, body: str) -> tuple[Any, np.ndarray, np.ndarray] | tuple[None, None, None]:
     """The rotating joint the body turns on (a blade row fixed to a spinning drum turns on the drum's joint) and its axis."""
     j = next((x for x in reversed(chain(geom.contract, body)) if x.rotates), None)
@@ -627,6 +774,8 @@ def _clamp(sim: Any, geom: Any, body: str, *, mesh: Any = None, fixed: np.ndarra
     2 tangential, 3 axial about the body's rotating joint): [2, 3] lets a bore grow with its disc. For static solves on a
     radially-free bore (`1 not in dofs` and `3 in dofs`), axial DOF 3 is held on the bore's axial-midplane ring so the boss
     can contract axially by Poisson's ratio without artificial end-of-bore shear singularities."""
+    if sim.settings.get("supports"):
+        return _support_lines(sim, geom, body, mesh, float(size or 1.0))
     frame = sim.settings.get("fixed_frame", "cartesian")
     if frame == "cartesian":
         return ["*BOUNDARY", "NFIXED,1,3"]
@@ -730,8 +879,207 @@ def _peak_stress(mesh: Any, body: str, stress: dict[tuple[int, int], np.ndarray]
     return out
 
 
+STRESS_AT = ("integration_points", "surface")
+STRESS_QUANTITIES = {"max_von_mises": "peak", "max_von_mises_away_from_clamp": "peak_away_from_clamp"}
+
+
+def _stress_at(sim: Any) -> str:
+    where = sim.settings.get("stress_at", STRESS_AT[0])
+    if where not in STRESS_AT:
+        raise ValueError(f"settings.stress_at must be one of {', '.join(STRESS_AT)}, not {where!r}")
+    return where
+
+
+def _numbers(text: bytes) -> np.ndarray:
+    text = text.replace(b"\n", b",").rstrip(b", \r")
+    return np.fromstring(text, sep=",") if text else np.empty(0)
+
+
+def read_deck(path: Path) -> dict[str, Any]:
+    """Nodes (mm), elements (rows into the nodes), clamped rows and cyclic symmetry of a deck this adapter wrote."""
+    raw = path.read_bytes()
+
+    def block(head: bytes) -> tuple[bytes, bytes]:
+        k = raw.find(b"\n" + head)
+        if k < 0:
+            return b"", b""
+        a = raw.index(b"\n", k + 1)
+        b = raw.find(b"\n*", a)
+        return raw[k + 1 : a], raw[a + 1 : b if b >= 0 else len(raw)]
+
+    table = _numbers(block(b"*NODE, NSET=NALL")[1]).reshape(-1, 4)
+    head, body = block(b"*ELEMENT, TYPE=C3D")
+    per = {b"C3D10": 10, b"C3D4": 4}[head.split(b"TYPE=")[1].split(b",")[0].strip()]
+    rows = _numbers(body).reshape(-1, per + 1).astype(int)
+    ids = table[:, 0].astype(int)
+    index = np.zeros(int(ids.max()) + 1, int)
+    index[ids] = np.arange(len(ids))
+    out = {"ids": ids, "nodes": table[:, 1:] / MM, "elem_ids": rows[:, 0], "elements": index[rows[:, 1:]],
+           "fixed": index[_numbers(block(b"*NSET, NSET=NFIXED\n")[1]).astype(int)], "cyclic": None}
+    head, body = block(b"*CYCLIC SYMMETRY MODEL")
+    if head:
+        axis = _numbers(body).reshape(2, 3) / MM
+        out["cyclic"] = {"sectors": int(re.search(rb"N=(\d+)", head)[1]), "origin": axis[0], "axis": (axis[1] - axis[0]) / np.linalg.norm(axis[1] - axis[0])}
+    return out
+
+
+def stress_table(path: Path, elem_ids: np.ndarray, points: int) -> np.ndarray:
+    """The last stress block of a .dat as (elements in the deck's order, integration points, xx yy zz xy xz yz), Pa."""
+    raw = path.read_bytes()
+    k = raw.rfind(b"stresses (")
+    want = 8 * points * len(elem_ids)
+    a = np.fromstring(raw[raw.index(b"\n", k):].replace(b"D", b"E"), sep=" ") if k >= 0 else np.empty(0)
+    if len(a) != want:
+        raise RuntimeError(f"{path} does not hold a stress for every element")
+    a = a.reshape(-1, 8)
+    a = a[np.lexsort((a[:, 1], a[:, 0]))].reshape(-1, points, 8)
+    order = np.argsort(elem_ids)
+    if not np.array_equal(a[:, 0, 0].astype(int), elem_ids[order]) or not np.isfinite(a).all():
+        raise RuntimeError(f"{path} does not belong to its deck")
+    out = np.empty((len(elem_ids), points, 6))
+    out[order] = a[:, :, 2:]
+    return out
+
+
+def _von_mises(s: np.ndarray) -> np.ndarray:
+    xx, yy, zz, xy, xz, yz = np.moveaxis(s, -1, 0)
+    return np.sqrt(((xx - yy) ** 2 + (yy - zz) ** 2 + (zz - xx) ** 2) / 2 + 3 * (xy * xy + xz * xz + yz * yz))
+
+
+def _point_weights(points: int) -> np.ndarray:
+    """Barycentric coordinates of the integration points of C3D10 (ccx gauss3d5, point k beside corner k); C3D4 has one, its centroid."""
+    if points == 1:
+        return np.full((1, 4), 0.25)
+    lam = np.full((4, 4), (5 - math.sqrt(5)) / 20)
+    np.fill_diagonal(lam, (5 + 3 * math.sqrt(5)) / 20)
+    return lam
+
+
+def _cyclic_pairs(nodes: np.ndarray, rows: np.ndarray, cyc: dict[str, Any]) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Rows on one cut face, the rows they become after one pitch, and that rotation."""
+    from scipy.spatial import cKDTree
+
+    from opencad.sim.sector import rotation
+
+    rot = rotation(cyc["origin"], cyc["axis"], 2 * math.pi / cyc["sectors"])
+    d, k = cKDTree(nodes[rows]).query(nodes[rows] @ rot[:3, :3].T + rot[:3, 3], distance_upper_bound=0.01)
+    hit = np.isfinite(d)
+    return rows[hit], rows[k[hit]], rot[:3, :3]
+
+
+def node_stress(deck: dict[str, Any], stress: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Rows of the corner nodes and their six components: each element's field carried to its corners, averaged over the elements that
+    share the node; on a cyclic cut also over the neighbouring sector's elements, turned back by one pitch."""
+    el = deck["elements"][:, :4]
+    n = len(deck["nodes"])
+    at = stress if stress.shape[1] == 4 else np.repeat(stress, 4, axis=1)
+    if stress.shape[1] == 4:
+        at = np.einsum("ck,mkj->mcj", np.linalg.inv(_point_weights(4)), stress)
+    flat = el.ravel()
+    count = np.bincount(flat, minlength=n).astype(float)
+    total = np.stack([np.bincount(flat, at[:, :, j].ravel(), n) for j in range(6)], axis=1)
+    rows = np.flatnonzero(count)
+    if deck["cyclic"]:
+        a, b, r = _cyclic_pairs(deck["nodes"], rows, deck["cyclic"])
+        full = [[0, 3, 4], [3, 1, 5], [4, 5, 2]]
+        pick = ([0, 1, 2, 0, 0, 1], [0, 1, 2, 1, 2, 2])
+        both = total[a][:, full] + np.einsum("ji,mjk,kl->mil", r, total[b][:, full], r)
+        total[a] = both[:, pick[0], pick[1]]
+        total[b] = np.einsum("ij,mjk,lk->mil", r, both, r)[:, pick[0], pick[1]]
+        count[a] = count[b] = count[a] + count[b]
+    return rows, total[rows] / count[rows][:, None]
+
+
+def _depth(deck: dict[str, Any], point: np.ndarray, free: np.ndarray) -> float:
+    """Distance (mm) from a point to the body's own surface: the nearest free faces, curved ones sampled on a fine grid."""
+    p = deck["nodes"]
+    near = free[np.argsort(np.linalg.norm(p[free[:, :3]].mean(axis=1) - point, axis=1))[:40]]
+    i, j = np.meshgrid(np.arange(25), np.arange(25))
+    lam = np.stack([24 - i - j, i, j], axis=-1).reshape(-1, 3)
+    lam = lam[lam[:, 0] >= 0] / 24
+    if near.shape[1] == 6:
+        lam = np.hstack([lam * (2 * lam - 1), 4 * lam * np.roll(lam, -1, axis=1)])
+    return float(np.linalg.norm(np.einsum("sk,mkc->msc", lam, p[near]) - point, axis=2).min())
+
+
+def _free_faces(deck: dict[str, Any]) -> np.ndarray:
+    """Faces of one element only (corners, then their mid-edge nodes), without the cut faces of a cyclic sector."""
+    from opencad.sim.mesh import TET10_EDGES, TET_FACES
+
+    el = deck["elements"]
+    mids = {frozenset((a, b)): m for a, b, m in TET10_EDGES}
+    local = [list(f) + ([mids[frozenset((f[i], f[(i + 1) % 3]))] for i in range(3)] if el.shape[1] == 10 else []) for f in TET_FACES]
+    faces = np.vstack([el[:, f] for f in local])
+    key = np.sort(faces[:, :3], axis=1)
+    order = np.lexsort(key.T)
+    same = (key[order][1:] == key[order][:-1]).all(axis=1)
+    alone = np.ones(len(order), bool)
+    alone[1:] &= ~same
+    alone[:-1] &= ~same
+    free = faces[order[alone]]
+    if deck["cyclic"]:
+        a, b, _ = _cyclic_pairs(deck["nodes"], np.unique(free[:, :3]), deck["cyclic"])
+        cut = np.zeros(len(deck["nodes"]), int)
+        cut[a] |= 1
+        cut[b] |= 2
+        free = free[np.bitwise_and.reduce(cut[free[:, :3]], axis=1) == 0]
+    return free
+
+
+def surface_peaks(work: Path, clamp: bool, o: np.ndarray | None, ax: np.ndarray | None) -> dict[str, Any]:
+    """The peaks of a finished solve read at the surface, from its own job.inp and job.dat; `clamp` false counts no node as clamped (a
+    bore free to grow). For each: von Mises, node and place, and the depth of the integration point the default reading takes."""
+    deck = read_deck(work / "job.inp")
+    el = deck["elements"]
+    stress = stress_table(work / "job.dat", deck["elem_ids"], 4 if el.shape[1] == 10 else 1)
+    rows, at_node = node_stress(deck, stress)
+    vm, inside = _von_mises(at_node), _von_mises(stress)
+    held = np.zeros(len(deck["nodes"]), bool)
+    held[deck["fixed"] if clamp else []] = True
+    touching = held[el].any(axis=1)
+    barred = np.zeros(len(deck["nodes"]), bool)
+    barred[el[touching].ravel()] = True
+    lam = _point_weights(stress.shape[1])
+    if el.shape[1] == 10:
+        from opencad.sim.mesh import TET10_EDGES
+
+        lam = np.column_stack([lam * (2 * lam - 1), *[4 * lam[:, a] * lam[:, b] for a, b, _ in TET10_EDGES]])
+    free = _free_faces(deck)
+    out = {}
+    for name, nodes_ok, elements_ok in (("peak", np.ones(len(rows), bool), np.ones(len(el), bool)), ("peak_away_from_clamp", ~barred[rows], ~touching)):
+        if not nodes_ok.any() or not elements_ok.any():
+            continue
+        k = int(np.argmax(np.where(nodes_ok, vm, -1.0)))
+        e, q = np.unravel_index(int(np.argmax(np.where(elements_ok[:, None], inside, -1.0))), inside.shape)
+        p = deck["nodes"][rows[k]]
+        site = {"von_mises_Pa": float(vm[k]), "node": int(deck["ids"][rows[k]]), "position_mm": p.tolist(), "integration_point_von_mises_Pa": float(inside[e, q]),
+                "reading_depth_mm": _depth(deck, lam[q] @ deck["nodes"][el[e]], free)}
+        if o is not None:
+            w = p - o
+            site |= {"radius_mm": float(np.linalg.norm(w - (w @ ax) * ax)), "axial_mm": float(w @ ax)}
+        out[f"surface_{name}"] = site
+    return out
+
+
 def _nset(name: str, ids: np.ndarray) -> list[str]:
     return [f"*NSET, NSET={name}"] + [",".join(str(int(n)) for n in ids[i:i + 12]) for i in range(0, len(ids), 12)]
+
+
+def _surface_mesh(sim: Any, labels: dict[str, Any], body: str, size: float) -> dict[str, Any]:
+    """tet_mesh arguments of settings.surface_mesh, scaled like the general mesh; empty without it."""
+    spec = sim.settings.get("surface_mesh")
+    if not spec:
+        return {}
+    general = float(sim.settings.get("mesh_size_mm", 5.0 if sim.physics == "modal" else 3.0))
+    out = {}
+    for lab, how in spec.items():
+        if lab not in (labels.get(body) or {}):
+            raise ValueError(f"settings.surface_mesh names {lab}; the boundaries of {body} are {sorted(labels.get(body) or {})}")
+        h = how.get("size_mm") if isinstance(how, dict) and set(how) == {"size_mm"} else None
+        if not isinstance(h, (int, float)) or isinstance(h, bool) or not h > 0:
+            raise ValueError(f"settings.surface_mesh.{lab} takes size_mm, a positive element size, and nothing else")
+        out[f"{body}:{lab}"] = float(h) * size / general
+    return {"refine": out, "size_min": min(size / 4, *out.values())}
 
 
 def _solid_deck(sim: Any, geom: Any, body: str, size: float, work: Path) -> tuple[Any, list[str], np.ndarray, dict[str, Any] | None]:
@@ -741,6 +1089,7 @@ def _solid_deck(sim: Any, geom: Any, body: str, size: float, work: Path) -> tupl
     from opencad.sim.mesh import tet_mesh
 
     labels = _labels(geom, [body])
+    fine = _surface_mesh(sim, labels, body, size)
     n = int(sim.settings.get("cyclic_sectors", 0) or 0)
     cyc = None
     if n:
@@ -748,19 +1097,20 @@ def _solid_deck(sim: Any, geom: Any, body: str, size: float, work: Path) -> tupl
         if j is None:
             raise ValueError(f"{body} turns on no rotating joint: settings.cyclic_sectors needs its axis")
         roles = _roles(geom, body)
-        keep = {lab: rows for lab, rows in (labels.get(body) or {}).items() if roles.get(lab) == "fixed" or f"pressure.{lab}" in sim.inputs}
+        keep = {lab: rows for lab, rows in (labels.get(body) or {}).items() if roles.get(lab) == "fixed" or f"pressure.{lab}" in sim.inputs or f"{body}:{lab}" in fine.get("refine", {})}
         work.mkdir(parents=True, exist_ok=True)
         phase = sim.settings.get("cyclic_phase_deg")
         cut = sector.cut(geom.step(body), work / "sector.step", n, o, ax, keep, phase_deg=None if phase is None else float(phase))
         rot = sector.rotation(o, ax, cut["pitch"])
-        mesh = tet_mesh({body: work / "sector.step"}, {body: cut["labels"]}, size=size, periodic={body: (sector.CYCLIC_LEFT, sector.CYCLIC_RIGHT, rot)})
+        mesh = tet_mesh({body: work / "sector.step"}, {body: cut["labels"]}, size=size, periodic={body: (sector.CYCLIC_LEFT, sector.CYCLIC_RIGHT, rot)}, **fine)
         if any(mesh.unmatched.values()):
             raise RuntimeError(f"gmsh surfaces of the {body} sector did not match its faces: {mesh.unmatched}")
         cyc = {"sectors": n, "origin": o.tolist(), "axis": ax.tolist(), "cut_angle_deg": math.degrees(cut["angle"]), "cut_area_mm2": cut["cut_area_mm2"],
                "node_mismatch_mm": sector.periodic_mismatch(mesh, body, rot), "_o": o, "_ax": ax, "_angle": cut["angle"], "_pitch": cut["pitch"]}
     else:
-        mesh = tet_mesh({body: geom.step(body)}, labels, size=size)
-    fixed = _fixed_nodes(mesh, geom, body)
+        mesh = tet_mesh({body: geom.step(body)}, labels, size=size, **fine)
+    fixed = (np.unique(np.concatenate([n for n, _ in _supports(sim, geom, body, mesh).values()])) if sim.settings.get("supports")
+             else _fixed_nodes(mesh, geom, body))
     deck = deck_mesh(mesh) + deck_material(body, _props(sim, body, ("density", "youngsModulus", "poissonRatio")))
     deck += _nset("NFIXED", fixed) + _clamp(sim, geom, body, mesh=mesh, fixed=fixed, size=size)
     if cyc:
@@ -801,16 +1151,25 @@ def parse_cyclic_frequencies(path: Path) -> dict[int, list[float]]:
 REUSE_REV = 5  # bump when a change here alters what a level computes from the same inputs
 
 
+def _step_bytes(path: Path) -> bytes:
+    """A STEP file without what changes from one export to the next: OpenCascade numbers its products through the session, so a
+    body added to the assembly renames every later one, and the header holds a time stamp."""
+    data = re.sub(rb"(Open CASCADE STEP translator [0-9.]+) [0-9.]+", rb"\1", path.read_bytes())
+    return re.sub(rb"(FILE_NAME\([^,]*),'[^']*'", rb"\1,''", data, count=1)
+
+
 def _level_key(sim: Any, obs: list[Any], geom: Any, body: str, factor: float, rpm: float | None, *,
-               cyclic: dict[str, Any] | None = None) -> str:
+               cyclic: dict[str, Any] | None = None, raw: bool = False) -> str:
     """Digest of everything one level reads (the body's STEP, its labelled faces, inputs, settings, the observables, the speed);
-    the mesh itself is not in it, since gmsh's parallel mesher does not repeat node for node."""
+    the mesh itself is not in it, since gmsh's parallel mesher does not repeat node for node. raw: over the STEP file's own bytes,
+    as levels were keyed before the export's product numbers were left out."""
     import hashlib
     import json
 
-    h = hashlib.sha256(Path(geom.step(body)).read_bytes())
+    step = Path(geom.step(body))
+    h = hashlib.sha256(step.read_bytes() if raw else _step_bytes(step))
     spec = {"rev": REUSE_REV, "physics": sim.physics, "body": body, "factor": factor, "rpm": rpm,
-            "settings": {k: v for k, v in sim.settings.items() if k != "timeout_s"},
+            "settings": {k: v for k, v in sim.settings.items() if k not in ("timeout_s", "stress_at")},  # neither is in the deck
             "inputs": {k: _input_record(v) for k, v in sim.inputs.items()}, "labels": _labels(geom, [body]), "roles": _roles(geom, body),
             "observables": [[o.id, o.quantity, o.unit, o.case, None if o.location is None else list(o.location)] for o in obs]}
     if cyclic is not None:
@@ -826,19 +1185,23 @@ def _level_key(sim: Any, obs: list[Any], geom: Any, body: str, factor: float, rp
     return h.hexdigest()
 
 
-def _reused(geom: Any, sim_id: str, name: str, key: str) -> dict[str, Any] | None:
-    """A finished level with these inputs in this attempt's work directory, or the last attempt's (moved into place)."""
+def _reused(geom: Any, sim_id: str, name: str, key: str, raw: str | None = None) -> dict[str, Any] | None:
+    """A finished level with these inputs in this attempt's work directory, or the last attempt's (moved into place). `raw` is the
+    level's key over the STEP's own bytes; a level stored under it is taken over and stored under `key`."""
     import shutil
 
-    from opencad.io import load_json
+    from opencad.io import dump_json, load_json
 
     work, old = geom.work_dir(sim_id) / name, geom.previous_dir(sim_id) / name
     for d in (work, old):
-        if (d / "result.json").exists() and load_json(d / "result.json").get("hash") == key:
+        if (d / "result.json").exists() and load_json(d / "result.json").get("hash") in {key, raw or key}:
             if d == old:
                 shutil.rmtree(work, ignore_errors=True)
                 old.rename(work)
-            return load_json(work / "result.json")
+            done = load_json(work / "result.json")
+            if done["hash"] != key:
+                dump_json(work / "result.json", {**done, "hash": key})
+            return done
     return None
 
 
@@ -848,7 +1211,41 @@ def _finish(work: Path, key: str, values: dict[str, float], run: dict[str, Any])
     dump_json(work / "result.json", {"hash": key, "values": values, "run": run})
 
 
+def _stress_note(at_surface: bool) -> str:
+    if at_surface:
+        return ("von Mises at the surface: stress components extrapolated from the integration points to the nodes and averaged over the elements that "
+                "share a node (settings.stress_at: surface); max_von_mises_away_from_clamp excludes every node of an element touching a clamped node")
+    return "von Mises at integration points (not extrapolated to nodes); max_von_mises_away_from_clamp excludes elements touching a clamped node"
+
+
+def _radially_free(sim: Any) -> bool:
+    return sim.settings.get("fixed_frame", "cartesian") == "cylindrical" and 1 not in {int(d) for d in sim.settings.get("fixed_dofs", [1, 2, 3])}
+
+
+def _read_at_surface(sim: Any, work: Path, run: dict[str, Any], obs: list[Any], rpm_of: Any, o: Any, ax: Any) -> dict[str, float] | None:
+    """The stress observables of a finished level read at the surface; the peaks join the run's records. None: its files are gone."""
+    for solve in run.get("solves") or [{"rpm": None, "stress": None}]:
+        peaks = solve.get("stress")
+        if peaks is None:
+            return None
+        if "surface_peak" not in peaks:
+            sub = work if len(run["solves"]) == 1 else work / f"rpm-{solve['rpm']:g}"
+            if not (sub / "job.inp").exists() or not (sub / "job.dat").exists():
+                return None
+            peaks |= surface_peaks(sub, not _radially_free(sim), o, ax)
+    run["stress"] = run["solves"][0]["stress"]
+    out = {}
+    for ob in obs:
+        if ob.quantity in STRESS_QUANTITIES:
+            peaks = next(s["stress"] for s in run["solves"] if s["rpm"] == rpm_of(ob))
+            site = peaks.get(f"surface_{STRESS_QUANTITIES[ob.quantity]}")
+            if site is not None:
+                out[ob.id] = site["von_mises_Pa"] * {"Pa": 1.0, "MPa": 1e-6}[ob.unit]
+    return out
+
+
 def structural_static(sim: Any, obs: list[Any], geom: Any, cases: dict[str, Any]) -> dict[str, Any]:
+    at_surface = _stress_at(sim) == "surface"
     if sim.settings.get("thermal_static", False):
         return structural_thermal(sim, obs, geom, cases)
     body = sim.bodies[0]
@@ -859,20 +1256,28 @@ def structural_static(sim: Any, obs: list[Any], geom: Any, cases: dict[str, Any]
     j, o, ax = _spin(geom, body)
     first = cases.get(sim.cases[0]) if sim.cases else None
     groups: dict[float | None, list[Any]] = {}
+
+    def rpm_of(ob: Any) -> float | None:
+        return _drive_rpm(j, cases.get(ob.case) if ob.case is not None else first)
+
     for ob in obs:
-        groups.setdefault(_drive_rpm(j, cases.get(ob.case) if ob.case is not None else first), []).append(ob)
+        groups.setdefault(rpm_of(ob), []).append(ob)
     if not groups:
         groups[_drive_rpm(j, first)] = []
     speeds = list(groups)
     for f in (lv.factor for lv in sim.levels()):
         work = geom.work_dir(sim.id) / f"level-{f:g}"
-        key = _level_key(sim, obs, geom, body, f, speeds[0] if len(speeds) == 1 else speeds)
-        done = _reused(geom, sim.id, work.name, key)
+        key, raw = (_level_key(sim, obs, geom, body, f, speeds[0] if len(speeds) == 1 else speeds, raw=r) for r in (False, True))
+        done = _reused(geom, sim.id, work.name, key, raw)
         if done is not None:
-            runs.append({**done["run"], "reused": True})
-            for k, v in done["values"].items():
-                levels.setdefault(k, []).append(v)
-            continue
+            read = _read_at_surface(sim, work, done["run"], obs, rpm_of, o, ax) if at_surface else {}
+            if read is not None:
+                if at_surface:
+                    _finish(work, key, done["values"], done["run"])
+                runs.append({**done["run"], "reused": True})
+                for k, v in {**done["values"], **read}.items():
+                    levels.setdefault(k, []).append(v)
+                continue
         mesh, base, fixed, cyc = _solid_deck(sim, geom, body, h0 * f, work)
         if len(fixed) == 0:
             return unavailable(f"{body} has no `fixed` boundary: the static problem is singular")
@@ -886,8 +1291,10 @@ def structural_static(sim: Any, obs: list[Any], geom: Any, cases: dict[str, Any]
                 deck += ["*DLOAD", f"{_set(body)},CENTRIF,{w * w:.9e},{o[0] * MM:.9e},{o[1] * MM:.9e},{o[2] * MM:.9e},{ax[0]:.9f},{ax[1]:.9f},{ax[2]:.9f}"]
             for name, iv in sim.inputs.items():
                 if name.startswith("pressure."):
-                    lab = name.split(".", 1)[1]
-                    deck += ["*DLOAD"] + [f"{e},P{k},{float(iv.value):.9e}" for e, k in mesh.faces.get(f"{body}:{lab}", [])]
+                    faces = mesh.faces.get(f"{body}:{name.split('.', 1)[1]}", [])
+                    if not faces:
+                        raise ValueError(f"{name} has no matched element faces")
+                    deck += ["*DLOAD"] + [f"{e},P{k},{float(iv.value):.9e}" for e, k in faces]
             deck += ["*NODE PRINT, NSET=NALL, GLOBAL=YES", "U", f"*EL PRINT, ELSET={_set(body)}", "S", "*END STEP"]
             sub = work if len(groups) == 1 else work / f"rpm-{rpm:g}"
             r = _execute(sim, sub, deck)
@@ -899,11 +1306,7 @@ def structural_static(sim: Any, obs: list[Any], geom: Any, cases: dict[str, Any]
             u = next(iter(disp.values())) if disp else {}
             mags = {n: float(np.linalg.norm(v[:3])) / MM for n, v in u.items()}
             stresses = parse_stresses(sub / "job.dat")
-            radially_free = (
-                sim.settings.get("fixed_frame", "cartesian") == "cylindrical"
-                and 1 not in {int(d) for d in sim.settings.get("fixed_dofs", [1, 2, 3])}
-            )
-            clamp_mask = np.array([], dtype=int) if radially_free else fixed
+            clamp_mask = np.array([], dtype=int) if _radially_free(sim) else fixed
             peaks = _peak_stress(mesh, body, stresses[max(stresses)] if stresses else {}, clamp_mask, o, ax)
             solves[-1]["stress"] = peaks
             for ob in group:
@@ -928,15 +1331,17 @@ def structural_static(sim: Any, obs: list[Any], geom: Any, cases: dict[str, Any]
                         vals[ob.id] = site["von_mises_Pa"] * scale
         solves[0]["seconds"] = sum(s.get("seconds", 0.0) for s in solves)
         runs.append({"level": f, "mesh": mesh.size, **_public(cyc), **solves[0], "solves": solves})
-        for k, v in vals.items():
+        read = (_read_at_surface(sim, work, runs[-1], obs, rpm_of, o, ax) or {}) if at_surface else {}
+        for k, v in {**vals, **read}.items():
             levels.setdefault(k, []).append(v)
-        _finish(work, key, vals, runs[-1])
-    clamp = ("fixed boundaries clamp all three translations" if sim.settings.get("fixed_frame", "cartesian") == "cartesian" else
+        _finish(work, key, vals, runs[-1])  # the stored values keep the default reading; the records hold both
+    clamp = (_support_note(sim) if sim.settings.get("supports") else
+             "fixed boundaries clamp all three translations" if sim.settings.get("fixed_frame", "cartesian") == "cartesian" else
              f"fixed boundaries hold cylindrical components {sorted(set(map(int, sim.settings.get('fixed_dofs', [1, 2, 3]))))} "
              "(1 radial, 2 tangential, 3 axial) about the rotating joint")
     notes = ["linear elastic, small displacement", clamp,
              "centrifugal speed is the operating case's own value (drive.case_value), else the drive's reference speed; one solve per distinct speed",
-             "von Mises at integration points (not extrapolated to nodes); max_von_mises_away_from_clamp excludes elements touching a clamped node"]
+             _stress_note(at_surface)]
     if any(ob.quantity == "tip_radial_displacement" for ob in obs):
         notes.append(f"tip_radial_displacement: the largest outward radial displacement about the rotating joint's axis of the nodes within "
                      f"{band:g} mm of the body's outer radius")
@@ -1146,6 +1551,10 @@ def _thermal_solve(sim: Any, obs: list[Any], mesh: Any, fixed: np.ndarray, body:
     mags = {n: float(np.linalg.norm(v[:3])) for n, v in disp.items()}
     raw = {"max_temperature": max(v[0] for v in temp.values()), "max_displacement": max(mags.values()),
            "max_von_mises": max(von_mises(s) for s in stress.values())}
+    peaks = {}
+    if _stress_at(sim) == "surface":
+        peaks = {"stress": {"integration_point_von_mises_Pa": raw["max_von_mises"], **surface_peaks(work / "static", True, o, ax)}}
+        raw["max_von_mises"] = peaks["stress"]["surface_peak"]["von_mises_Pa"]
     screen = unavailable("no material Larson-Miller curve supplied")
     if any(k.startswith(f"{body}.larsonMiller") for k in sim.inputs):
         screen = creep_screen(sim, body, stress, _ip_temperature(mesh, body, temp))
@@ -1168,7 +1577,7 @@ def _thermal_solve(sim: Any, obs: list[Any], mesh: Any, fixed: np.ndarray, body:
         if value is not None:
             vals[ob.id] = float(value) * units[q][ob.unit]
     return vals, {"heat": hr, "static": sr, "creep_screen": screen, "max_temperature_K": float(raw["max_temperature"]),
-                  "max_von_mises_Pa": float(raw["max_von_mises"]), "max_displacement_m": raw["max_displacement"]}
+                  "max_von_mises_Pa": float(raw["max_von_mises"]), "max_displacement_m": raw["max_displacement"], **peaks}
 
 
 def structural_thermal(sim: Any, obs: list[Any], geom: Any, cases: dict[str, Any]) -> dict[str, Any]:
@@ -1233,7 +1642,7 @@ def structural_thermal(sim: Any, obs: list[Any], geom: Any, cases: dict[str, Any
                                         "input_uncertainty_errors": errors[ob.id], "input_uncertainty_method": "independent centered +/-1 sigma, finest mesh"}
     for key in incomplete:
         levels.pop(key, None)
-    result = _pack(sim, obs, levels, runs, ASSUMPTIONS[:3])
+    result = _pack(sim, obs, levels, runs, [*ASSUMPTIONS[:3], *([_stress_note(True)] if _stress_at(sim) == "surface" else [])])
     result["inputs_used"] = {k: _input_record(v) for k, v in sim.inputs.items()}
     for ob in obs:
         result["observables"][ob.id].update(uncertainties.get(ob.id, {}))
@@ -1349,8 +1758,8 @@ def modal(sim: Any, obs: list[Any], geom: Any, cases: dict[str, Any]) -> dict[st
                 selection.update(narrowed_from=coarsest_label,
                                  coarsest_min_frequencies_hz={str(k): v for k, v in coarsest_min.items()})
         work = geom.work_dir(sim.id) / f"level-{f:g}"
-        key = _level_key(sim, obs, geom, body, f, None, cyclic=selection or None)
-        done = _reused(geom, sim.id, work.name, key)
+        key, raw = (_level_key(sim, obs, geom, body, f, None, cyclic=selection or None, raw=r) for r in (False, True))
+        done = _reused(geom, sim.id, work.name, key, raw)
         if done is not None:
             run, vals = {**done["run"], "reused": True}, done["values"]
             runs.append(run)
@@ -1401,7 +1810,8 @@ def modal(sim: Any, obs: list[Any], geom: Any, cases: dict[str, Any]) -> dict[st
             levels.setdefault(k, []).append(v)
         if done is None:
             _finish(work, key, vals, run)
-    notes = ["linear modal analysis about the unloaded state", "fixed boundaries clamp all three translations"]
+    notes = ["linear modal analysis about the unloaded state",
+             _support_note(sim) if sim.settings.get("supports") else "fixed boundaries clamp all three translations"]
     if sectors:
         notes.append(f"nodal diameters {nd[0]} to {nd[1]}, {n} modes each; natural_frequency_k counts the whole wheel's modes among "
                      "the solved diameters (a nodal diameter between 0 and N/2 is a degenerate pair)")

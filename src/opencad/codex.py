@@ -288,6 +288,12 @@ def _profile_chord_lines(design_dir: Path | None) -> list[str]:
     return lines
 
 
+def _quantity(value: float, unit: str) -> str:
+    """The contract's number in full, apart from its unit: `91.879661017 mm`, and a bare `0.3` for a dimensionless one."""
+    number = f"{value:.15g}"
+    return number if unit in ("", "_", "1") else f"{number} {unit}"
+
+
 def contract_digest(c: PartContract, design_dir: Path | None = None) -> str:
     lines = [f"Part `{c.name}`: {c.intent}", "", f"Units: {c.units.length}/{c.units.angle}. Frame origin: {c.frame.origin}."]
     for ax, meaning in c.frame.axes.items():
@@ -298,7 +304,7 @@ def contract_digest(c: PartContract, design_dir: Path | None = None) -> str:
     lines.append("Parameters (name = value unit | provenance | tolerance | note):")
     for p in c.parameters:
         note = p.description or p.formula or p.rationale or p.source or ""
-        lines.append(f"  {p.name} = {p.value:g}{p.unit} | {p.provenance} | ±{p.tolerance:g} | {note}")
+        lines.append(f"  {p.name} = {_quantity(p.value, p.unit)} | {p.provenance} | ±{p.tolerance:g} | {note}")
     edits = [p for p in c.parameters if p.edit_test]
     if edits:
         lines.append("Edit tests (parameter, delta, expected volume_delta / direction / bbox_delta):")
@@ -306,7 +312,7 @@ def contract_digest(c: PartContract, design_dir: Path | None = None) -> str:
             e = p.edit_test.expect
             bbox = list(e.bbox_delta) if e.bbox_delta is not None else None
             lines.append(
-                f"  {p.name}: delta {p.edit_test.delta:g}{p.unit}; volume_delta {e.volume_delta}; "
+                f"  {p.name}: delta {_quantity(p.edit_test.delta, p.unit)}; volume_delta {e.volume_delta}; "
                 f"direction {e.direction}; bbox_delta {bbox}"
             )
     lines.append("Features:")

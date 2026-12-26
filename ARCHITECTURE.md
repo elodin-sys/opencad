@@ -181,6 +181,8 @@ asserts but never an equality lock between parameters, no reference geometry) pl
   engine budget. Sources over `OPENCAD_MAX_SOURCE_LINES` (4000) lines or `OPENCAD_MAX_SOURCE_LITERALS` (6000) numeric literals
   fail `source_hygiene` and `independence` as traced geometry. Turn and stage telemetry rows carry `peak_rss_gb` and `oom_killed`,
   with an alert past 75 % of the budget.
+- **Large structural solves**: a CalculiX deck asks for memory by its node count, at most `OPENCAD_FEA_MEMORY_CAP_GB` (40). With `OPENCAD_FEA_HOSTS` set to an Azure host spec, a deck
+  that needs more goes to one whole machine there (`OPENCAD_FEA_AZURE_IMAGE`, the PARDISO image without its four-thread limit) and its results come back into the level's folder.
 
 ## Lifecycle
 
@@ -404,7 +406,11 @@ is the post-build engineering change above.
 Solvers (`src/opencad/sim/`): `calculix.py` (gmsh C3D10 meshes from `sim/mesh.py`, boundaries mapped to element faces;
 transient heat with the `friction_brake` source, static with centrifugal and pressure loads, modal; `cyclic_sectors` N solves one
 sector of a blisk with `*CYCLIC SYMMETRY MODEL` (`sim/sector.py` cuts it between the blades, carries the boundary labels through the
-boolean and meshes the cut faces periodically; modal runs every nodal diameter)), `openfoam.py` (cfMesh `cartesianMesh`
+boolean and meshes the cut faces periodically; modal runs every nodal diameter); `settings.supports` holds each `fixed`
+boundary its own way about the body's rotating joint: a hinge bore that turns on its loaded side, a roller on a line, or with `spread: true` on a strip, held by its mean on each side of
+its middle, because a line's displacement grows with every finer mesh; `settings.stress_at: surface` reads peak von Mises at the
+nodes, extrapolated and averaged, in place of the integration points under the surface, also from a finished solve, and
+`settings.surface_mesh` refines one named boundary), `openfoam.py` (cfMesh `cartesianMesh`
 on the domains stage's closed, labelled fluid STL (`openfoam_cfmesh.py`: wall sizes per patch, refinement regions as object
 refinements, checkMesh-gated retries, no solve on a mesh no attempt passes) or OpenGrid for `blade_rows`; MRF zone about the rotor axis (rotating walls outside it carry the rotor speed), simpleFoam k-omega SST, patch pressures, mass balance, torque, probes;
 `openfoam_compressible.py` is the bounded independent-cascade pilot: a worker-authored native Gmsh mesh, `gmshToFoam`,

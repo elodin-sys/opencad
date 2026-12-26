@@ -362,3 +362,31 @@ def test_unbalance_response_matches_the_jeffcott_rotor():
     sim.settings["balance_grade_mm_s"] = 2.5
     graded = successful(sim, geom, obs)["unbalance_response"]
     assert graded["unbalance_kg_m"]["disk"] == pytest.approx(m * 2.5e-3 / (critical/2*math.pi/30), rel=.001)
+
+
+def test_a_modelled_thread_does_not_move_the_steps_of_the_shaft():
+    """Many thread vertices make the slicer thin its stations; a shoulder is a circle about the axis and has to stay."""
+    from OCP.BRep import BRep_Builder
+    from OCP.BRepAlgoAPI import BRepAlgoAPI_Fuse
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder
+    from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
+    from OCP.TopoDS import TopoDS_Compound
+
+    from opencad.sim.reduced.rotordynamics import measure_sections
+
+    def cylinder(radius, z0, z1):
+        return BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0, 0, z0), gp_Dir(0, 0, 1)), radius, z1 - z0).Shape()
+
+    shaft = cylinder(10.0, 0.0, 100.0)
+    for z0, z1, radius in ((41.0, 43.0, 14.0), (43.0, 100.0, 12.0)):
+        shaft = BRepAlgoAPI_Fuse(shaft, cylinder(radius, z0, z1)).Shape()
+    # stand-ins for thread vertices: pairs of small blocks inside the first 20 mm, opposite each other so that sections stay centred
+    body, builder = TopoDS_Compound(), BRep_Builder()
+    builder.MakeCompound(body)
+    builder.Add(body, shaft)
+    for k in range(40):
+        for x in (3.0, -4.0):
+            builder.Add(body, BRepPrimAPI_MakeBox(gp_Pnt(x, -0.5, 0.45 * k), 1.0, 1.0, 0.2).Shape())
+    sections = measure_sections(body, np.zeros(3), np.array([0.0, 0.0, 1.0]), [10.0, 90.0], 10, axis_tol_mm=0.1)
+    ends = {round(1000 * s.left_m, 3) for s in sections}
+    assert {41.0, 43.0} <= ends

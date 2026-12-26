@@ -264,6 +264,17 @@ def _backup(name: str) -> Path:
     return next(base / f"{stem}-{i}" for i in count(1) if not (base / f"{stem}-{i}").exists())
 
 
+def _keep(name: str, designs: list[str]) -> Path:
+    """Move a rejected revision's staged bundles out of the way, to designs/<asm>/.amended/rejected-N/<design>, instead of deleting them."""
+    base = DESIGNS / name / AMENDED
+    kept = next(base / f"rejected-{i}" for i in count(1) if not (base / f"rejected-{i}").exists())
+    kept.mkdir(parents=True)
+    for d in designs:
+        if staging(d).exists():
+            shutil.move(str(staging(d)), str(kept / d))
+    return kept
+
+
 def _own(root: Path):
     """copytree ignore: an assembly folder's own entries, not its nested parts and backups."""
     return lambda d, names: [n for n in names if n in NESTED] if Path(d) == root else []
@@ -335,6 +346,17 @@ def _changed(staged: Path, published: Path) -> bool:
     return any((staged / f).exists() and (not (published / f).exists() or (staged / f).read_bytes() != (published / f).read_bytes()) for f in REVISED)
 
 
+def _supplied_instead(published: Any, revised: Any) -> list[str]:
+    """Published designs that no body uses any more because each of their bodies is now a purchased STEP file under the same name."""
+    now = {p.name: p for p in revised.parts}
+    bodies: dict[str, list[str]] = {}
+    for p in published.parts:
+        if p.design:
+            bodies.setdefault(p.design, []).append(p.name)
+    return sorted(d for d, names in bodies.items() if d not in revised.designs() and all(
+        b in now and now[b].kind == "purchased" and now[b].catalog is not None and now[b].catalog.kind == "step" for b in names))
+
+
 def revise(turn: Any, name: str, note: str, *, timeout: float | None = None) -> dict[str, Any]:
     """A revision before anything is built, from the reviewer's notes: one asm-draft turn on the drafter's thread may edit the assembly and
     any existing part contract (all staged), add modelled part intents whose contracts are drafted in a second pass, cross-check all frames,
@@ -362,7 +384,8 @@ def revise(turn: Any, name: str, note: str, *, timeout: float | None = None) -> 
            f"that part's `{CONTRACT_FILE}` and `{BRIEF_FILE}` in its staged directory ({', '.join(f'`{staging(d)}`' for d in original_designs)}), keeping the "
            "part's `intent` in the assembly and its contract in agreement. Keep every stated source value the notes do not correct. Record each change "
            "and its reason under that file's `open_questions`. You may add a new modelled part to the assembly: give it a unique design name and a "
-           "complete intent, but do not create its bundle; the pipeline drafts new part bundles after this turn. Do not remove an existing modelled design. "
+           "complete intent, but do not create its bundle; the pipeline drafts new part bundles after this turn. Do not remove an existing modelled design, "
+           "unless a purchased body of the same name with a `step` catalog takes its place. "
            f"Use the note form \"Changed (revision {n}, reviewer notes): ...\". Re-run `.venv/bin/python -m opencad "
            f"assembly check {stage} --name {name}`, and `.venv/bin/python -m opencad check-bundle <staged dir> --name <part>` for every part you "
            "touched, until each prints ok.")
@@ -372,12 +395,12 @@ def revise(turn: Any, name: str, note: str, *, timeout: float | None = None) -> 
                                      add_dirs=[staging(d) for d in original_designs], deliverables=[stage / ASSEMBLY_FILE]))
     revised = load_assembly(stage)
     active_designs = revised.designs()
-    removed = sorted(set(original_designs) - set(active_designs))
+    replaced = _supplied_instead(load_assembly(DESIGNS / name), revised)
+    removed = sorted(set(original_designs) - set(active_designs) - set(replaced))
     if removed:
-        for d in everything:
-            shutil.rmtree(staging(d), ignore_errors=True)
+        kept = _keep(name, everything)
         marker.unlink(missing_ok=True)
-        return {"revision": n, "worker": r.summary(), "ok": False,
+        return {"revision": n, "worker": r.summary(), "ok": False, "kept": str(kept),
                 "problems": [f"a pre-build revision may add modelled designs but may not remove existing design {d!r}" for d in removed]}
 
     new_designs = [d for d in active_designs if d not in original_designs]
@@ -415,13 +438,13 @@ def revise(turn: Any, name: str, note: str, *, timeout: float | None = None) -> 
                 "problems": [f"{d}: {problem}" for d, problems in failed.items() for problem in problems]}
 
     cross, fixes, _ = _cross_check(turn, name, stage, active_designs, r.thread_id or thread, timeout=timeout, key=f"asm-revise-{n}-fix")
-    problems = cross or check_assembly_bundle(stage, name)
+    # _cross_check linted the assembly against the staged parts; linting again here would compare it with the published, older ones
+    problems = cross or check_assembly_bundle(stage, name, lint=False)
     out: dict[str, Any] = {"revision": n, "worker": r.summary(), "parts": part_rounds, "fixes": fixes}
     if problems:
-        for d in [*everything, *new_designs]:
-            shutil.rmtree(staging(d), ignore_errors=True)
+        kept = _keep(name, [*everything, *new_designs])
         marker.unlink(missing_ok=True)
-        return {**out, "ok": False, "problems": problems}
+        return {**out, "ok": False, "problems": problems, "kept": str(kept)}
     changed, previous = [], {}
     for d in active_designs:
         if not _changed(staging(d), design_dir(d)):
@@ -438,7 +461,15 @@ def revise(turn: Any, name: str, note: str, *, timeout: float | None = None) -> 
             else:
                 p.unlink(missing_ok=True)
         orders.supersede(results_of(d), "blockout-")  # a live finished order would be taken as the redone blockout
+        for o in orders.pending(results_of(d)):  # an undone order of a later stage was written for the old contract and holds the lane
+            orders.supersede(results_of(d), o.key)
         changed.append(d)
+    for d in replaced:  # its bundle goes to the backups while the published assembly still names it
+        shutil.rmtree(staging(d), ignore_errors=True)
+        for o in orders.pending(results_of(d)):
+            orders.supersede(results_of(d), o.key)
+        previous[d] = str(_backup(d))
+        _retire(d, Path(previous[d]))
     if _changed(stage, DESIGNS / name):
         previous[name] = str(_backup(name))
         _retire(name, Path(previous[name]))

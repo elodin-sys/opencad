@@ -173,9 +173,9 @@ def test_format_event_agent_and_command():
 
 def test_contract_digest_lists_parameters():
     d = contract_digest(template_contract())
-    assert "width = 60mm" in d and "section mid_z" in d and "Envelope" in d
+    assert "width = 60 mm" in d and "section mid_z" in d and "Envelope" in d
     assert "edit_test" in d.lower() or "Edit tests" in d
-    assert "width: delta 10mm" in d
+    assert "width: delta 10 mm" in d
     assert "volume_delta 1600" in d
 
 
@@ -286,3 +286,13 @@ def test_plan_brief_names_dense_profile_idiom():
     text = plan_brief(ctx)
     assert "Dense coordinate profiles" in text
     assert "KCL rules" in text
+
+
+def test_contract_digest_prints_whole_values_apart_from_their_units():
+    c = template_contract()
+    p = c.parameters[0]
+    p.value, p.unit = 91.879661017, "mm"
+    assert f"  {p.name} = 91.879661017 mm | " in contract_digest(c)
+    for unit in ("1", "", "_"):  # 0.3 with unit "1" used to read 0.31
+        p.value, p.unit = 0.3, unit
+        assert f"  {p.name} = 0.3 | " in contract_digest(c)

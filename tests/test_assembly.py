@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
+import pytest
 from OCP.BRep import BRep_Builder
 from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut, BRepAlgoAPI_Fuse
 from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder
@@ -54,6 +55,37 @@ def test_clearance_gap_and_interference():
     c = BRepPrimAPI_MakeBox(gp_Pnt(9.5, 0, 0), gp_Pnt(20, 10, 10)).Shape()
     r = assembly.clearance(a, c)
     assert not r["ok"] and abs(r["interference_volume"] - 50) < 1e-6
+
+
+def test_a_broken_pool_keeps_what_came_back_and_evaluates_the_rest_here(monkeypatch, capsys):
+    import concurrent.futures
+
+    import numpy as np
+
+    from opencad.assembly import kinematics
+
+    class Breaks:
+        def __init__(self, **_kw): ...
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc): ...
+
+        def map(self, f, jobs):
+            yield f(jobs[0])
+            raise concurrent.futures.process.BrokenProcessPool("killed")
+
+    monkeypatch.setattr(concurrent.futures, "ProcessPoolExecutor", Breaks)
+    shapes = {"a": BRepPrimAPI_MakeBox(10, 10, 10).Shape(), "b": BRepPrimAPI_MakeBox(10, 10, 10).Shape()}
+    tasks = []
+    for k in range(6):
+        step = np.eye(4)
+        step[0, 3] = 2.0 * k
+        tasks.append((k, "a", "b", np.eye(4), step))
+    out = kinematics.interference(shapes, tasks, workers=3)
+    assert {k: round(v) for k, v in out.items()} == {(k, "a", "b"): max(0, 1000 - 200 * k) for k in range(6)}
+    assert "evaluating 2 of 3 shares" in capsys.readouterr().out
 
 
 def test_min_distance_routes_complex_pairs_to_bounded_mesh(monkeypatch):
@@ -247,3 +279,60 @@ def test_thickness_and_passage(tmp_path: Path):
     r3 = assembly.passage(stl2, [5, 20, 20], [35, 20, 20], pitch=0.5, plugs=PLUGS)
     assert not r3["connected"] and not r3["ok"]
     assert assembly.passage(stl, [20, 20, 1], [35, 20, 20], pitch=0.5, plugs=PLUGS)["a"]["state"] == "solid"
+
+
+def test_a_closer_approach_that_sampling_missed_fails_the_minimum_gap(monkeypatch):
+    a, b = BRepPrimAPI_MakeBox(10, 10, 10).Shape(), BRepPrimAPI_MakeBox(gp_Pnt(10.7, 0, 0), gp_Pnt(20, 10, 10)).Shape()
+    monkeypatch.setattr(assembly, "EXACT_DISTANCE_FACES", 0)
+    monkeypatch.setattr(assembly, "exact_min_distance", lambda *_, **__: pytest.fail("bladed bodies cannot afford the exact distance for a minimum gap"))
+    monkeypatch.setattr(assembly, "_mesh_distance_with_witness", lambda *_: (0.95, None))  # sampling that missed the closest approach
+    r = assembly.clearance(a, b, min_gap=0.9)
+    assert not r["ok"] and r["gap_method"] == "surface-closest" and abs(r["gap"] - 0.7) < 1e-6
+    monkeypatch.setattr(assembly, "_mesh_distance_with_witness", lambda *_: (0.71, None))
+    assert assembly.clearance(a, b, min_gap=0.7)["ok"], "a difference within the facets' own error changes nothing"
+
+
+def test_a_facet_cutting_across_a_curve_does_not_fail_the_minimum_gap(monkeypatch, tmp_path):
+    import trimesh
+
+    from opencad.backends.local import write_stl
+
+    axis = gp_Ax2(gp_Pnt(0, 0, 0), gp_Dir(0, 0, 1))
+    shaft = BRepPrimAPI_MakeCylinder(axis, 9, 0.9).Shape()
+    bore = BRepAlgoAPI_Cut(BRepPrimAPI_MakeBox(gp_Pnt(-20, -20, 0), gp_Pnt(20, 20, 0.9)).Shape(), BRepPrimAPI_MakeCylinder(axis, 10, 0.9).Shape()).Shape()
+    fine, coarse = trimesh.load(write_stl(shaft, tmp_path / "a.stl", 0.005), force="mesh"), trimesh.load(write_stl(bore, tmp_path / "b.stl", 0.5, 0.8), force="mesh")
+    assert assembly._mesh_min_gap(fine, coarse, 5.0) < 0.85, "the coarse bore stands well inside the real one"
+    monkeypatch.setattr(assembly, "EXACT_DISTANCE_FACES", 0)
+    monkeypatch.setattr(assembly, "_mesh", lambda shape, _: fine if shape is shaft else coarse)
+    monkeypatch.setattr(assembly, "_mesh_distance_with_witness", lambda *_: (1.0, None))
+    r = assembly.clearance(shaft, bore, min_gap=1.0)
+    assert r["ok"] and abs(r["gap"] - 1.0) < 1e-6, r
+    monkeypatch.setattr(assembly, "SURFACE_SPOTS", 0)
+    assert assembly.clearance(shaft, bore, min_gap=1.0)["gap_method"] == "mesh-closest", "unsettled spots keep the lower figure"
+
+
+def test_a_bands_lower_limit_is_not_met_by_a_cylinder_pair_alone(monkeypatch):
+    """Tip in a bore with 0.25 mm all round, but a pin on the bore reaches to 0.1 mm: the band 0.2 to 0.3 fails."""
+    axis = gp_Dir(0, 0, 1)
+    tip = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0, 0, 0), axis), 20.0, 10.0).Shape()
+    ring = BRepAlgoAPI_Cut(BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0, 0, 0), axis), 30.0, 10.0).Shape(),
+                           BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0, 0, 0), axis), 20.25, 10.0).Shape()).Shape()
+    pin = BRepPrimAPI_MakeBox(gp_Pnt(20.1, -0.5, 4), gp_Pnt(25, 0.5, 5)).Shape()
+    monkeypatch.setattr(assembly, "EXACT_DISTANCE_FACES", 0)
+    monkeypatch.setattr(assembly, "_mesh_distance_with_witness", lambda *_: (0.25, None))
+    assert assembly.clearance(tip, ring, min_gap=0.2, max_gap=0.3)["ok"]
+    r = assembly.clearance(tip, BRepAlgoAPI_Fuse(ring, pin).Shape(), min_gap=0.2, max_gap=0.3)
+    assert not r["ok"] and r["gap"] == pytest.approx(0.1, abs=0.03)
+
+
+def test_a_shoulder_contact_is_not_hidden_by_the_film_gap_around_it(monkeypatch):
+    """A carrier 0.1 mm clear of its bore all round rests on the bore's shoulder: the bodies touch, whatever the cylinders' gap."""
+    axis = gp_Dir(0, 0, 1)
+    carrier = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0, 0, 0), axis), 26.0, 40.0).Shape()
+    block = BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0, 0, -5), axis), 35.0, 45.0).Shape()
+    bored = BRepAlgoAPI_Cut(block, BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0, 0, 0), axis), 26.1, 40.0).Shape()).Shape()
+    frame = BRepAlgoAPI_Cut(bored, BRepPrimAPI_MakeCylinder(gp_Ax2(gp_Pnt(0, 0, -5), axis), 24.0, 5.0).Shape()).Shape()
+    monkeypatch.setattr(assembly, "EXACT_DISTANCE_FACES", 0)
+    monkeypatch.setattr(assembly, "_mesh_distance_with_witness", lambda *_: (0.0756, None))  # sampling that missed the shoulder
+    r = assembly.clearance(carrier, frame, max_gap=0.001)
+    assert r["ok"] and r["gap_method"] == "brep" and r["gap"] < 1e-6

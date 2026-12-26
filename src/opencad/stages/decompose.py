@@ -498,12 +498,13 @@ def measure_datum(ctx: Ctx, data: dict[str, Any]) -> dict[str, Any]:
     main = scratch / ctx.backend.language.entry
     main.write_text(scratch_main(ctx, [], scratch), encoding="utf-8")
     out: dict[str, Any] = {"ok": True, "reassigned": [], "unplaceable": [], "exterior_required": False, "problems": []}
+    a = ctx.contract.acceptance
     try:
-        step = export_scratch(ctx, main, scratch)
+        step, stl = build_scratch(ctx, main, scratch, stl=bool(a.passages or a.thickness))
     except EngineError as e:
         out.update({"ok": False, "error": f"datum export failed ({e.kind}): {str(e)[:300]}", "tooling": is_tooling(e.kind)})
         return out
-    m = inspect_stage.measure(step, None, ctx.contract, ctx.design_dir)
+    m = inspect_stage.measure(step, stl, ctx.contract, ctx.design_dir)
     datum_group = next((g for g in data["groups"] if g.get("id") == "datum"), None)
     modules = [g for g in data["groups"] if g.get("id") != "datum" and g.get("region")]
     if datum_group is not None:
@@ -832,7 +833,22 @@ def write_subcontract(ctx: Ctx, group: dict[str, Any], dest: Path, extra_items: 
     dest.parent.mkdir(parents=True, exist_ok=True)
     dest.write_text(yaml.safe_dump(raw, sort_keys=False, allow_unicode=True, width=110), encoding="utf-8")
     load_contract(dest)  # raises if the subset is not a valid PartContract
+    _copy_gauges(raw["acceptance"], ctx.contract_path.parent, dest.parent)
     return dest
+
+
+def _copy_gauges(node: Any, bundle: Path, folder: Path) -> None:
+    """Files the acceptance items name by a path relative to the bundle (gauge bodies), beside the sub-contract: the module's critic reads them there."""
+    if isinstance(node, list):
+        for v in node:
+            _copy_gauges(v, bundle, folder)
+    elif isinstance(node, dict):
+        for k, v in node.items():
+            if k == "path" and isinstance(v, str) and not Path(v).is_absolute() and (bundle / v).is_file():
+                (folder / v).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(bundle / v, folder / v)
+            else:
+                _copy_gauges(v, bundle, folder)
 
 
 # --- module-level corrections --------------------------------------------------------------------------

@@ -376,3 +376,81 @@ def test_parse_dat_keeps_nodes_printed_in_a_local_system(tmp_path):
                    "         1  2.1E-05 -4.3E-09 -1.6E-07\n         3  7.3E-06  0.0E+00  0.0E+00 L\n         4  2.0E-05  1.0E-06  0.0E+00\n")
     block = next(iter(calculix.parse_dat(dat, "displacements").values()))
     assert sorted(block) == [1, 3, 4] and block[3][0] == pytest.approx(7.3e-6)
+
+
+@pytest.mark.skipif(not calculix.available(), reason="ccx not installed")
+def test_a_bore_that_turns_and_a_roller_on_a_line_make_a_simple_beam(tmp_path, monkeypatch):
+    """axjet-v3-nozzle: a petal's hinge bore was clamped, and its first mode came out a fifth too high. A bar on a pin through its
+    eye and on a line at its other end is a simply supported beam, f1 = pi/2 sqrt(EI / (rho A)) / L^2; clamped at both faces it
+    is 2.27 times as stiff in frequency."""
+    from build123d import Align, Box, Cylinder, Pos, Rot, export_step
+
+    from opencad.assembly.domains import face_table
+    from opencad.geomcheck.brep import read_step
+
+    length, h, w = 60.0, 2.0, 8.0
+    pin = Rot(90, 0, 0)
+    bar = Box(length, w, h, align=(Align.MIN, Align.CENTER, Align.CENTER)) + pin * Cylinder(2.2, w) - pin * Cylinder(1.2, w + 2)
+    step = tmp_path / "bar.step"
+    export_step(Pos(0, 0, 0) * bar, str(step))
+    table = face_table(read_step(step))
+    bore = next(r for r in table if r["type"] == "cylinder" and abs(r["radius"] - 1.2) < 1e-6)
+    end = max((r for r in table if r["type"] == "plane"), key=lambda r: r["centroid"][0])
+    rows = [{"label": n, "id": r["id"], "centroid": r["centroid"], "area": r["area"]} for n, r in (("bore", bore), ("roller", end))]
+    joint = SimpleNamespace(name="hinge", rotates=True, drive=None)
+    monkeypatch.setattr(calculix, "_spin", lambda g, b: (joint, np.zeros(3), np.array([0.0, 1.0, 0.0])))
+
+    def work_dir(name):
+        (tmp_path / "sim" / name).mkdir(parents=True, exist_ok=True)
+        return tmp_path / "sim" / name
+
+    geom = SimpleNamespace(step=lambda b: step, boundaries=lambda b: {"faces": rows}, work_dir=work_dir,
+                           previous_dir=lambda name: tmp_path / "sim.prev" / name,
+                           contract=SimpleNamespace(boundaries=[SimpleNamespace(name=n, role="fixed", body="bar") for n in ("bore", "roller")]))
+    inputs = {f"bar.{k}": SimpleNamespace(value=v) for k, v in (("density", RHO), ("youngsModulus", E), ("poissonRatio", NU))}
+    obs = [SimpleNamespace(id="f1", quantity="natural_frequency_1", unit="Hz", case=None, location=None)]
+
+    def first(name, settings):
+        sim = SimpleNamespace(id=name, physics="modal", bodies=["bar"], cases=[], inputs=inputs, levels=lambda: [SimpleNamespace(factor=1.0)],
+                              settings={"mesh_size_mm": 1.2, "modes": 3, **settings})
+        r = calculix.modal(sim, obs, geom, {})
+        assert r["status"] == "ok", r
+        return r["observables"]["f1"]["value"], r["assumptions"]
+
+    supports = {"bore": {"dofs": [1, 3], "toward": [0, 0, 1], "half_angle_deg": 60}, "roller": {"dofs": [2], "line": "far"}}
+    f, notes = first("hinged", {"supports": supports})
+    exact = math.pi / 2 * math.sqrt(E * h**2 * 1e-6 / 12 / RHO) / (length * 1e-3) ** 2
+    assert f == pytest.approx(exact, rel=0.05)
+    assert any("bore within 60 degrees" in n and "far edge" in n for n in notes)
+    spread, notes = first("spread", {"supports": {**supports, "roller": {"dofs": [2], "spread": True}}})  # the end face's mean is held; it may tilt
+    assert spread == pytest.approx(exact, rel=0.05) and spread <= f * 1.001
+    assert any("roller as the mean of each half" in n for n in notes)
+    clamped, _ = first("clamped", {})
+    assert clamped / f > 2.0
+    for wrong in ({"bore": supports["bore"]}, {**supports, "roller": {"dofs": [4]}}, {**supports, "roller": {"dofs": [2], "edge": "far"}},
+                  {**supports, "roller": {"dofs": [3], "spread": True}}):
+        with pytest.raises(ValueError, match=r"settings\.supports"):
+            first("wrong", {"supports": wrong})
+
+
+def test_a_level_is_reused_when_only_the_exports_product_number_and_time_changed(tmp_path):
+    """axjet-v3: eight bodies added to the assembly renamed every later STEP product, and three hours of rotor solves ran again."""
+    body = "FILE_NAME('rotor.step','{}',('opencad'),('opencad'));\n#7 = PRODUCT('Open CASCADE STEP translator 7.9 {}','x');\n#8 = POINT({});\n"
+    step = tmp_path / "rotor.step"
+    geom = SimpleNamespace(step=lambda b: step, boundaries=lambda b: {"faces": []}, contract=SimpleNamespace(boundaries=[]),
+                           work_dir=lambda n: tmp_path / "sim" / n, previous_dir=lambda n: tmp_path / "sim.prev" / n)
+    sim = SimpleNamespace(id="spin", physics="modal", settings={}, inputs={})
+
+    def keys(*text):
+        step.write_text(body.format(*text))
+        return [calculix._level_key(sim, [], geom, "rotor", 1.0, None, raw=raw) for raw in (False, True)]
+
+    before, after, moved = keys("2026-12-24", 33, "1.0"), keys("2026-12-25", 41, "1.0"), keys("2026-12-25", 41, "1.1")
+    assert before[0] == after[0] != moved[0] and before[1] != after[1]
+    old = tmp_path / "sim.prev" / "spin" / "level-1"
+    old.mkdir(parents=True)
+    (tmp_path / "sim" / "spin").mkdir(parents=True)
+    calculix._finish(old, after[1], {"f1": 2.0}, {"level": 1.0})  # stored under the key over the file's own bytes
+    assert calculix._reused(geom, "spin", "level-1", moved[0], moved[1]) is None
+    done = calculix._reused(geom, "spin", "level-1", after[0], after[1])
+    assert done["values"] == {"f1": 2.0} and calculix._reused(geom, "spin", "level-1", before[0])["values"] == {"f1": 2.0}

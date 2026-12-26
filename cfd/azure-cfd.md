@@ -14,10 +14,13 @@ OpenFOAM routes mesh with OpenGrid (`blade_rows`) or cfMesh, so the OpenFOAM wor
 and `overlay.Dockerfile` (the worker refuses a packet whose source revision differs from the image's). The image built
 from the current tree (17 Dec 2026, src `a1a854c3a2`, overlaid on `79087af7d0` with Workstream P gate hardening, B-rep curved-seat clearance, all-pairs interference sweep, verified non-gear `cam` + B-rep point anchoring, and `structural_criteria.py`, plus Stage B0 Tier-1/Tier-2 SU2 adapter fixes) is
 `opencadhpc65eca3.azurecr.io/cfd-worker-openfoam@sha256:b723e917d0a79bd130642399ec6da94f678b51895298511569f8b72ee75c6e63`.
+It needs a fresh overlay before its next use: `src/opencad` has changed since.
 The SU2 worker overlaid the same way, carrying `su2:8.5.0-oc1-p11-amd64-v3@sha256:2c2106f48800967026529d79208e595f8caba0f9eae8e242a63282834e7e92c6` (SU2 `8.5.0-oc1` with patches `0001`–`0011`, adding opt-in `MIXING_PLANE_CONSERVATIVE_BIAS`), is
-`opencadhpc65eca3.azurecr.io/cfd-worker-su2@sha256:acbb976380e90d99c627cba31d38efafe669b2126e0e530b126228201f64f4cc`.
-Any later source change needs a new overlay of both.
-`--dry-run` lists the planned levels without generating a mesh or allocating a VM.
+`opencadhpc65eca3.azurecr.io/cfd-worker-su2@sha256:2b546ebe719ef60cab16ccde61108164d1fda2eb3d95ecdb8f60b3e4f6f2ce3f`
+(tag `rev-c-9`, 26 Dec 2026, src `db802895f3`, overlaid on `rev-c-8`).
+Any later source change needs a new overlay. Before choosing a digest, compare the image's source revision with the
+current tree (`opencad.sim.azure_cfd.revision`) and list the registry's newest tags; this page can lag behind both.
+`--dry-run` lists the planned levels without generating a mesh or allocating a VM; it does not compare the source revision with the image's.
 `OPENCAD_LOCAL_CFD=1` instead runs the adapter's own local container path on this host or a Prism machine (approved for
 diagnostics and small validation ladders); unset, nothing changes.
 

@@ -223,3 +223,23 @@ def test_mirror_prose_without_symmetry_spec_warns():
     raw["acceptance"]["symmetry"] = [{"name": "mirrorY", "plane": "y"}]
     _, warnings2 = lint_contract(PartContract.model_validate(raw))
     assert not any("acceptance.symmetry" in w for w in warnings2)
+
+
+def test_edited_sizes_are_measured_on_the_fine_step_mesh(monkeypatch, tmp_path):
+    """A round part read on a coarse mesh leaves stray facets that look like asymmetry; edits use the inspect stage's mesh."""
+    from types import SimpleNamespace
+
+    from opencad import interfaces
+    from opencad.geomcheck import mesh
+
+    step = tmp_path / "ring.step"
+    step.write_text("x")
+    calls = []
+    ring = trimesh.creation.annulus(r_min=8.0, r_max=10.0, height=5.0, sections=128)
+    monkeypatch.setattr(mesh, "step_tessellation", lambda p, **kw: calls.append(p) or ring)
+    for name in ("check_sections", "check_faces", "check_cylinders", "check_planes", "check_dimensions"):
+        monkeypatch.setattr(interfaces.features, name, lambda *a, **k: {})
+    spec = SimpleNamespace(name="mirrorX", plane="x", at=0.0, max_deviation=0.1, p95_deviation=0.05)
+    contract = SimpleNamespace(acceptance=SimpleNamespace(symmetry=[spec]), interface_checks=lambda: ["mirrorX"])
+    out = interfaces.measure(None, contract, [20.0, 20.0, 5.0], step_path=step)
+    assert calls == [step] and out["mirrorX"]["ok"]

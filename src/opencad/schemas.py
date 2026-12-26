@@ -910,9 +910,9 @@ class Simulation(Strict):
     cases: list[str] = Field(default_factory=list, description="operating case ids")
     bodies: list[str] = Field(default_factory=list)
     inputs: dict[str, InputValue] = Field(default_factory=dict, description="named physical inputs; per-body material properties as <body>.<property>")
-    settings: dict[str, float | int | str | bool | list[float] | list[str]] = Field(
+    settings: dict[str, float | int | str | bool | list[float] | list[str] | dict[str, dict[str, bool | float | int | str | list[int] | list[float]]]] = Field(
         default_factory=dict,
-        description="numerical settings: time step, end time, mesh size, iterations",
+        description="numerical settings: time step, end time, mesh size, iterations; calculix: supports, how each fixed boundary is held",
     )
     outputs: list[str] = Field(default_factory=list, description="observable ids this analysis predicts")
     regions: list[RefinementRegion] = Field(default_factory=list, description="openfoam: zones the refinement levels refine further, by name")

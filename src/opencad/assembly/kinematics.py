@@ -141,12 +141,14 @@ def interference(shapes: dict[str, Any], tasks: list[tuple[int, str, str, np.nda
         flat = [(k, a, b, ma.ravel().tolist(), mb.ravel().tolist()) for k, a, b, ma, mb in tasks]
         n = min(workers, len(flat))
         jobs = [(paths, flat[i::n], float(interference_tol)) for i in range(n)]
+        rows, done = [], 0
         try:
             with ProcessPoolExecutor(max_workers=n, mp_context=pool_context()) as pool:
-                rows = [r for part in pool.map(_eval_tasks, jobs) for r in part]
-        except Exception as e:  # a pool failure falls back to the sequential path, never to a missing verdict
-            print(f"[kinematics] parallel evaluation failed ({e!r}); evaluating sequentially", flush=True)
-            rows = [(k, a, b, float(geo.common_volume(moved(shapes[a], ma), moved(shapes[b], mb)))) for k, a, b, ma, mb in tasks]
+                for part in pool.map(_eval_tasks, jobs):
+                    rows, done = rows + part, done + 1
+        except Exception as e:  # a pool failure falls back to this process, never to a missing verdict; what came back is kept
+            print(f"[kinematics] parallel evaluation failed ({e!r}); evaluating {n - done} of {n} shares one by one", flush=True)
+            rows += [r for job in jobs[done:] for r in _eval_tasks(job)]
     return {(k, a, b): v for k, a, b, v in rows}
 
 

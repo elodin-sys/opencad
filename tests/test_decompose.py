@@ -116,6 +116,27 @@ def test_subcontract_keeps_only_owned_items(tmp_path: Path):
     assert len(sub.parameters) == len(ctx.contract.parameters)
 
 
+def test_subcontract_brings_the_gauge_files_of_its_clearances(tmp_path: Path):
+    """The module's critic resolves a gauge body beside the sub-contract, so the files its clearances name come along, and no others."""
+    ctx = _ctx(tmp_path)
+    data = _full_partition(ctx, 2)
+    raw = yaml.safe_load(ctx.contract_path.read_text())
+    folder = ctx.contract_path.parent / "sources"
+    folder.mkdir(exist_ok=True)
+    for name in ("pin.step", "drawing.step"):
+        (folder / name).write_text(name)
+    raw["acceptance"]["hardware"] = [{"name": "pin", "kind": "step", "path": "sources/pin.step", "description": "gauge"}]
+    raw["acceptance"]["clearances"] = [{"name": "pinInSlot", "a": "all", "b": "pin", "min_gap": 0.0}]
+    ctx.contract_path.write_text(yaml.safe_dump(raw, sort_keys=False))
+    g, other = data["groups"]
+    g["acceptance"]["clearances"] = ["pinInSlot"]
+    other["acceptance"].pop("clearances", None)
+    dest = decompose.write_subcontract(ctx, g, tmp_path / "sub" / "contract.yaml")
+    assert (dest.parent / "sources/pin.step").read_text() == "pin.step" and not (dest.parent / "sources/drawing.step").exists()
+    dest = decompose.write_subcontract(ctx, other, tmp_path / "other" / "contract.yaml")
+    assert not (dest.parent / "sources").exists()
+
+
 def test_subcontract_leaves_sections_that_cross_other_regions_to_the_composed_critic(tmp_path: Path):
     """A section plane that also cuts another group's region has no standalone meaning: its band is dropped from the module's
     sub-contract and the intent names it as composed-only; a plane inside the group's own region alone keeps its band."""
@@ -702,3 +723,26 @@ def test_declines_naming_an_owner_hand_the_item_to_that_module():
                             "faces/other": "the 4.7 mm2 leftover sits in x>21 (module unclear)"}}
     assert decompose.handoffs(natural, {"clamp", "keyhole", "fasteners", "exterior"}) == {
         "sections/midPlate": "clamp", "sections/pivotDepthSection": "clamp", "faces/rightSideFrontPanel": "clamp", "faces/topRightLedge": "keyhole"}
+
+
+def test_datum_check_hands_over_a_mesh_when_walls_or_passages_are_judged(monkeypatch, tmp_path: Path):
+    """Wall thickness and passages are read from the mesh: without one they fail on any datum and cost a second partition turn."""
+    from opencad.schemas import ThicknessSpec
+    from opencad.stages import inspect_stage
+
+    asked: list[bool] = []
+    seen: list[Path | None] = []
+
+    def fake_build(ctx_, entry, out_dir, *, stl):
+        asked.append(stl)
+        return out_dir / "datum.step", out_dir / "datum.stl" if stl else None
+
+    monkeypatch.setattr(decompose, "build_scratch", fake_build)
+    monkeypatch.setattr(inspect_stage, "measure", lambda step, stl, contract, design_dir: seen.append(stl) or {})
+    ctx = _ctx(tmp_path, "cadquery")
+    ctx.contract.acceptance.thickness = []
+    ctx.contract.acceptance.passages = []
+    decompose.measure_datum(ctx, {"groups": [{"id": "datum"}]})
+    ctx.contract.acceptance.thickness = [ThicknessSpec.model_construct(name="wall", min=1.0)]
+    decompose.measure_datum(ctx, {"groups": [{"id": "datum"}]})
+    assert asked == [False, True] and seen[0] is None and seen[1].name == "datum.stl"

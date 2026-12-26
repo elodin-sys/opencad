@@ -279,3 +279,103 @@ def test_cycle_accepts_only_a_passing_hash_bound_map(tmp_path):
     passed = cycle.run(sim, obs, geom, cases)
     assert passed['status'] == 'ok'
     assert passed['solver']['compressor_map_hash'] == 'bound-map'
+
+
+# ------------------------------------------------------------------------------------------ built turbine and nozzle
+TURBINE_POINTS = [  # mass flow kg/s, total temperature ratio, total-to-total efficiency at one inlet state and speed
+    {"mass_flow": 2.239, "temperature_ratio": 0.9442, "isentropic_efficiency": 0.9133},
+    {"mass_flow": 2.3004, "temperature_ratio": 0.9364, "isentropic_efficiency": 0.9135},
+    {"mass_flow": 2.401, "temperature_ratio": 0.9192, "isentropic_efficiency": 0.9111},
+]
+LINES = {  # speed %: (mass flow, pressure ratio, efficiency) from choke towards stall
+    100: [(2.394, 1.748, 0.76), (2.386, 2.043, 0.835), (2.379, 2.132, 0.846), (2.367, 2.221, 0.849), (2.32, 2.352, 0.84), (2.235, 2.372, 0.82)],
+    85: [(1.947, 1.436, 0.72), (1.919, 1.599, 0.80), (1.825, 1.736, 0.81)],
+}
+
+
+def built(tmp_path, diameter_mm=136.0, burner=0.08, speeds=(44000.0,), **extra):
+    points = [{"speed_pct": n, "status": "ok", "mass_flow": m, "total_pressure_ratio": pr, "isentropic_efficiency": e}
+              for n, rows in LINES.items() for m, pr, e in rows]
+    (tmp_path / "comp.json").write_text(json.dumps(cycle.map_from_speedlines(points, 2.383)))
+    turbine = cycle.turbine_map_from_points(TURBINE_POINTS, inlet_pressure=198337.0, inlet_temperature=1150.0, speed_rpm=44000.0, reference=1)
+    (tmp_path / "turb.json").write_text(json.dumps(turbine))
+    sim, _, geom, _ = example(None)
+    sim.settings.update(compressor_map=str(tmp_path / "comp.json"), turbine_map=str(tmp_path / "turb.json"))
+    values = {"designMassFlow": 2.383, "compressorPressureRatio": 2.1326, "compressorIsentropicEfficiency": 0.8454,
+              "combustorPressureLoss": burner, "turbineIsentropicEfficiency": 0.9135, "nozzleVelocityCoefficient": 0.985}
+    for key, value in values.items():
+        sim.inputs[key].value = value
+    given = {"nozzleDiameter": (diameter_mm, "mm"), "nozzleDischargeCoefficient": (0.97, "1"), "bufferBleedFraction": (0.02, "1"),
+             "exhaustPressureLoss": (0.028, "1"), **extra}
+    template = sim.inputs["combustorPressureLoss"]
+    for key, item in given.items():
+        if item is not None:
+            sim.inputs[key] = template.model_copy(update={"value": item[0], "unit": item[1]})
+    cases = {f"n{n:.0f}": OperatingCase.model_validate({"id": f"n{n:.0f}", "values": {"speedRpm": n}, "units": {"speedRpm": "rpm"}, "source": GUIDE})
+             for n in speeds}
+    wanted = {"turbine_inlet_temperature": "K", "thrust": "N", "stall_margin": "1", "mass_flow": "kg/s", "fuel_flow": "kg/s"}
+    obs = [ObservableSpec.model_validate({"id": f"{c}_{q}", "quantity": q, "unit": u, "case": c, "simulation": "cycle"}) for c in cases for q, u in wanted.items()]
+    return cycle.run(sim, obs, geom, cases)
+
+
+def test_the_turbine_characteristic_passes_through_its_points():
+    d = cycle.turbine_map_from_points(TURBINE_POINTS, inlet_pressure=198337.0, inlet_temperature=1150.0, speed_rpm=44000.0, reference=1)
+    e, c = 0.33 / 1.33, d["critical_ratio"]
+    for p in TURBINE_POINTS:
+        ratio = (1 - (1 - p["temperature_ratio"]) / p["isentropic_efficiency"]) ** (1 / e)
+        flow = d["choke_flow_function"] * math.sqrt(1 - ((ratio - c) / (1 - c)) ** 2) * 198337.0 / math.sqrt(1150.0)
+        assert flow == pytest.approx(p["mass_flow"], rel=3e-3)
+        nu = math.sqrt((1 - d["reference_ratio"] ** e) / (1 - ratio**e))
+        assert d["efficiency"] * (1 - d["efficiency_fall"] * (nu - 1) ** 2) == pytest.approx(p["isentropic_efficiency"], abs=1e-3)
+
+
+def test_built_hardware_sets_the_operating_point(tmp_path):
+    r = built(tmp_path)
+    assert r["status"] == "ok", r
+    row, b = r["design"], 0.02
+    # power, checked with the deck's constant gas properties outside pyCycle
+    m, f = row["mass_flow"], row["fuel_flow"]
+    gas = m * (1 - b) + f
+    assert 0.99 * gas * 1150 * (row["turbine_inlet_temperature"] - row["exhaust_temperature"]) == pytest.approx(m * 1005 * (row["station_t0_3"] - 288.15), rel=1e-4)
+    # the turbine passes this flow at this inlet by its own characteristic, not by a scale factor
+    d = json.loads((tmp_path / "turb.json").read_text())
+    c, ratio = d["critical_ratio"], 1 / row["turbine_pressure_ratio"]
+    flow = d["choke_flow_function"] * math.sqrt(1 - ((ratio - c) / (1 - c)) ** 2) * row["station_p0_4"] / math.sqrt(row["turbine_inlet_temperature"])
+    assert flow == pytest.approx(gas, rel=2e-3)
+    assert row["nozzle_area_m2"] == pytest.approx(math.pi / 4 * 0.136**2 * 0.97, rel=1e-6)
+    assert row["station_p0_9"] == pytest.approx(row["station_p0_5"] * (1 - 0.028), rel=1e-6)
+    assert r["solver"]["turbine_map"].endswith("turb.json") and r["solver"]["turbine_capacity_extension"] is None
+
+
+def test_a_smaller_built_nozzle_runs_hotter_and_nearer_stall(tmp_path):
+    rows = [built(tmp_path, diameter_mm=d)["observables"] for d in (133.0, 136.0, 140.0)]
+    hot, mid, cool = ([o[f"n44000_{q}"]["value"] for q in ("turbine_inlet_temperature", "stall_margin")] for o in rows)
+    assert hot[0] > mid[0] + 50 > cool[0] + 100
+    assert hot[1] < mid[1] < cool[1]
+    # a sized cycle is given 1,150 K whatever the nozzle; the built one exceeds it on a nozzle that is too small
+    assert hot[0] > 1150 > cool[0]
+
+
+def test_stall_margin_is_measured_on_the_speed_line(tmp_path):
+    r = built(tmp_path, diameter_mm=150.0, speeds=(44000.0, 37400.0))
+    assert r["status"] == "ok", r
+    for case, last in (("n44000", LINES[100][-1]), ("n37400", LINES[85][-1])):
+        row = r["cases"][case]
+        want = (last[1] / last[0]) / (row["compressor_pressure_ratio"] / row["mass_flow"]) - 1
+        assert row["stall_margin"] == pytest.approx(want, abs=5e-3)
+
+
+def test_no_operating_point_past_the_computed_map(tmp_path):
+    r = built(tmp_path, diameter_mm=136.0, burner=0.12, speeds=(44000.0, 37400.0))
+    assert r["status"] == "failed" and "no operating point" in str(r), r
+
+
+@pytest.mark.parametrize("change", ["no diameter", "no map"])
+def test_built_inputs_and_turbine_map_go_together(tmp_path, change):
+    if change == "no diameter":
+        assert built(tmp_path, nozzleDiameter=None)["status"] == "unavailable"
+        return
+    sim, obs, geom, cases = example()
+    sim.inputs["nozzleDiameter"] = sim.inputs["combustorPressureLoss"].model_copy(update={"value": 136.0, "unit": "mm"})
+    r = cycle.run(sim, obs, geom, cases)
+    assert r["status"] == "unavailable" and "turbine_map" in str(r)

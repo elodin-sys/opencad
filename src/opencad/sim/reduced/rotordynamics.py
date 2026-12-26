@@ -144,6 +144,32 @@ def _slice_face(z: float, extent: float, max_radius_mm: float | None = None):
                                    -extent, extent, -extent, extent).Face()
 
 
+def _step_stations(shape, zmin, zmax, axis_tol_mm, max_radius_mm):
+    """Axial stations of the circular edges centred on the z axis: the shoulders, bores and fillet ends of a turned shaft."""
+    from OCP.BRepAdaptor import BRepAdaptor_Curve
+    from OCP.GeomAbs import GeomAbs_Circle
+    from OCP.TopAbs import TopAbs_EDGE
+    from OCP.TopExp import TopExp_Explorer
+    from OCP.TopoDS import TopoDS
+
+    edge_cast = getattr(TopoDS, "Edge_s", None) or TopoDS.Edge
+    turn: dict[float, float] = {}
+    exp = TopExp_Explorer(shape, TopAbs_EDGE)
+    while exp.More():
+        curve = BRepAdaptor_Curve(edge_cast(exp.Current()))
+        exp.Next()
+        if curve.GetType() != GeomAbs_Circle:
+            continue
+        circle = curve.Circle()
+        centre, normal = circle.Location(), circle.Axis().Direction()
+        if math.hypot(centre.X(), centre.Y()) > axis_tol_mm or abs(normal.Z()) < 1 - 1e-6 or (max_radius_mm and circle.Radius() > max_radius_mm):
+            continue
+        if zmin <= centre.Z() <= zmax:
+            z = round(centre.Z(), 4)
+            turn[z] = turn.get(z, 0.0) + abs(curve.LastParameter() - curve.FirstParameter())
+    return sorted(z for z, angle in turn.items() if angle > math.pi)
+
+
 def measure_sections(shape, origin, axis, stations_mm, elements=24, *, axis_tol_mm: float = 1e-3,
                      z_bounds_mm: tuple[float, float] | None = None, max_radius_mm: float | None = None):
     """Cut the actual solid with planes; equivalent radii preserve area and mean EI."""
@@ -179,12 +205,18 @@ def measure_sections(shape, origin, axis, stations_mm, elements=24, *, axis_tol_
         if zmin - tol <= zv <= zmax + tol:
             verts.append(min(zmax, max(zmin, zv)))
         exp.Next()
+    # A step in diameter is a circle about the axis. Those stay, however many vertices a modelled thread adds: dropping one puts
+    # the step up to a quarter element away, and the bending mode then moves with the number of elements.
+    steps = _step_stations(local, zmin, zmax, axis_tol_mm, max_radius_mm)
     # Keep mandatory stations exact (1e-6 mm); thin dense helical/fillet vertices to avoid hundreds of sub-mm cuts.
     step = (zmax - zmin) / elements
     min_gap = step / 4 if len(verts) > 4 * elements else tol
     unique = []
     for z in sorted(mandatory):
         if not unique or z - unique[-1] > tol:
+            unique.append(z)
+    for z in steps:
+        if all(abs(z - u) > 0.05 for u in unique):
             unique.append(z)
     for z in sorted(verts):
         if all(abs(z - u) > min_gap for u in unique):

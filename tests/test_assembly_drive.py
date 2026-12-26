@@ -206,6 +206,7 @@ def test_revise_republishes_only_the_changed_part_and_clears_its_blockout(tmp_pa
         (rd / "blockout").mkdir(parents=True)
         (rd / "blockout.json").write_text(json.dumps({"ok": True}))
         orders.issue(rd, key="blockout-1", role="blockout", part=d, brief="B.", cwd=rd / "blockout", model="m", budget_s=60)
+        orders.issue(rd, key="partition", role="partition", part=d, brief="P.", cwd=rd / "blockout", model="m", budget_s=60)
     assert (nested_designs / "rotor" / "contract.yaml").exists()
 
     def fake_dispatch(brief, **kw):
@@ -225,6 +226,123 @@ def test_revise_republishes_only_the_changed_part_and_clears_its_blockout(tmp_pa
     assert (nested_results / "housing" / "blockout.json").exists() and not (designs / "t-mixer" / ".amended" / "housing-1").exists()
     assert not list(designs.glob(".staging-*")) and not (designs / "t-mixer" / ".amended" / "assembly-1").exists()
     assert not (results / "t-mixer" / "revise-pending.json").exists()
+    assert orders.pending(nested_results / "rotor") == [], "an undone order written for the old contract would hold the part's lane"
+    assert [o.key for o in orders.pending(nested_results / "housing")] == ["blockout-1", "partition"]
+
+
+def _revision(tmp_path, monkeypatch, joint_z: float, rotor_top: float, brief: str = "# t-mixer\n\nfilled\n"):
+    """A revision that moves the rotor's joint frame to joint_z and grows the staged rotor to rotor_top; returns (result, designs)."""
+    from opencad.assembly import draft
+
+    _redirect(monkeypatch, tmp_path)
+    designs = tmp_path / "designs"
+    (designs / "t-mixer").mkdir(parents=True)
+    (designs / "t-mixer" / "assembly.yaml").write_text(yaml.safe_dump(CONTRACT), encoding="utf-8")
+    (designs / "t-mixer" / "brief.md").write_text("# t-mixer\n\nfilled\n", encoding="utf-8")
+    for d, lo, hi in (("t-mixer-housing", [-30.0, -20.0, 0.0], [30.0, 20.0, 30.0]), ("t-mixer-rotor", [-10.0, -2.0, -5.0], [10.0, 2.0, 5.0])):
+        _part_bundle(d, lo, hi)
+
+    def dispatch(message, **kw):
+        path = designs / ".staging-t-mixer" / "assembly.yaml"
+        data = yaml.safe_load(path.read_text())
+        joint = next(j for j in data["joints"] if j["child"] == "rotor")
+        joint["child_frame"]["origin"][2] = joint_z
+        path.write_text(yaml.safe_dump(data), encoding="utf-8")
+        (path.parent / "brief.md").write_text(brief, encoding="utf-8")
+        path = designs / ".staging-t-mixer-rotor" / "contract.yaml"
+        data = yaml.safe_load(path.read_text())
+        data["envelope"]["max"][2] = rotor_top
+        path.write_text(yaml.safe_dump(data), encoding="utf-8")
+        return SimpleNamespace(thread_id="agent-1", summary=lambda: {"role": kw["role"]})
+
+    monkeypatch.setattr(draft.worker, "dispatch", dispatch)
+    return draft.revise(lambda fn: fn(), "t-mixer", "Make the rotor taller and seat it on its new top."), designs
+
+
+def test_revise_checks_a_moved_joint_against_the_staged_part_not_the_published_one(tmp_path, monkeypatch):
+    result, designs = _revision(tmp_path, monkeypatch, joint_z=18.0, rotor_top=20.0)  # outside the published rotor, inside the staged one
+    assert result["ok"], result
+    assert set(result["changed"]) == {"t-mixer", "t-mixer-rotor"}
+    assert yaml.safe_load((designs / "t-mixer" / "parts" / "rotor" / "contract.yaml").read_text())["envelope"]["max"][2] == 20.0
+
+
+def test_a_rejected_revision_keeps_the_staged_files_and_publishes_nothing(tmp_path, monkeypatch):
+    from opencad.contract import PLACEHOLDERS
+
+    result, designs = _revision(tmp_path, monkeypatch, joint_z=18.0, rotor_top=20.0, brief=f"# t-mixer\n\n{next(iter(PLACEHOLDERS))}\n")
+    assert not result["ok"] and "placeholder" in " ".join(result["problems"])
+    kept = Path(result["kept"])
+    assert yaml.safe_load((kept / "t-mixer-rotor" / "contract.yaml").read_text())["envelope"]["max"][2] == 20.0
+    assert (kept / "t-mixer" / "assembly.yaml").exists() and kept.is_relative_to(designs / "t-mixer" / ".amended")
+    assert yaml.safe_load((designs / "t-mixer" / "parts" / "rotor" / "contract.yaml").read_text())["envelope"]["max"][2] == 5.0
+    assert not list(designs.glob(".staging-*"))
+
+
+def _without_the_rotor_design(tmp_path, monkeypatch, supplied: bool):
+    """A revision after which the rotor is no longer modelled: supplied as a STEP file under the same name, or simply gone. Returns (result, designs)."""
+    from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
+    from OCP.gp import gp_Pnt
+
+    from opencad.assembly import draft
+    from opencad.backends.local import write_step
+
+    _redirect(monkeypatch, tmp_path)
+    designs = tmp_path / "designs"
+    (designs / "t-mixer").mkdir(parents=True)
+    (designs / "t-mixer" / "assembly.yaml").write_text(yaml.safe_dump(CONTRACT), encoding="utf-8")
+    (designs / "t-mixer" / "brief.md").write_text("# t-mixer\n\nfilled\n", encoding="utf-8")
+    for d, lo, hi in (("t-mixer-housing", [-30.0, -20.0, 0.0], [30.0, 20.0, 30.0]), ("t-mixer-rotor", [-10.0, -2.0, -5.0], [10.0, 2.0, 5.0])):
+        _part_bundle(d, lo, hi)
+
+    def dispatch(message, **kw):
+        assert "unless a purchased body of the same name" in message
+        stage = designs / ".staging-t-mixer"
+        data = yaml.safe_load((stage / "assembly.yaml").read_text())
+        rotor = next(p for p in data["parts"] if p["name"] == "rotor")
+        rotor.pop("design")
+        rotor["kind"] = "purchased"
+        rotor["catalog"] = {"name": "supplied_rotor", "kind": "box", "min": [-10.0, -2.0, -5.0], "max": [10.0, 2.0, 5.0]}
+        if supplied:
+            (stage / "sources").mkdir(exist_ok=True)
+            write_step(BRepPrimAPI_MakeBox(gp_Pnt(-10, -2, -5), gp_Pnt(10, 2, 5)).Shape(), stage / "sources" / "rotor.step")
+            rotor["catalog"] = {"name": "supplied_rotor", "kind": "step", "path": "sources/rotor.step"}
+        (stage / "assembly.yaml").write_text(yaml.safe_dump(data), encoding="utf-8")
+        return SimpleNamespace(thread_id="agent-1", summary=lambda: {"role": kw["role"]})
+
+    monkeypatch.setattr(draft.worker, "dispatch", dispatch)
+    return draft.revise(lambda fn: fn(), "t-mixer", "Take the finished rotor."), designs
+
+
+def test_revise_lets_a_supplied_step_take_the_place_of_a_modelled_design(tmp_path, monkeypatch):
+    result, designs = _without_the_rotor_design(tmp_path, monkeypatch, supplied=True)
+    assert result["ok"], result
+    published = yaml.safe_load((designs / "t-mixer" / "assembly.yaml").read_text())
+    assert next(p for p in published["parts"] if p["name"] == "rotor")["catalog"]["path"] == "sources/rotor.step"
+    assert (designs / "t-mixer" / "sources" / "rotor.step").is_file()
+    assert not (designs / "t-mixer" / "parts" / "rotor").exists()
+    assert (designs / "t-mixer" / ".amended" / "rotor-1" / "contract.yaml").exists()
+    assert not list(designs.glob(".staging-*"))
+
+
+def test_revise_refuses_to_drop_a_modelled_design_and_keeps_the_draft(tmp_path, monkeypatch):
+    result, designs = _without_the_rotor_design(tmp_path, monkeypatch, supplied=False)
+    assert not result["ok"] and "may not remove existing design 't-mixer-rotor'" in result["problems"][0]
+    kept = yaml.safe_load((Path(result["kept"]) / "t-mixer" / "assembly.yaml").read_text())
+    assert next(p for p in kept["parts"] if p["name"] == "rotor")["kind"] == "purchased"
+    assert (designs / "t-mixer" / "parts" / "rotor" / "contract.yaml").exists() and not list(designs.glob(".staging-*"))
+
+
+def test_a_restart_sets_the_old_source_aside(tmp_path):
+    from opencad.stages.pipeline import set_aside_source
+
+    ctx = SimpleNamespace(part_dir=tmp_path / "part", results_dir=tmp_path / "results", backend=SimpleNamespace(language=SimpleNamespace(suffixes=(".py",))))
+    ctx.part_dir.mkdir()
+    ctx.results_dir.mkdir()
+    for n in ("main.py", "blades.py", "notes.txt"):
+        (ctx.part_dir / n).write_text(n)
+    kept = set_aside_source(ctx)
+    assert sorted(p.name for p in kept.iterdir()) == ["blades.py", "main.py"] and [p.name for p in ctx.part_dir.iterdir()] == ["notes.txt"]
+    assert set_aside_source(ctx) is None and (kept / "main.py").read_text() == "main.py", "a second restart keeps what the first set aside"
 
 
 def test_revise_drafts_and_publishes_a_new_modelled_part(tmp_path, monkeypatch):

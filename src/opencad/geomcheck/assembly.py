@@ -154,6 +154,162 @@ def _mesh_distance_with_witness(ma: trimesh.Trimesh, mb: trimesh.Trimesh, deflec
     return best, witness
 
 
+def _mesh_min_gap(ma: trimesh.Trimesh, mb: trimesh.Trimesh, reach: float) -> float:
+    """Distance between two closed tessellations over all their triangles, or inf where it is not under `reach` or not computable."""
+    import manifold3d
+
+    def solid(m: trimesh.Trimesh) -> Any:
+        return manifold3d.Manifold(manifold3d.Mesh64(np.asarray(m.vertices, np.float64), np.asarray(m.faces, np.uint64)))
+
+    try:
+        a, b = solid(ma), solid(mb)
+        if a.is_empty() or b.is_empty():
+            return float("inf")
+        found = float(a.min_gap(b, reach))
+    except Exception:
+        return float("inf")
+    return found if found < reach else float("inf")
+
+
+SURFACE_SPOTS = 400  # places compared before the tessellation's own figure is kept
+
+
+def _triangle_pair_gaps(ta: np.ndarray, tb: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Distance and closest points of triangle pairs that do not cross: every corner against the other triangle, every edge against every edge."""
+    n = len(ta)
+    best, pa, pb = np.full(n, np.inf), np.zeros((n, 3)), np.zeros((n, 3))
+
+    def keep(p: np.ndarray, q: np.ndarray) -> None:
+        d = np.linalg.norm(p - q, axis=1)
+        m = d < best
+        best[m], pa[m], pb[m] = d[m], p[m], q[m]
+
+    for k in range(3):
+        keep(ta[:, k], trimesh.triangles.closest_point(tb, ta[:, k]))
+        keep(trimesh.triangles.closest_point(ta, tb[:, k]), tb[:, k])
+    for i in range(3):
+        p, u = ta[:, i], ta[:, (i + 1) % 3] - ta[:, i]
+        for j in range(3):
+            q, v = tb[:, j], tb[:, (j + 1) % 3] - tb[:, j]
+            w = p - q
+            uu, uv, vv = (np.einsum("ij,ij->i", x, y) for x, y in ((u, u), (u, v), (v, v)))
+            uw, vw = np.einsum("ij,ij->i", u, w), np.einsum("ij,ij->i", v, w)
+            det = uu * vv - uv * uv
+            s = np.clip(np.divide(uv * vw - vv * uw, det, out=np.zeros(n), where=det > 1e-14), 0.0, 1.0)
+            t = np.clip(np.divide(uv * s + vw, vv, out=np.zeros(n), where=vv > 1e-14), 0.0, 1.0)
+            s = np.clip(np.divide(uv * t - uw, uu, out=np.zeros(n), where=uu > 1e-14), 0.0, 1.0)
+            keep(p + s[:, None] * u, q + t[:, None] * v)
+    return best, pa, pb
+
+
+def _close_spots(ma: trimesh.Trimesh, mb: trimesh.Trimesh, below: float) -> list[tuple[float, np.ndarray, np.ndarray]]:
+    """Every place where the tessellations stand less than `below` apart, closest first, one per half millimetre."""
+    import rtree
+
+    ta, tb = np.asarray(ma.triangles, float), np.asarray(mb.triangles, float)
+    alo, ahi, blo, bhi = ta.min(1) - below, ta.max(1) + below, tb.min(1), tb.max(1)
+    ka = np.where(np.all((alo <= bhi.max(0)) & (ahi >= blo.min(0)), axis=1))[0]
+    kb = np.where(np.all((blo <= ahi.max(0)) & (bhi >= alo.min(0)), axis=1))[0]
+    if not len(ka) or not len(kb):
+        return []
+    props = rtree.index.Property(dimension=3)
+    tree = rtree.index.Index(((int(i), (*blo[i], *bhi[i]), None) for i in kb), properties=props)
+    found: list[tuple[np.ndarray, np.ndarray, np.ndarray]] = []
+    pairs: list[tuple[int, int]] = []
+
+    def flush() -> None:
+        if pairs:
+            ij = np.asarray(pairs)
+            d, p, q = _triangle_pair_gaps(ta[ij[:, 0]], tb[ij[:, 1]])
+            m = d < below
+            found.append((d[m], p[m], q[m]))
+            pairs.clear()
+
+    for i in ka:
+        pairs.extend((int(i), int(j)) for j in tree.intersection((*alo[i], *ahi[i])))
+        if len(pairs) > 200_000:
+            flush()
+    flush()
+    if not found:
+        return []
+    d, p, q = (np.concatenate(x) for x in zip(*found, strict=True))
+    out: list[tuple[float, np.ndarray, np.ndarray]] = []
+    taken: set[tuple[int, int, int]] = set()
+    for k in np.argsort(d):
+        cell = tuple(int(v) for v in np.floor(p[k] / 0.5))
+        if cell not in taken:
+            taken.add(cell)  # type: ignore[arg-type]
+            out.append((float(d[k]), p[k], q[k]))
+    return out
+
+
+def _faces_near(shape: Any, point: np.ndarray, reach: float) -> Any:
+    from OCP.Bnd import Bnd_Box
+    from OCP.BRep import BRep_Builder
+    from OCP.BRepBndLib import BRepBndLib
+    from OCP.TopAbs import TopAbs_FACE
+    from OCP.TopExp import TopExp_Explorer
+    from OCP.TopoDS import TopoDS_Compound
+
+    out, builder, count = TopoDS_Compound(), BRep_Builder(), 0
+    builder.MakeCompound(out)
+    walk = TopExp_Explorer(shape, TopAbs_FACE)
+    while walk.More():
+        box = Bnd_Box()
+        BRepBndLib.Add_s(walk.Current(), box, False)
+        lo, hi = box.CornerMin(), box.CornerMax()
+        if all(a - reach <= v <= b + reach for a, v, b in zip((lo.X(), lo.Y(), lo.Z()), point, (hi.X(), hi.Y(), hi.Z()), strict=True)):
+            builder.Add(out, walk.Current())
+            count += 1
+        walk.Next()
+    return out if count else None
+
+
+def _surface_gap_at(a: Any, b: Any, pa: np.ndarray, pb: np.ndarray, reach: float) -> float:
+    """Distance of the real surfaces at a spot: from the tessellations' closest points, back and forth onto either surface until it settles.
+    Both ends lie on the bodies, so the figure is never below the true distance."""
+    from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeVertex
+    from OCP.BRepExtrema import BRepExtrema_DistShapeShape
+    from OCP.gp import gp_Pnt
+
+    fa, fb = _faces_near(a, pa, reach), _faces_near(b, pb, reach)
+    if fa is None or fb is None:
+        return float("inf")
+
+    def onto(faces: Any, p: np.ndarray) -> np.ndarray:
+        e = BRepExtrema_DistShapeShape(BRepBuilderAPI_MakeVertex(gp_Pnt(*map(float, p))).Vertex(), faces)
+        if not e.IsDone() or not e.NbSolution():
+            raise ValueError("no projection")
+        s = e.PointOnShape2(1)
+        return np.array([s.X(), s.Y(), s.Z()])
+
+    try:
+        on_a, last = onto(fa, pa), float("inf")
+        for _ in range(40):
+            on_b = onto(fb, on_a)
+            on_a = onto(fa, on_b)
+            d = float(np.linalg.norm(on_a - on_b))
+            if last - d < 1e-6:
+                break
+            last = d
+        return d
+    except Exception:
+        return float("inf")
+
+
+def _surface_gap(a: TopoDS_Shape, b: TopoDS_Shape, ma: trimesh.Trimesh, mb: trimesh.Trimesh, gap: float, deflection: float) -> tuple[float, bool]:
+    """(gap, settled): the smallest distance of the real surfaces wherever the tessellations come clearly closer than `gap`. One facet cutting
+    across a rounded corner stands off its surface by far more than the deflection (0.23 mm at 0.02), so the tessellation only says where to look."""
+    best = gap
+    for n, (d, pa, pb) in enumerate(_close_spots(ma, mb, gap - 3 * deflection)):
+        if best <= d + 2 * deflection:
+            break
+        if n >= SURFACE_SPOTS:
+            return best, False
+        best = min(best, _surface_gap_at(a, b, pa, pb, gap + deflection))
+    return best, True
+
+
 def _mesh_distance(ma: trimesh.Trimesh, mb: trimesh.Trimesh, deflection: float) -> float:
     """Closest approach of two tessellations with bounded face-interior sampling and exact candidate refinement."""
     return _mesh_distance_with_witness(ma, mb, deflection)[0]
@@ -357,17 +513,26 @@ def clearance(a: TopoDS_Shape, b: TopoDS_Shape, *, min_gap: float = 0.0, max_gap
                 candidate = min(cylindrical, key=lambda value: abs(value - gap))
                 if abs(candidate - gap) <= max(0.05, 2 * deflection):
                     gap, gap_method = candidate, "cylinder"
-            if (
-                max_gap is not None
-                and gap_method != "cylinder"
-                and ((gap > max_gap + 1e-6) or mesh_overlapped or not has_freeform)
+            if max_gap is not None and (
+                gap > max_gap + 1e-6 or (gap_method != "cylinder" and (mesh_overlapped or not has_freeform))
             ):
+                # Also for a cylinder pair: a carrier 0.1 mm clear of its bore all round still rests on the bore's shoulder.
                 # Curved seats (cylindrical, conical, toroidal, or pads on curved shells) can show
                 # polygonal STL sagitta/sampling gaps up to ~0.5 mm even at exact 0.000 mm B-rep contact,
                 # or inward chord crossings hiding a real gap. Refine with exact B-rep distance.
                 exact = exact_min_distance(a, b, witness=witness)
                 if np.isfinite(exact):
                     gap, gap_method = exact, "brep"
+            if gap_method != "brep" and 0.0 < min_gap <= gap:
+                # Sampling and a cylinder pair can only overstate a gap (0.98 mm was read where the bodies stand 0.75 mm apart).
+                # A clearly closer approach of the facets says where to look; the real surfaces there decide.
+                closest = _mesh_min_gap(ma, mb, gap)
+                if closest < gap - 3 * deflection:
+                    real, settled = _surface_gap(a, b, ma, mb, gap, deflection)
+                    if not settled:
+                        gap, gap_method = closest, "mesh-closest"
+                    elif real < gap - 1e-6:
+                        gap, gap_method = real, "surface-closest"
         else:
             gap = 0.0
     else:

@@ -225,6 +225,20 @@ def _clean(ctx: Ctx, names: list[str]) -> None:
                 p.unlink()
 
 
+def set_aside_source(ctx: Ctx) -> Path | None:
+    """Move the part's source files to results/.../previous-source before a run from the plan stage writes new ones. A restart that finds
+    no source keeps what an earlier one set aside."""
+    found = [p for p in sorted(ctx.part_dir.iterdir()) if p.is_file() and p.suffix in ctx.backend.language.suffixes]
+    if not found:
+        return None
+    kept = ctx.results_dir / "previous-source"
+    shutil.rmtree(kept, ignore_errors=True)
+    kept.mkdir(parents=True)
+    for p in found:
+        shutil.move(str(p), str(kept / p.name))
+    return kept
+
+
 def _run_evaluator(ctx: Ctx) -> None:
     """verify -> export -> inspect -> edit, skipping the measurements when export produced no STEP."""
     for name in ("verify", "export", "inspect", "edit"):
@@ -398,10 +412,7 @@ def _run(ctx: Ctx, *, skip_blockout: bool, from_stage: str, allow_retry: bool, c
             for key in ORDER_KEYS.get(name, ()):
                 orders.supersede(ctx.results_dir, key)
         if from_stage == "plan" and ctx.part_dir.exists():
-            suffixes = ctx.backend.language.suffixes
-            for p in ctx.part_dir.iterdir():
-                if p.is_file() and p.suffix in suffixes:
-                    p.unlink()
+            set_aside_source(ctx)
         phase, stage = "stages", from_stage
     DECOMPOSE = decompose
     base = {"command": "run", "part": ctx.name, "backend": ctx.backend_id, "from_stage": from_stage, "allow_retry": allow_retry, "skip_blockout": skip_blockout, "plan_separately": plan_separately,

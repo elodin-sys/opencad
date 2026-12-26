@@ -4,6 +4,7 @@ Its gas properties, 44000 rpm design speed and diagnostic station allocations co
 (sections 3–7, Appendices A/B)."""
 from __future__ import annotations
 
+import itertools
 import json
 import math
 from functools import lru_cache
@@ -34,7 +35,13 @@ including re-sizing and map re-scaling at design; output units may be any compat
 settings.compressor_map: a JSON map (path, repository-relative) from `map_from_speedlines` over the machine's own computed
 speedlines (an su2 stage passage at several speeds and back pressures) in place of the scaled FanMap; set
 compressorPressureRatio, compressorIsentropicEfficiency and designMassFlow to its design point so its scalars stay 1 and the
-off-design cases run on the computed compressor (whole-engine matching)."""
+off-design cases run on the computed compressor (whole-engine matching).
+settings.turbine_map: a JSON turbine characteristic (`turbine_map_from_points` over the machine's own computed turbine points) in
+absolute flow. It needs the input nozzleDiameter (length, the built exit) and takes nozzleDischargeCoefficient (1), bufferBleedFraction
+(compressor air that leaves the cycle ahead of the burner, 1) and exhaustPressureLoss (turbine exit to nozzle, 1). Every case, the design
+speed included, is then solved on the built hardware: nothing is rescaled to make the turbine or the nozzle fit, so turbine inlet
+temperature is a result. The design inputs only start the solution. Adds the quantity stall_margin (1): pressure ratio over flow at the
+compressor map's last point on the same speed line, against the operating point's."""
 
 ASSUMPTIONS = [
     "Steady, sea-level-static single spool; ambient pressure and temperature may vary; no ram thrust, bleed or cooling.",
@@ -62,11 +69,20 @@ INPUT_UNITS = {
     'nozzleVelocityCoefficient': '1', 'mechanicalEfficiency': '1',
     'designTurbineInletTemperature': 'K', 'designThrust': 'N',
 }
+BUILT_INPUT_UNITS = {'nozzleDiameter': 'm', 'nozzleDischargeCoefficient': '1', 'bufferBleedFraction': '1', 'exhaustPressureLoss': '1'}
+BUILT_ASSUMPTIONS = [
+    "Built hardware: every case, the design speed included, runs on the turbine's computed characteristic in absolute flow and the stated nozzle.",
+    "The design inputs only start the built-hardware solution.",
+    "The turbine characteristic is an ellipse law through the computed points; its efficiency falls with the square of the change in velocity ratio.",
+    "Burner and exhaust losses are constant fractions at every speed; the buffer bleed leaves the cycle ahead of the burner.",
+    "stall_margin is measured to the last computed point of the compressor map's speed line, which is stall only where stall was computed.",
+]
 QUANTITY_UNITS = {"thrust": 'N', "sfc": 'kg/N/h', "mass_flow": 'kg/s', "turbine_inlet_temperature": 'K',
                       "compressor_pressure_ratio": '1', "exhaust_temperature": 'K', "fuel_flow": 'kg/s'}
 for _station in ('0', '2', '2.5', '3', '3.1', '4', '4.5', '5', '9'):
     QUANTITY_UNITS[f'station_t0_{_station}'] = 'K'
     QUANTITY_UNITS[f'station_p0_{_station}'] = 'Pa'
+MAP_QUANTITY_UNITS = {**QUANTITY_UNITS, 'stall_margin': '1'}  # stall_margin exists only on a computed compressor map
 
 @lru_cache(maxsize=4)
 def _gas_table(cp, gamma, refinement=1):
@@ -169,8 +185,80 @@ def _map_data(d: dict) -> Any:
     return m
 
 
-def _problem(v, design=True, refinement=1, capacity_extension=True, cmap=None):
+def turbine_map_from_points(points: list[dict], *, inlet_pressure: float, inlet_temperature: float, speed_rpm: float, reference: int) -> dict:
+    """A turbine characteristic, JSON-ready, from computed points at one inlet state and speed ({mass_flow kg/s, temperature_ratio,
+    isentropic_efficiency}, total to total, hot gas as this deck's): flow function against expansion by an ellipse law, efficiency
+    against blade speed over spouting velocity. `reference` is the index of the point whose efficiency is the peak."""
+    from scipy.optimize import least_squares
+
+    e = (1.33 - 1.) / 1.33
+    tr = np.array([p['temperature_ratio'] for p in points])
+    eta = np.array([p['isentropic_efficiency'] for p in points])
+    ratio = (1. - (1. - tr) / eta) ** (1. / e)
+    ff = np.array([p['mass_flow'] for p in points]) * math.sqrt(inlet_temperature) / inlet_pressure
+    if len(points) < 3:
+        raise ValueError('a turbine characteristic needs at least three points')
+    fit = least_squares(lambda x: x[0] * np.sqrt(np.clip(1. - ((ratio - x[1]) / (1. - x[1])) ** 2, 0., None)) / ff - 1.,
+                        [ff.max() * 1.05, .55], x_scale=[ff.max(), .1])
+    choke, critical = (float(x) for x in fit.x)
+    if not (choke > 0 and 0. < critical < 1.) or np.max(np.abs(fit.fun)) > .01:
+        raise ValueError(f'the ellipse law misses the turbine points by {100 * np.max(np.abs(fit.fun)):.1f} %')
+    nu = 1. / np.sqrt(1. - ratio ** e)
+    x = nu / nu[reference] - 1.
+    fall = float(np.sum((1. - eta / eta[reference]) * x ** 2) / np.sum(x ** 4))
+    return {'kind': 'turbine-ellipse', 'choke_flow_function': choke, 'critical_ratio': critical, 'efficiency': float(eta[reference]),
+            'efficiency_fall': fall, 'reference_ratio': float(ratio[reference]), 'speed_rpm': float(speed_rpm),
+            'inlet_temperature_k': float(inlet_temperature), 'points': points}
+
+
+_TURBINE_SPEEDS = np.linspace(40., 130., 19)  # corrected speed, % of the reference
+_TURBINE_RATIOS = np.concatenate([np.linspace(1.01, 1.5, 50), np.linspace(1.52, 2.2, 18)])
+
+
+def _turbine_data(d: dict) -> Any:
+    """pyCycle MapData in pyCycle's own turbine flow parameter, W sqrt(T)/P in lbm/s, degR and psi, so its scalars stay 1."""
+    from pycycle.maps.map_data import MapData
+
+    if d.get('kind') != 'turbine-ellipse':
+        raise ValueError('turbine_map is not a turbine-ellipse characteristic')
+    e, k, c = (1.33 - 1.) / 1.33, d['choke_flow_function'], d['critical_ratio']
+    r = np.maximum(1. / _TURBINE_RATIOS, c)
+    flow = k * np.sqrt(np.clip(1. - ((r - c) / (1. - c)) ** 2, 0., None))
+    corrected = flow * 2.2046226 * math.sqrt(1.8) * 6894.757
+    # past choking the flow is constant; a slight slope keeps the map's inverse, pressure ratio from flow, single valued
+    corrected = corrected * (1. + 1e-4 * (_TURBINE_RATIOS - 1.))
+    nu0 = 1. / math.sqrt(1. - d['reference_ratio'] ** e)
+    nu = np.outer(_TURBINE_SPEEDS / 100., 1. / np.sqrt(1. - (1. / _TURBINE_RATIOS) ** e)) / nu0
+    eff = np.clip(d['efficiency'] * (1. - d['efficiency_fall'] * (nu - 1.) ** 2), .05, 1.)
+    wp = np.tile(corrected, (len(_TURBINE_SPEEDS), 1))
+    m = MapData()
+    m.alphaMap, m.NpMap, m.PRmap = np.array([0., 90.]), _TURBINE_SPEEDS, _TURBINE_RATIOS
+    m.WpMap, m.effMap = np.array([wp, wp]), np.array([eff, eff])
+    pr0 = 1. / d['reference_ratio']
+    w0 = float(np.interp(pr0, _TURBINE_RATIOS, corrected))
+    m.Npts = len(_TURBINE_RATIOS)
+    m.opencad_reference_np = d['speed_rpm'] / math.sqrt(1.8 * d['inlet_temperature_k'])
+    m.units = {'NpMap': 'rpm', 'WpMap': 'lbm/s'}
+    m.defaults = {'alphaMap': 0., 'NpMap': 100., 'PRmap': pr0}
+    m.param_data = [{'name': 'alphaMap', 'values': m.alphaMap, 'default': 0, 'units': None},
+                    {'name': 'NpMap', 'values': m.NpMap, 'default': 100., 'units': 'rpm'},
+                    {'name': 'PRmap', 'values': m.PRmap, 'default': pr0, 'units': None}]
+    m.output_data = [{'name': 'WpMap', 'values': m.WpMap, 'default': w0, 'units': 'lbm/s'},
+                     {'name': 'effMap', 'values': m.effMap, 'default': d['efficiency'], 'units': None}]
+    return m
+
+
+def _stall_margin(cmap: Any, speed: float, line: float) -> float:
+    """(PR/W at the speed line's last point) over (PR/W at the operating point), less one."""
+    def at(rline):
+        col = [[np.interp(rline, cmap.RlineMap, row) for row in m[0]] for m in (cmap.PRmap, cmap.WcMap)]
+        return np.interp(speed, cmap.NcMap, col[0]) / np.interp(speed, cmap.NcMap, col[1])
+    return float(at(1.) / at(line) - 1.)
+
+
+def _problem(v, design=True, refinement=1, capacity_extension=True, cmap=None, tmap=None):
     om, pyc = _dependencies()
+    bleed, exhaust = v.get('bufferBleedFraction', 0.), v.get('exhaustPressureLoss', 0.)
 
     class Turbojet(pyc.Cycle):
         def setup(self):
@@ -180,14 +268,18 @@ def _problem(v, design=True, refinement=1, capacity_extension=True, cmap=None):
             self.add_subsystem('inlet', pyc.Inlet(statics=False))
             self.add_subsystem('comp', pyc.Compressor(statics=False, map_data=cmap or pyc.FanMap, map_extrap=True),
                                promotes_inputs=['Nmech'])
+            if bleed:
+                self.add_subsystem('buffer', pyc.BleedOut(statics=False, bleed_names=['cool']))
             self.add_subsystem('burner', pyc.Combustor(statics=False, fuel_type='FAR'))
-            self.add_subsystem('turb', pyc.Turbine(statics=False, map_data=pyc.LPT2269, map_extrap=True),
+            self.add_subsystem('turb', pyc.Turbine(statics=False, map_data=tmap or pyc.LPT2269, map_extrap=True),
                                promotes_inputs=['Nmech'])
+            if exhaust:
+                self.add_subsystem('duct', pyc.Duct(statics=False))
             self.add_subsystem('nozz', pyc.Nozzle(nozzType='CV', lossCoef='Cv'))
             self.add_subsystem('shaft', pyc.Shaft(num_ports=2), promotes_inputs=['Nmech'])
             self.add_subsystem('perf', pyc.Performance(num_nozzles=1, num_burners=1))
-            for a, b in [('ambient','inlet'), ('inlet','comp'), ('comp','burner'),
-                         ('burner','turb'), ('turb','nozz')]:
+            chain = ['ambient', 'inlet', 'comp', *(['buffer'] if bleed else []), 'burner', 'turb', *(['duct'] if exhaust else []), 'nozz']
+            for a, b in itertools.pairwise(chain):
                 self.pyc_connect_flow(a+'.Fl_O', b+'.Fl_I', connect_stat=False)
             self.connect('comp.trq', 'shaft.trq_0')
             self.connect('turb.trq', 'shaft.trq_1')
@@ -227,7 +319,7 @@ def _problem(v, design=True, refinement=1, capacity_extension=True, cmap=None):
             self.linear_solver = om.DirectSolver()
             super().setup()
             # Cycle propagates its default data during super.setup; set hot-gas data before child setup.
-            for name in ('burner','turb','nozz'):
+            for name in ('burner', 'turb', *(['duct'] if exhaust else []), 'nozz'):
                 getattr(self, name).options['thermo_data'] = _gas_table(1150., 1.33, refinement)
 
     p = om.Problem(model=Turbojet(design=design), reports=False)
@@ -241,6 +333,10 @@ def _problem(v, design=True, refinement=1, capacity_extension=True, cmap=None):
     p.set_val('burner.dPqP', v['combustorPressureLoss'])
     p.set_val('burner.mix_fuel.mix:h', v['combustorEfficiency']*v['fuelLowerHeatingValue'], units='J/kg')
     p.set_val('nozz.Cv', v['nozzleVelocityCoefficient'])
+    if bleed:
+        p.set_val('buffer.cool:frac_W', bleed)
+    if exhaust:
+        p.set_val('duct.dPqP', exhaust)
     p.set_val('shaft.fracLoss', 1.-v['mechanicalEfficiency'])
     if design:
         p.set_val('ambient.W', v['designMassFlow'], units='kg/s')
@@ -256,7 +352,7 @@ def _get(p, key, unit=None):
     return float(p.get_val(key, units=unit).item())
 
 
-def _read(p, cmap=None):
+def _read(p, cmap=None, tmap=None, bleed=0.):
     out = {name: _get(p, path, unit) for name, path, unit in [
         ('thrust','perf.Fn','N'), ('mass_flow','inlet.Fl_O:stat:W','kg/s'),
         ('fuel_flow','burner.Wfuel','kg/s'), ('compressor_pressure_ratio','comp.PR',None),
@@ -278,17 +374,19 @@ def _read(p, cmap=None):
     out['turbine_efficiency'] = _get(p,'turb.eff')
     out['map_coordinates'] = {key:_get(p,key) for key in ['comp.map.NcMap','comp.map.RlineMap','turb.map.NpMap','turb.map.PRmap']}
     _, pyc = _dependencies()
-    comp = cmap or pyc.FanMap
+    comp, turb = cmap or pyc.FanMap, tmap or pyc.LPT2269
     axes = {'comp.map.NcMap': comp.NcMap, 'comp.map.RlineMap': comp.RlineMap,
-            'turb.map.NpMap': pyc.LPT2269.NpMap, 'turb.map.PRmap': pyc.LPT2269.PRmap}
+            'turb.map.NpMap': turb.NpMap, 'turb.map.PRmap': turb.PRmap}
     out['map_extrapolation'] = {key: {'value': out['map_coordinates'][key], 'bounds': [float(axis.min()), float(axis.max())]}
                                 for key, axis in axes.items()
                                 if not axis.min()-1e-8 <= out['map_coordinates'][key] <= axis.max()+1e-8}
     out['stations'] = {n: {"t0_k": out[f'station_t0_{n}'], "p0_pa": out[f'station_p0_{n}'],
                               "mass_flow_kg_s": (None if n == '0' else out['mass_flow'] +
-                                              (out['fuel_flow'] if float(n) >= 4 else 0.)),
+                                              (out['fuel_flow'] - bleed * out['mass_flow'] if float(n) >= 4 else 0.)),
                               "diagnostic": n in ('2.5', '3.1', '4.5')}
                        for n in ('0', '2', '2.5', '3', '3.1', '4', '4.5', '5', '9')}
+    out['stall_margin'] = _stall_margin(cmap, out['map_coordinates']['comp.map.NcMap'], out['map_coordinates']['comp.map.RlineMap']) \
+        if cmap else None
     numeric = [out[k] for k in QUANTITY_UNITS]
     if not all(math.isfinite(x) and x > 0 for x in numeric):
         raise ValueError('Non-finite or non-positive solved cycle state')
@@ -354,6 +452,101 @@ def _solve(v, points, refinement=1, capacity_extension=True, cmap=None):
     return out
 
 
+def _walk(problem, apply, steps, label):
+    """Solve at fraction 0, then on to 1, halving a step that does not converge. Past the end of the computed compressor map there is no
+    operating point to find, and the walk says so."""
+    from openmdao.api import AnalysisError
+
+    done, size = 0., 1. / steps
+    apply(0.)
+    problem.run_model()
+    good = dict(problem.model.list_outputs(val=True, units=True, out_stream=None, return_format='dict'))
+    while done < 1. - 1e-12:
+        target = min(1., done + size)
+        try:
+            apply(target)
+            problem.run_model()
+        except AnalysisError:
+            size /= 2.
+            if size < 1. / steps / 32.:
+                line = _get(problem, 'comp.map.RlineMap')
+                raise ValueError(f'{label}: no operating point {100 * target:.0f} % of the way there; the compressor is at R-line {line:.3f} '
+                                 f'of its computed speed line (1 is the last point toward stall, 2 is choke)') from None
+            for key, item in good.items():
+                if not key.startswith('_auto_ivc.'):
+                    problem.set_val(key, item['val'], units=item['units'])
+            continue
+        done, size = target, min(size * 1.5, 1. / steps)
+        good = dict(problem.model.list_outputs(val=True, units=True, out_stream=None, return_format='dict'))
+
+
+def _solve_built(v, points, refinement=1, cmap=None, tmap=None):
+    """Every case on the built turbine and nozzle. The sized cycle, solved with the same maps, bleed and exhaust duct, is an exact
+    starting point: it fits its turbine and compressor by map scalars and its nozzle by area. Those then go in small steps to the maps'
+    own values and to the built area, and speed and ambient go from there to each case."""
+    start = _problem(v, refinement=refinement, cmap=cmap, tmap=tmap)
+    names = [f'{el}.{k}' for el, keys in (('comp', ('s_PR', 's_Wc', 's_eff', 's_Nc')), ('turb', ('s_PR', 's_Wp', 's_eff', 's_Np'))) for k in keys]
+    try:
+        start.run_model()
+        sized = _read(start, cmap, tmap)
+        scales = {k: _get(start, k) for k in names}
+        far, pr = _get(start, 'balance.FAR'), _get(start, 'turb.PR')
+        coordinates = {k: _get(start, k) for k in ('comp.map.NcMap', 'comp.map.RlineMap', 'turb.map.NpMap', 'turb.map.PRmap')}
+        seed = start.model.list_outputs(val=True, units=True, out_stream=None, return_format='dict')
+    finally:
+        start.cleanup()
+    # 100 % on the turbine map is its reference speed at its reference inlet temperature, in pyCycle's rpm per root degR
+    own = {**dict.fromkeys(names, 1.), 'comp.s_Nc': scales['comp.s_Nc'], 'turb.s_Np': tmap.opencad_reference_np / 100.}
+    built = math.pi / 4. * v['nozzleDiameter'] ** 2 * v.get('nozzleDischargeCoefficient', 1.)
+    bleed = v.get('bufferBleedFraction', 0.)
+    od = _problem(v, design=False, refinement=refinement, capacity_extension=False, cmap=cmap, tmap=tmap)
+    try:
+        def place(fraction):
+            for key in names:
+                od.set_val(key, scales[key] + fraction * (own[key] - scales[key]))
+            od.set_val('balance.rhs:W', sized['nozzle_area_m2'] + fraction * (built - sized['nozzle_area_m2']), units='m**2')
+
+        place(0.)
+        od.final_setup()
+        for key in od.model.get_io_metadata(iotypes='output'):
+            if key in seed and not key.startswith('_auto_ivc.'):
+                od.set_val(key, seed[key]['val'], units=seed[key]['units'])
+        od.set_val('balance.FAR', far)
+        od.set_val('turb.PR', pr)
+        for key, value in coordinates.items():
+            od.set_val(key.replace('.map.', '.map.map_bal.'), value)
+        steps = max(4, math.ceil(max(abs(built / sized['nozzle_area_m2'] - 1.), *(abs(own[k] / scales[k] - 1.) for k in names)) / .02))
+        _walk(od, place, steps, 'design speed on the built nozzle')
+
+        def record(target):
+            row = _read(od, cmap, tmap, bleed)
+            row['turbine_pressure_ratio'] = _get(od, 'turb.PR')
+            row['nozzle_area_residual_m2'] = row['nozzle_area_m2'] - built
+            if abs(row['nozzle_area_residual_m2']) > 1e-8:
+                raise ValueError('Built nozzle area balance did not converge')
+            row['operating_inputs'] = dict(zip(('speedRpm', 'ambientPressurePa', 'ambientTemperatureK'), target.tolist()))
+            return row
+
+        previous = np.array([DESIGN_SPEED, v['ambientPressurePa'], v['ambientTemperatureK']])
+        out = {'design': record(previous), 'cases': {}, 'sized': {k: sized[k] for k in ('thrust', 'turbine_inlet_temperature', 'nozzle_area_m2')},
+               'map_scalars': own, 'built_nozzle_area_m2': built}
+        for name, case in points.items():
+            target = np.array([case['speedRpm'], case.get('ambientPressurePa', v['ambientPressurePa']),
+                               case.get('ambientTemperatureK', v['ambientTemperatureK'])])
+            n = max(1, int(np.ceil(np.max(np.abs(target - previous) / np.array([1100., 5000., 10.])))))
+
+            def move(fraction, a=previous, b=target):
+                for key, value, unit in zip(['Nmech', 'ambient.P', 'ambient.T'], a + fraction * (b - a), ['rpm', 'Pa', 'K']):
+                    od.set_val(key, value, units=unit)
+
+            _walk(od, move, n, f'case {name}')
+            out['cases'][name] = record(target)
+            previous = target
+        return out
+    finally:
+        od.cleanup()
+
+
 def _convert(value, source, target):
     from openmdao.utils.units import convert_units
     dimensionless = {'1', '', '-', 'dimensionless', 'unitless'}
@@ -368,10 +561,10 @@ def _validate(v):
     for key, value in v.items():
         if not math.isfinite(value):
             raise ValueError(f'{key} must be finite')
-        if key == 'combustorPressureLoss':
+        if key in ('combustorPressureLoss', 'bufferBleedFraction', 'exhaustPressureLoss'):
             if not 0 <= value < 1:
-                raise ValueError('combustorPressureLoss must be in [0,1)')
-        elif 'Efficiency' in key or key == 'nozzleVelocityCoefficient':
+                raise ValueError(f'{key} must be in [0,1)')
+        elif 'Efficiency' in key or key in ('nozzleVelocityCoefficient', 'nozzleDischargeCoefficient'):
             if not 0 < value <= 1:
                 raise ValueError(f'{key} must be in (0,1]')
         elif value <= 0:
@@ -413,6 +606,31 @@ def run(sim: Any, obs: list[Any], geom: Any, cases: dict[str, Any]) -> dict[str,
         except (OSError, ValueError, KeyError) as exc:
             return unavailable(f'compressor_map {path}: {exc}', solver=solver)
         solver['compressor_map'] = str(path.relative_to(REPO_ROOT)) if path.is_relative_to(REPO_ROOT) else str(path)
+    tmap, units = None, dict(INPUT_UNITS)
+    if sim.settings.get('turbine_map'):
+        from opencad.paths import REPO_ROOT
+
+        if cmap is None:
+            return unavailable('turbine_map needs compressor_map: the built machine is matched on both', solver=solver)
+        path = Path(str(sim.settings['turbine_map']))
+        path = path if path.is_absolute() else REPO_ROOT / path
+        try:
+            tmap = _turbine_data(json.loads(path.read_text()))
+        except (OSError, ValueError, KeyError) as exc:
+            return unavailable(f'turbine_map {path}: {exc}', solver=solver)
+        if 'nozzleDiameter' not in sim.inputs:
+            return unavailable('turbine_map needs the input nozzleDiameter', solver=solver)
+        solver['turbine_map'] = str(path.relative_to(REPO_ROOT)) if path.is_relative_to(REPO_ROOT) else str(path)
+        solver['turbine_capacity_extension'] = None
+        units |= BUILT_INPUT_UNITS
+    elif set(BUILT_INPUT_UNITS) & set(sim.inputs):
+        return unavailable(f'{sorted(set(BUILT_INPUT_UNITS) & set(sim.inputs))} need settings.turbine_map', solver=solver)
+
+    def solve(values):
+        if tmap is not None:
+            return _solve_built(values, points, refinement=int(refinement), cmap=cmap, tmap=tmap)
+        return _solve(values, points, refinement=int(refinement), cmap=cmap)
+
     try:
         missing = set(INPUT_UNITS) - {'designTurbineInletTemperature', 'designThrust'} - set(sim.inputs)
         if missing:
@@ -420,7 +638,7 @@ def run(sim: Any, obs: list[Any], geom: Any, cases: dict[str, Any]) -> dict[str,
         if len({'designTurbineInletTemperature', 'designThrust'} & set(sim.inputs)) != 1:
             return unavailable('Supply exactly one of designTurbineInletTemperature or designThrust', solver=solver)
         v, uncertainties = {}, {}
-        for key, unit in INPUT_UNITS.items():
+        for key, unit in units.items():
             if key in sim.inputs:
                 inp = sim.inputs[key]
                 v[key] = _convert(inp.value, inp.unit, unit)
@@ -433,9 +651,11 @@ def run(sim: Any, obs: list[Any], geom: Any, cases: dict[str, Any]) -> dict[str,
             raise ValueError('thermo_refinement must be an integer 1–4')
         points, design_aliases = {}, set()
         for ob in obs:
-            if ob.quantity not in QUANTITY_UNITS:
+            if ob.quantity not in MAP_QUANTITY_UNITS:
                 raise ValueError(f'Unsupported quantity {ob.quantity!r}')
-            _convert(1., QUANTITY_UNITS[ob.quantity], ob.unit)
+            if ob.quantity == 'stall_margin' and cmap is None:
+                raise ValueError('stall_margin needs settings.compressor_map')
+            _convert(1., MAP_QUANTITY_UNITS[ob.quantity], ob.unit)
             if ob.case is None:
                 continue
             if ob.case not in cases or 'speedRpm' not in cases[ob.case].values:
@@ -457,7 +677,7 @@ def run(sim: Any, obs: list[Any], geom: Any, cases: dict[str, Any]) -> dict[str,
     except (ValueError, TypeError, KeyError) as exc:
         return unavailable(str(exc), solver=solver)
     try:
-        result = _solve(v, points, refinement=int(refinement), cmap=cmap)
+        result = solve(v)
         for name in design_aliases:
             result['cases'][name] = result['design']
         variance = {ob.id: 0. for ob in obs}
@@ -476,8 +696,8 @@ def run(sim: Any, obs: list[Any], geom: Any, cases: dict[str, Any]) -> dict[str,
                 _validate(hi)
             except ValueError:
                 hi = v
-            low = result if lo is v else _solve(lo, points, refinement=int(refinement), cmap=cmap)
-            high = result if hi is v else _solve(hi, points, refinement=int(refinement), cmap=cmap)
+            low = result if lo is v else solve(lo)
+            high = result if hi is v else solve(hi)
             denominator = hi[key] - lo[key]
             for ob in obs:
                 is_design = ob.case is None or ob.case in design_aliases
@@ -489,14 +709,14 @@ def run(sim: Any, obs: list[Any], geom: Any, cases: dict[str, Any]) -> dict[str,
         out = {}
         for ob in obs:
             row = result['design'] if ob.case is None else result['cases'][ob.case]
-            native = QUANTITY_UNITS[ob.quantity]
+            native = MAP_QUANTITY_UNITS[ob.quantity]
             scale = _convert(1., native, ob.unit)-_convert(0., native, ob.unit)
             out[ob.id] = observable(_convert(row[ob.quantity], native, ob.unit), ob.unit, case=ob.case,
                                     model='cycle', u_input=math.sqrt(variance[ob.id])*abs(scale),
                                     u_input_contributions={k: value*scale for k,value in contributions[ob.id].items()})
         solver.update(pycycle_version=version('om-pycycle'), openmdao_version=version('openmdao'))
-        return {'status': 'ok', 'solver': solver, 'observables': out, 'assumptions': ASSUMPTIONS,
-                'inputs_used': {k: {'value': value, 'unit': INPUT_UNITS[k], 'uncertainty': uncertainties[k],
+        return {'status': 'ok', 'solver': solver, 'observables': out, 'assumptions': ASSUMPTIONS + (BUILT_ASSUMPTIONS if tmap is not None else []),
+                'inputs_used': {k: {'value': value, 'unit': units[k], 'uncertainty': uncertainties[k],
                                     'provenance': sim.inputs[k].provenance, 'source': sim.inputs[k].source,
                                     'formula': sim.inputs[k].formula, 'rationale': sim.inputs[k].rationale}
                                 for k,value in v.items()},

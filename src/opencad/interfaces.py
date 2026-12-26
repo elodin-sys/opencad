@@ -33,9 +33,7 @@ def measure(shape, contract: PartContract, bbox_size: list[float], *, mesh_path:
         if mesh_path and Path(mesh_path).exists():
             src = Path(mesh_path)
         elif step_path and Path(step_path).exists():
-            from opencad import render
-
-            src = render.load_mesh(Path(step_path))
+            src = mesh.step_tessellation(Path(step_path))  # as the inspect stage: a coarse mesh leaves stray facets on round parts
     for spec in need:
         if src is None:
             out[spec.name] = {"kind": "symmetry", "ok": False, "error": "no mesh to measure"}
